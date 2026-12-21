@@ -4,6 +4,7 @@
 //! after every change it signals; what the user does goes to it through a
 //! `Link`. Denial's shell chooses between the two the same way.
 
+pub mod eap;
 mod iwd;
 mod kernel;
 mod nm;
@@ -85,6 +86,9 @@ pub struct Network {
     pub strength: u8,
     /// The saved network it joins as, by `Saved::id`.
     pub saved: Option<String>,
+    /// An 802.1X network that offers WPA3 Enterprise 192-bit and nothing
+    /// else.
+    pub suite_b_only: bool,
     /// The manager's object for it: an access point or an iwd network.
     path: String,
 }
@@ -122,6 +126,9 @@ pub struct Saved {
     pub metered: Option<Metered>,
     /// None where the manager cannot say: iwd.
     pub address: Option<Address>,
+    /// How an 802.1X network signs in, without its secrets; None for other
+    /// networks, and under iwd.
+    pub eap: Option<eap::Eap>,
 }
 
 /// How far joining has come.
@@ -140,6 +147,15 @@ impl Phase {
             Phase::Authenticating => "Checking the password…",
             Phase::Addressing => "Getting an address…",
             Phase::Connected => "Connected",
+        }
+    }
+
+    /// How far joining a network of `security` has come: an 802.1X network
+    /// signs in rather than checks a password.
+    pub fn label_for(self, security: Option<Security>) -> &'static str {
+        match (self, security) {
+            (Phase::Authenticating, Some(Security::Enterprise)) => "Signing in…",
+            (phase, _) => phase.label(),
         }
     }
 }
@@ -289,6 +305,16 @@ pub enum Failure {
     /// The phone cannot join this kind of network yet.
     Unsupported,
     NotInRange,
+    /// An 802.1X sign-in was turned down: the identity, the password, the
+    /// domain or a certificate. NetworkManager does not say which.
+    SignInRejected,
+    /// wpa_supplicant could not take the sign-in settings: often a
+    /// certificate file that is gone or unreadable.
+    SignInSettings,
+    /// The network's sign-in server did not answer.
+    ServerSilent,
+    /// 802.1X needs NetworkManager; iwd takes it only from files.
+    NeedsNetworkManager,
     Other(&'static str),
 }
 
@@ -298,8 +324,36 @@ impl Failure {
             Failure::WrongPassword => "Wrong password",
             Failure::Unsupported => "This kind of network is not supported yet",
             Failure::NotInRange => "The network is not in range",
+            Failure::SignInRejected => {
+                "Sign-in failed. Check identity, password, domain and certificate."
+            }
+            Failure::SignInSettings => {
+                "The sign-in settings could not be used. Check the certificate files."
+            }
+            Failure::ServerSilent => "The sign-in server did not answer",
+            Failure::NeedsNetworkManager => "Enterprise networks need NetworkManager",
             Failure::Other(why) => why,
         }
+    }
+
+    /// The sign-in of an 802.1X network failed: its form tells more.
+    pub fn sign_in(&self) -> bool {
+        matches!(
+            self,
+            Failure::SignInRejected | Failure::SignInSettings | Failure::ServerSilent
+        )
+    }
+}
+
+/// Whether `network` can be joined as it is, through `manager`: an 802.1X
+/// network only once it is saved, and only through NetworkManager.
+fn gate(manager: Manager, network: &Network) -> Result<(), Failure> {
+    match (network.security, manager) {
+        (Security::Enterprise, Manager::Iwd) => Err(Failure::NeedsNetworkManager),
+        (Security::Enterprise, Manager::NetworkManager) if network.saved.is_none() => {
+            Err(Failure::Unsupported)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -318,6 +372,13 @@ pub enum Link {
 }
 
 impl Link {
+    pub fn manager(&self) -> Manager {
+        match self {
+            Link::NetworkManager(_) => Manager::NetworkManager,
+            Link::Iwd(_) => Manager::Iwd,
+        }
+    }
+
     pub async fn set_enabled(&self, on: bool) -> zbus::Result<()> {
         match self {
             Link::NetworkManager(nm) => nm.set_enabled(on).await,
@@ -346,12 +407,56 @@ impl Link {
         network: &Network,
         password: Option<String>,
     ) -> Result<(), Failure> {
-        if network.security == Security::Enterprise {
-            return Err(Failure::Unsupported);
-        }
+        gate(self.manager(), network)?;
         match self {
             Link::NetworkManager(nm) => nm.connect(device, network, password).await,
             Link::Iwd(iwd) => iwd.connect(network, password).await,
+        }
+    }
+
+    /// Saves a new 802.1X network signing in as `eap` and `secrets` say,
+    /// and joins it: `network` when in range, else by its name `ssid`,
+    /// which is `hidden` or out of range. One that does not join is not
+    /// kept.
+    pub async fn join_enterprise(
+        &self,
+        device: &Device,
+        network: Option<&Network>,
+        ssid: &[u8],
+        hidden: bool,
+        eap: &eap::Eap,
+        secrets: eap::EapSecrets,
+    ) -> Result<(), Failure> {
+        match self {
+            Link::NetworkManager(nm) => {
+                nm.join_enterprise(device, network, ssid, hidden, eap, secrets)
+                    .await
+            }
+            Link::Iwd(_) => Err(Failure::NeedsNetworkManager),
+        }
+    }
+
+    /// Changes how `saved` signs in, and joins it again when it is in
+    /// range as `network`, or the phone is on it (`current`). A failed join
+    /// keeps the change, so it can be put right.
+    pub async fn edit_enterprise(
+        &self,
+        device: &Device,
+        saved: &Saved,
+        network: Option<&Network>,
+        current: bool,
+        eap: &eap::Eap,
+        secrets: eap::EapSecrets,
+    ) -> Result<(), Failure> {
+        match self {
+            Link::NetworkManager(nm) => {
+                let point = network
+                    .map(|network| network.path.as_str())
+                    .or(current.then_some("/"));
+                nm.edit_enterprise(&saved.id, device, point, eap, secrets)
+                    .await
+            }
+            Link::Iwd(_) => Err(Failure::NeedsNetworkManager),
         }
     }
 
@@ -558,6 +663,7 @@ mod tests {
             security,
             strength,
             saved: None,
+            suite_b_only: false,
             path: String::new(),
         }
     }
@@ -581,6 +687,7 @@ mod tests {
                 hidden: false,
                 metered: None,
                 address: None,
+                eap: None,
             }],
             ..Default::default()
         };
@@ -592,6 +699,47 @@ mod tests {
             .collect();
         assert_eq!(order, [("Home", 60), ("Office", 90), ("Cafe", 40)]);
         assert_eq!(state.networks[0].saved.as_deref(), Some("/1"));
+    }
+
+    #[test]
+    fn enterprise_networks_join_once_saved_and_only_through_networkmanager() {
+        let mut firma = point("Firma", Security::Enterprise, 50);
+        assert_eq!(
+            gate(Manager::NetworkManager, &firma),
+            Err(Failure::Unsupported)
+        );
+        assert_eq!(
+            gate(Manager::Iwd, &firma),
+            Err(Failure::NeedsNetworkManager)
+        );
+        firma.saved = Some("/2".into());
+        assert_eq!(gate(Manager::NetworkManager, &firma), Ok(()));
+        assert_eq!(
+            gate(Manager::Iwd, &firma),
+            Err(Failure::NeedsNetworkManager)
+        );
+        for security in [Security::Open, Security::Personal, Security::Sae] {
+            assert_eq!(gate(Manager::Iwd, &point("Heim", security, 50)), Ok(()));
+            assert_eq!(
+                gate(Manager::NetworkManager, &point("Heim", security, 50)),
+                Ok(())
+            );
+        }
+    }
+
+    #[test]
+    fn enterprise_networks_sign_in() {
+        let enterprise = Some(Security::Enterprise);
+        assert_eq!(Phase::Authenticating.label_for(enterprise), "Signing in…");
+        assert_eq!(
+            Phase::Authenticating.label_for(Some(Security::Sae)),
+            "Checking the password…"
+        );
+        assert_eq!(
+            Phase::Authenticating.label_for(None),
+            "Checking the password…"
+        );
+        assert_eq!(Phase::Connected.label_for(enterprise), "Connected");
     }
 }
 

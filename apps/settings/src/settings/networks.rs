@@ -14,7 +14,7 @@ use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Screen, Settings};
-use crate::wifi::{self, Address, Metered, Phase, Security};
+use crate::wifi::{self, Address, Manager, Metered, Phase, Security};
 
 /// Where a row's separator starts: after its icon tile.
 const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
@@ -109,7 +109,10 @@ impl Settings {
         );
         let signing_in = enabled && state.sign_in.is_some();
         let current = state.current.as_ref().filter(|_| enabled).map(|current| {
-            let detail = current.phase.unwrap_or(Phase::Connecting).label();
+            let detail = current
+                .phase
+                .unwrap_or(Phase::Connecting)
+                .label_for(current.security);
             let glyph = current.strength.map_or(Icon::Wifi, signal);
             let row = self.row(
                 "current",
@@ -329,7 +332,8 @@ impl Settings {
         let near = wifi.state.in_range(id);
         if let Some(current) = self.on_network(id) {
             let glyph = current.strength.map_or(Icon::Wifi, signal);
-            return (glyph, current.phase.unwrap_or(Phase::Connecting).label());
+            let phase = current.phase.unwrap_or(Phase::Connecting);
+            return (glyph, phase.label_for(current.security));
         }
         match near {
             Some(network) if wifi.joining.as_ref() == Some(&network.ssid) => {
@@ -563,6 +567,41 @@ impl Settings {
                 this.ask_password(network.clone(), None, window, cx)
             }));
         }
+        if let Some(eap) = &saved.eap {
+            // What the server is checked against goes under the title, where
+            // a long domain has room; what that leaves open goes under it,
+            // all in the error colour.
+            let unchecked = eap.authority == wifi::eap::Authority::Unchecked;
+            let warning = if unchecked {
+                Some("The server is not validated. Your password is not safe.")
+            } else if eap.name_unchecked() {
+                Some(super::enterprise::NAME_UNCHECKED)
+            } else {
+                None
+            };
+            let error = solid(self.look.palette.error);
+            let row = self.row(
+                "validation",
+                None,
+                "Server validation",
+                Some(super::enterprise::validation(eap).into()),
+                (false, false),
+            );
+            rows.push(row.when(warning.is_some(), |row| row.text_color(error)));
+            if let Some(warning) = warning {
+                let row = self.row("validation-warning", None, warning, None, (false, false));
+                rows.push(row.text_color(error));
+            }
+            let row = self
+                .row("edit-sign-in", None, "Edit sign-in", None, (false, false))
+                .text_color(solid(self.look.accent_text))
+                .font_weight(FontWeight::SEMIBOLD);
+            let (ssid, from) = (saved.ssid.clone(), id.clone());
+            rows.push(self.live(row, live, cx, move |this, window, cx| {
+                let from = Some(from.clone());
+                this.open_enterprise(ssid.clone(), false, from.clone(), from, None, window, cx)
+            }));
+        }
         // The last row is rounded as the island is.
         let count = rows.len();
         let radius = gpui::px(self.look.group_radius());
@@ -598,7 +637,7 @@ impl Settings {
     }
 
     /// The manager and the device, while there are both.
-    fn wifi_link(&self) -> Option<(wifi::Link, wifi::Device)> {
+    pub(super) fn wifi_link(&self) -> Option<(wifi::Link, wifi::Device)> {
         let wifi = &self.wifi;
         wifi.link.clone().zip(wifi.state.device.clone())
     }
@@ -638,8 +677,14 @@ impl Settings {
         if self.wifi.joining.as_ref() == Some(&network.ssid) {
             return;
         }
-        if network.security == Security::Enterprise {
-            return self.note(wifi::Failure::Unsupported.label(), cx);
+        // A new 802.1X network signs in on its form, through NetworkManager
+        // alone.
+        if network.security == Security::Enterprise && network.saved.is_none() {
+            let manager = self.wifi.link.as_ref().map(wifi::Link::manager);
+            if manager != Some(Manager::NetworkManager) {
+                return self.note(wifi::Failure::NeedsNetworkManager.label(), cx);
+            }
+            return self.open_enterprise(network.ssid, false, None, None, None, window, cx);
         }
         if network.saved.is_none() && network.security.password() {
             self.ask_password(network, None, window, cx);
@@ -671,6 +716,33 @@ impl Settings {
                     Ok(()) => {}
                     Err(wifi::Failure::WrongPassword) => {
                         view.ask_password(network, Some("Wrong password, try again"), window, cx)
+                    }
+                    // A saved 802.1X network that did not sign in opens its
+                    // form, which says why.
+                    Err(failure)
+                        if failure.sign_in() && network.security == Security::Enterprise =>
+                    {
+                        view.wifi
+                            .failed
+                            .insert(network.ssid.clone(), failure.label());
+                        let from = match &view.screen {
+                            Screen::Network { id, .. }
+                                if network.saved.as_deref() == Some(id.as_ref()) =>
+                            {
+                                Some(id.clone())
+                            }
+                            _ => None,
+                        };
+                        let saved = network.saved.clone().map(SharedString::from);
+                        view.open_enterprise(
+                            network.ssid,
+                            false,
+                            saved,
+                            from,
+                            Some(failure.label()),
+                            window,
+                            cx,
+                        );
                     }
                     Err(failure) => {
                         view.note(format!("{}: {}", network.name, say(failure.label())), cx);
@@ -737,7 +809,9 @@ impl Settings {
     }
 
     fn ask_forget(&mut self, saved: wifi::Saved, cx: &mut Context<Self>) {
-        let consequence = if saved.security.password() {
+        let consequence = if saved.security == Security::Enterprise {
+            "The phone stops joining it, and its sign-in details are deleted. Certificate files stay."
+        } else if saved.security.password() {
             "The phone stops joining it, and its password is deleted."
         } else {
             "The phone stops joining it."

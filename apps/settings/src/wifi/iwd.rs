@@ -237,6 +237,7 @@ impl Iwd {
                     security: security(get::<String>(props, "Type").as_deref()),
                     strength: strength(*signal),
                     saved: None,
+                    suite_b_only: false,
                     path: path.to_string(),
                 })
             })
@@ -439,6 +440,7 @@ fn known_network(path: &str, props: &Props) -> Option<Saved> {
         hidden: get(props, "Hidden").unwrap_or(false),
         metered: None,
         address: None,
+        eap: None,
     })
 }
 

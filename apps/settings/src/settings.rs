@@ -17,6 +17,7 @@ mod developer;
 mod devices;
 mod dialogs;
 mod display_controls;
+mod enterprise;
 mod environment;
 mod fingers;
 mod home;
@@ -103,6 +104,16 @@ enum Screen {
         id: SharedString,
         from_saved: bool,
     },
+    /// The sign-in form of an 802.1X network, by the bytes of its name:
+    /// a new one, or a saved one's to change. `hidden` when its name is
+    /// typed there; `saved` the saved network it changes, when it is known;
+    /// `from` the saved network's screen it was opened from.
+    Enterprise {
+        ssid: Vec<u8>,
+        hidden: bool,
+        saved: Option<SharedString>,
+        from: Option<SharedString>,
+    },
     /// One paired Bluetooth device, by its BlueZ object.
     Device {
         path: SharedString,
@@ -161,6 +172,20 @@ impl PartialEq for Screen {
             | (Screen::Charging { .. }, Screen::Charging { .. }) => true,
             (Screen::Page(a), Screen::Page(b)) => std::ptr::eq(*a, *b),
             (Screen::Network { id: a, .. }, Screen::Network { id: b, .. }) => a == b,
+            (
+                Screen::Enterprise {
+                    ssid: a,
+                    hidden: x,
+                    saved: s,
+                    ..
+                },
+                Screen::Enterprise {
+                    ssid: b,
+                    hidden: y,
+                    saved: t,
+                    ..
+                },
+            ) => a == b && x == y && s == t,
             (Screen::Device { path: a }, Screen::Device { path: b }) => a == b,
             (Screen::AndroidApp { package: a }, Screen::AndroidApp { package: b }) => a == b,
             (Screen::App { id: a }, Screen::App { id: b }) => a == b,
@@ -178,6 +203,7 @@ impl Screen {
             Screen::Page(page) => page.id,
             Screen::SavedNetworks => "saved-networks",
             Screen::Network { .. } => "network",
+            Screen::Enterprise { .. } => "wifi-enterprise",
             Screen::Device { .. } => "device",
             Screen::Wallpapers => "wallpapers",
             Screen::MonitorWallpapers => "monitor-wallpapers",
@@ -196,9 +222,22 @@ impl Screen {
     }
 
     /// The page with id `id`, or a screen other programs open as a page:
-    /// `charging`, `android-app:<package>`, or `app:<desktop id>` (an
-    /// Android app's id opens its Android screen).
+    /// `charging`, `android-app:<package>`, `app:<desktop id>` (an Android
+    /// app's id opens its Android screen), or `wifi-enterprise:<name in
+    /// hex>`, the sign-in form of that 802.1X network, and Wi-Fi when the
+    /// name is no such hex.
     fn named(id: &str) -> Option<Self> {
+        if let Some(hex) = id.strip_prefix(crate::wifi::eap::PAGE) {
+            return Some(match crate::wifi::eap::page_ssid(hex) {
+                Some(ssid) => Screen::Enterprise {
+                    ssid,
+                    hidden: false,
+                    saved: None,
+                    from: None,
+                },
+                None => catalog::page("wifi").map_or(Screen::Home, Screen::Page),
+            });
+        }
         if let Some(package) = id.strip_prefix("android-app:") {
             let valid = !package.is_empty()
                 && package
@@ -237,7 +276,10 @@ impl Screen {
     /// Wi-Fi shows networks in range here, so it keeps looking for them.
     fn scans(&self) -> bool {
         matches!(self, Screen::Page(page) if matches!(page.content, Content::Wifi))
-            || matches!(self, Screen::SavedNetworks | Screen::Network { .. })
+            || matches!(
+                self,
+                Screen::SavedNetworks | Screen::Network { .. } | Screen::Enterprise { .. }
+            )
     }
 
     /// The Display page shows the panel's brightness and refresh rate.
@@ -766,6 +808,13 @@ pub struct Settings {
     revealed: bool,
     /// The hidden network dialog's name field.
     hidden_name: Entity<TextInput>,
+    /// The 802.1X sign-in form, and its text fields.
+    enterprise: enterprise::EnterpriseForm,
+    eap_identity: Entity<TextInput>,
+    eap_anonymous: Entity<TextInput>,
+    eap_domain: Entity<TextInput>,
+    eap_password: Entity<TextInput>,
+    eap_key_password: Entity<TextInput>,
     /// The SIM PIN dialog's field.
     pin: Entity<TextInput>,
     /// The lock PIN dialogs' fields: the PIN set now, a new one and the new
@@ -905,6 +954,9 @@ impl Settings {
             input
         });
         let hidden_name = cx.new(|cx| TextInput::new("Network name", &look, 1, cx));
+        let eap_identity = cx.new(|cx| TextInput::new("", &look, 1, cx));
+        let eap_anonymous = cx.new(|cx| TextInput::new("Optional", &look, 1, cx));
+        let eap_domain = cx.new(|cx| TextInput::new("e.g. example.org", &look, 1, cx));
         let environment_search = cx.new(|cx| TextInput::new("Search applications", &look, 1, cx));
         let environment_name = cx.new(|cx| TextInput::new("e.g. MOZ_ENABLE_WAYLAND", &look, 1, cx));
         let environment_value = cx.new(|cx| TextInput::new("e.g. 1", &look, 1, cx));
@@ -931,6 +983,8 @@ impl Settings {
         let current_pin = secret("Current PIN", cx);
         let new_pin = secret("New PIN", cx);
         let pin_again = secret("New PIN again", cx);
+        let eap_password = secret("Password", cx);
+        let eap_key_password = secret("Optional", cx);
         let mut subscriptions = vec![
             cx.observe(&input.layouts, |_, _, cx| cx.notify()),
             cx.observe(&input.options, |_, _, cx| cx.notify()),
@@ -1024,9 +1078,29 @@ impl Settings {
             cx.subscribe_in(
                 &hidden_name,
                 window,
-                |this, _, _: &Submitted, window, cx| this.submit_dialog(window, cx),
+                |this, _, _: &Submitted, window, cx| {
+                    if this.dialog.is_open() {
+                        this.submit_dialog(window, cx)
+                    } else {
+                        this.submit_enterprise(window, cx)
+                    }
+                },
             ),
         ];
+        for field in [
+            &eap_identity,
+            &eap_anonymous,
+            &eap_domain,
+            &eap_password,
+            &eap_key_password,
+        ] {
+            subscriptions.push(cx.observe(field, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.subscribe_in(
+                field,
+                window,
+                |this, _, _: &Submitted, window, cx| this.submit_enterprise(window, cx),
+            ));
+        }
         // Denial stops lifting the window for the keyboard and reports it
         // instead; elsewhere the window stays as it is.
         if window.handle_keyboard_inset() {
@@ -1085,6 +1159,12 @@ impl Settings {
             password,
             revealed: false,
             hidden_name,
+            enterprise: Default::default(),
+            eap_identity,
+            eap_anonymous,
+            eap_domain,
+            eap_password,
+            eap_key_password,
             pin,
             current_pin,
             new_pin,
@@ -1217,6 +1297,11 @@ impl Settings {
             &self.search,
             &self.password,
             &self.hidden_name,
+            &self.eap_identity,
+            &self.eap_anonymous,
+            &self.eap_domain,
+            &self.eap_password,
+            &self.eap_key_password,
             &self.environment_search,
             &self.environment_name,
             &self.environment_value,
@@ -1253,6 +1338,7 @@ impl Settings {
                         catalog::set_wifi(state.device.is_some());
                         view.wifi.state = state;
                         view.wifi.read = true;
+                        view.settle_enterprise(cx);
                     }
                 }
                 cx.notify();
@@ -1404,6 +1490,7 @@ impl Settings {
     /// Scans for networks while a Wi-Fi screen is shown, and looks for
     /// Bluetooth devices while a Bluetooth one is; each stops after.
     fn follow_screen(&mut self, cx: &mut Context<Self>) {
+        self.follow_enterprise(cx);
         self.follow_scanning(cx);
         self.follow_looking(cx);
         self.follow_panel(cx);
@@ -1579,6 +1666,11 @@ impl Settings {
                 from_saved: true, ..
             } => Screen::SavedNetworks,
             Screen::Network { .. } | Screen::SavedNetworks => wifi,
+            Screen::Enterprise { from: Some(id), .. } => Screen::Network {
+                id: id.clone(),
+                from_saved: false,
+            },
+            Screen::Enterprise { .. } => wifi,
             Screen::Device { .. } => catalog::page("bluetooth").map_or(Screen::Home, Screen::Page),
             Screen::Wallpapers => catalog::page("style").map_or(Screen::Home, Screen::Page),
             Screen::MonitorWallpapers => {
@@ -1848,6 +1940,7 @@ impl Settings {
             },
             Screen::SavedNetworks => self.saved_networks(layer, cx),
             Screen::Network { id, .. } => self.network(id, layer, cx),
+            Screen::Enterprise { .. } => self.enterprise_screen(layer, cx),
             Screen::Device { path } => self.device_screen(path, layer, cx),
             Screen::Wallpapers | Screen::MonitorWallpapers => {
                 self.wallpapers_screen(width, layer, now, cx)
@@ -2113,6 +2206,7 @@ impl Settings {
                 .saved(id)
                 .map(|saved| saved.name.clone().into())
                 .unwrap_or_default(),
+            Screen::Enterprise { ssid, hidden, .. } => self.enterprise_title(ssid, *hidden),
             Screen::Device { path } => self
                 .bluetooth
                 .state

@@ -445,6 +445,30 @@ impl Settings {
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.hidden_name, false, cx))
                     .child(self.dialog_field(&self.password, true, cx))
+                    // An 802.1X network signs in on a form of its own; the
+                    // name typed here goes with it.
+                    .child(
+                        self.buttons([self.button(
+                            "hidden-enterprise",
+                            "Enterprise network…",
+                            Fill::Control,
+                            true,
+                            cx,
+                            |this, window, cx| {
+                                this.dismiss(window, cx);
+                                this.open_enterprise(
+                                    Vec::new(),
+                                    true,
+                                    None,
+                                    None,
+                                    None,
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )])
+                        .pt(px(9.)),
+                    )
                     .child(self.answers(
                         "Join",
                         Fill::Accent,
@@ -750,8 +774,12 @@ impl Settings {
         }
     }
 
-    /// Empties the password and PIN fields and hides what they hold.
+    /// Empties the password and PIN fields and hides what they hold. The
+    /// 802.1X form's stay while it shows: its own dialogs close over it.
     pub(super) fn clear_secrets(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.screen, super::Screen::Enterprise { .. }) {
+            self.clear_enterprise_secrets(cx);
+        }
         self.revealed = false;
         for field in [
             &self.password,
