@@ -54,6 +54,34 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    ("Denial updates", "Denial-Updates"),
+    ("Restart Denial", "Denial neu starten"),
+    (
+        "Denial was updated. Restart it to finish the update.",
+        "Denial wurde aktualisiert. Starte es neu, um das Update abzuschließen.",
+    ),
+    ("{list} and {count} more", "{list} und {count} weitere"),
+    ("Updates for {device}", "Updates für {device}"),
+    ("Kernel {version}", "Kernel {version}"),
+    ("Startup of {date}", "Startumgebung vom {date}"),
+    ("Update put back", "Update zurückgenommen"),
+    (
+        "The kernel update did not start three times. Your phone went back to the previous kernel.",
+        "Das Kernel-Update ist dreimal nicht gestartet. Dein Handy ist zum vorherigen Kernel zurückgekehrt.",
+    ),
+    (
+        "The startup update did not start three times. Your phone went back to the previous startup.",
+        "Das Update der Startumgebung ist dreimal nicht gestartet. Dein Handy ist zur vorherigen Startumgebung zurückgekehrt.",
+    ),
+    ("Update did not start", "Update ist nicht gestartet"),
+    (
+        "The update did not start three times, and nothing was kept to go back to. Open Packages.",
+        "Das Update ist dreimal nicht gestartet, und es gibt keine aufbewahrte Version zum Zurückkehren. Öffne Pakete.",
+    ),
+];
+
 #[proxy(
     interface = "org.freedesktop.Notifications",
     default_service = "org.freedesktop.Notifications",
@@ -434,7 +462,9 @@ mod tests {
     }
 
     #[test]
-    fn chinese_words_are_whole() {
-        assert_eq!(denial_look::words::faults(CHINESE), Vec::<String>::new());
+    fn words_are_whole() {
+        for table in [CHINESE, GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }

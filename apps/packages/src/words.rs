@@ -1,4 +1,4 @@
-//! Packages' words in Simplified Chinese, by their English
+//! Packages' words in Simplified Chinese and in German, by their English
 //! (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
@@ -264,13 +264,332 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Going back failed", "还原失败"),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    ("Packages", "Pakete"),
+    ("Search apps and packages", "Apps und Pakete suchen"),
+    (
+        "The package service is not installed",
+        "Der Paketdienst ist nicht installiert",
+    ),
+    ("Packages cannot start", "Pakete kann nicht starten"),
+    ("Searching", "Suche läuft"),
+    ("Nothing found", "Nichts gefunden"),
+    ("No package is called {query}", "Kein Paket heißt {query}"),
+    // The tabs.
+    ("Discover", "Entdecken"),
+    ("Installed", "Installiert"),
+    // Discover.
+    ("Pick of the week", "Tipp der Woche"),
+    ("Essentials", "Grundausstattung"),
+    ("See all", "Alle ansehen"),
+    ("{count} apps", "{count} Apps"),
+    ("Create", "Gestalten"),
+    ("Watch and listen", "Sehen und hören"),
+    ("Play", "Spielen"),
+    ("Talk", "Reden"),
+    ("Work", "Arbeiten"),
+    ("Code", "Programmieren"),
+    ("Tools", "Werkzeuge"),
+    ("{names} and {count} more", "{names} und {count} weitere"),
+    // App categories.
+    ("Web browser", "Webbrowser"),
+    ("Email", "E-Mail"),
+    ("Messaging", "Nachrichten"),
+    ("Chat", "Chat"),
+    ("Video calls", "Videoanrufe"),
+    ("Calls", "Anrufe"),
+    ("Terminal", "Terminal"),
+    ("Text editor", "Texteditor"),
+    ("Code editor", "Code-Editor"),
+    ("Photos", "Fotos"),
+    ("Painting", "Malen"),
+    ("Drawing", "Zeichnen"),
+    ("Viewer", "Betrachter"),
+    ("Music", "Musik"),
+    ("Recorder", "Aufnahme"),
+    ("Media editor", "Medienbearbeitung"),
+    ("Player", "Player"),
+    ("Video", "Video"),
+    ("Audio", "Audio"),
+    ("Writing", "Schreiben"),
+    ("Spreadsheets", "Tabellen"),
+    ("Slides", "Präsentationen"),
+    ("Money", "Finanzen"),
+    ("Calendar", "Kalender"),
+    ("Contacts", "Kontakte"),
+    ("Security", "Sicherheit"),
+    ("Downloads", "Downloads"),
+    ("Sharing", "Teilen"),
+    ("Files", "Dateien"),
+    ("Archives", "Archive"),
+    ("System monitor", "Systemmonitor"),
+    ("Action game", "Actionspiel"),
+    ("Adventure game", "Abenteuerspiel"),
+    ("Arcade game", "Arcadespiel"),
+    ("Board game", "Brettspiel"),
+    ("Puzzle game", "Rätselspiel"),
+    ("Strategy game", "Strategiespiel"),
+    ("Simulation", "Simulation"),
+    ("Learning", "Lernen"),
+    // Updates and Installed.
+    ("Updates", "Updates"),
+    ("Checking for updates", "Suche nach Updates"),
+    ("Up to date", "Auf dem neuesten Stand"),
+    (
+        "Every package is at its newest version",
+        "Jedes Paket ist auf dem neuesten Stand",
+    ),
+    ("{count} updates", "{count} Updates"),
+    ("{size} to download", "{size} herunterzuladen"),
+    ("Update all", "Alle aktualisieren"),
+    ("Update {count} packages", "{count} Pakete aktualisieren"),
+    ("Installed packages", "Installierte Pakete"),
+    ("Other packages", "Andere Pakete"),
+    ("Apps", "Apps"),
+    ("{size} more on disk", "{size} mehr auf dem Speicher"),
+    ("{size} less on disk", "{size} weniger auf dem Speicher"),
+    ("Restart after", "Danach neu starten"),
+    ("System packages", "Systempakete"),
+    (
+        "Libraries, drivers and tools",
+        "Bibliotheken, Treiber und Werkzeuge",
+    ),
+    (
+        "Reading the installed packages",
+        "Installierte Pakete werden gelesen",
+    ),
+    ("new {version}", "neu {version}"),
+    ("removed {version}", "entfernt {version}"),
+    // A package.
+    ("Update", "Aktualisieren"),
+    ("Install", "Installieren"),
+    ("Remove", "Entfernen"),
+    ("Install {name}", "{name} installieren"),
+    ("Remove {name}", "{name} entfernen"),
+    ("Version", "Version"),
+    ("Installed version", "Installierte Version"),
+    ("Package", "Paket"),
+    ("Download", "Download"),
+    ("License", "Lizenz"),
+    ("Website", "Website"),
+    ("Needs", "Benötigt"),
+    ("Packager", "Paketiert von"),
+    ("Reading the package", "Paket wird gelesen"),
+    (
+        "No repository has this package",
+        "Keine Paketquelle hat dieses Paket",
+    ),
+    (
+        "Installs with the {count} waiting updates",
+        "Wird mit den {count} wartenden Updates installiert",
+    ),
+    ("On disk", "Auf dem Speicher"),
+    ("Repository", "Paketquelle"),
+    ("Local", "Lokal"),
+    ("About", "Info"),
+    ("More", "Mehr"),
+    ("Less", "Weniger"),
+    ("{count} packages", "{count} Pakete"),
+    // The change.
+    ("Working out what changes", "Änderungen werden ermittelt"),
+    ("Nothing to change", "Nichts zu ändern"),
+    (
+        "{count} packages · {download} to download · {size} on disk",
+        "{count} Pakete · {download} herunterzuladen · {size} auf dem Speicher",
+    ),
+    ("Waiting for your password", "Warten auf dein Passwort"),
+    (
+        "Not signed in. Nothing changed.",
+        "Nicht angemeldet. Nichts wurde geändert.",
+    ),
+    (
+        "The repositories changed. This is what the change does now.",
+        "Die Paketquellen haben sich geändert. Das bewirkt die Änderung jetzt.",
+    ),
+    ("Checking the repositories", "Paketquellen werden geprüft"),
+    ("Downloading", "Wird heruntergeladen"),
+    ("Downloading {package}", "{package} wird heruntergeladen"),
+    ("Installing {package}", "{package} wird installiert"),
+    ("Removing {package}", "{package} wird entfernt"),
+    ("Finishing", "Wird abgeschlossen"),
+    ("Working", "In Arbeit"),
+    ("Done", "Fertig"),
+    ("{current} of {total}", "{current} von {total}"),
+    (
+        "The change finishes even if you close Packages",
+        "Die Änderung läuft zu Ende, auch wenn du Pakete schließt",
+    ),
+    ("{count} packages changed", "{count} Pakete geändert"),
+    ("The change failed", "Die Änderung ist fehlgeschlagen"),
+    ("Close", "Schließen"),
+    ("Cancel", "Abbrechen"),
+    // The phone's kernel and startup.
+    ("This phone", "Dieses Handy"),
+    ("Kernel", "Kernel"),
+    ("Startup", "Startumgebung"),
+    ("Startup of {date}", "Startumgebung vom {date}"),
+    ("Build {id}", "Build {id}"),
+    (
+        "Linux {version} · built {date}",
+        "Linux {version} · gebaut am {date}",
+    ),
+    ("{device} · slot {slot}", "{device} · Slot {slot}"),
+    ("{release} is ready", "{release} ist bereit"),
+    (
+        "A startup update is ready",
+        "Ein Update der Startumgebung ist bereit",
+    ),
+    (
+        "Kernel and startup updates",
+        "Updates für Kernel und Startumgebung",
+    ),
+    (
+        "The last update was put back",
+        "Das letzte Update wurde zurückgenommen",
+    ),
+    (
+        "Kept once Denial runs after a restart",
+        "Bleibt, sobald Denial nach einem Neustart läuft",
+    ),
+    (
+        "Denial publishes no kernel for this phone yet",
+        "Denial veröffentlicht für dieses Handy noch keinen Kernel",
+    ),
+    (
+        "What runs the hardware: drivers, firmware and the kernel's own settings",
+        "Was die Hardware betreibt: Treiber, Firmware und die Einstellungen des Kernels",
+    ),
+    (
+        "The boot animation, the rescue and what starts the system",
+        "Die Startanimation, die Rettung und was das System startet",
+    ),
+    ("New", "Neu"),
+    ("Not a published build", "Kein veröffentlichter Build"),
+    ("Previous version", "Vorherige Version"),
+    ("An earlier build", "Ein früherer Build"),
+    ("Other releases", "Andere Releases"),
+    ("Go back", "Zurückkehren"),
+    (
+        "Install from the bootloader",
+        "Über den Bootloader installieren",
+    ),
+    (
+        "This phone takes a new kernel only from its bootloader. Download the boot image from packages.denialwm.org/images/boot/{device}, start the phone in its bootloader, and on a computer run:",
+        "Dieses Handy nimmt einen neuen Kernel nur über seinen Bootloader an. Lade das Boot-Image von packages.denialwm.org/images/boot/{device} herunter, starte das Handy in seinen Bootloader und führe an einem Computer aus:",
+    ),
+    ("The update did not start", "Das Update ist nicht gestartet"),
+    (
+        "It did not start Denial three times, and nothing was kept to go back to. Install an older release below.",
+        "Es hat Denial dreimal nicht gestartet, und es gibt keine aufbewahrte Version, zu der es zurückgehen kann. Installiere unten ein älteres Release.",
+    ),
+    ("The update was put back", "Das Update wurde zurückgenommen"),
+    (
+        "The kernel update did not start Denial three times, so the phone went back to the kernel it had before.",
+        "Das Kernel-Update hat Denial dreimal nicht gestartet, deshalb ist das Handy zum vorherigen Kernel zurückgekehrt.",
+    ),
+    (
+        "The startup update did not start Denial three times, so the phone went back to the startup it had before.",
+        "Das Update der Startumgebung hat Denial dreimal nicht gestartet, deshalb ist das Handy zur vorherigen Startumgebung zurückgekehrt.",
+    ),
+    ("Not kept yet", "Noch nicht behalten"),
+    (
+        "The update stays once Denial has run on it for a minute after a restart. If it does not start Denial three times, the phone goes back by itself.",
+        "Das Update bleibt, sobald Denial nach einem Neustart eine Minute damit gelaufen ist. Startet es Denial dreimal nicht, kehrt das Handy von selbst zurück.",
+    ),
+    // Writing them.
+    ("Install {release}", "{release} installieren"),
+    (
+        "Install the startup of {date}",
+        "Startumgebung vom {date} installieren",
+    ),
+    (
+        "Put back the previous kernel",
+        "Vorherigen Kernel zurückholen",
+    ),
+    (
+        "Put back the previous startup",
+        "Vorherige Startumgebung zurückholen",
+    ),
+    (
+        "The phone goes back to the kernel it had before the last update, with the next restart.",
+        "Beim nächsten Neustart kehrt das Handy zu dem Kernel vor dem letzten Update zurück.",
+    ),
+    (
+        "The phone goes back to the startup it had before the last update, with the next restart.",
+        "Beim nächsten Neustart kehrt das Handy zu der Startumgebung vor dem letzten Update zurück.",
+    ),
+    (
+        "The new kernel starts with the next restart. The one the phone runs now is kept, and Packages can put it back.",
+        "Der neue Kernel startet beim nächsten Neustart. Der jetzige bleibt erhalten, und Pakete kann ihn zurückholen.",
+    ),
+    (
+        "The startup runs before everything else: the boot animation, the rescue and the start of the system. The one the phone runs now is kept.",
+        "Die Startumgebung läuft vor allem anderen: Startanimation, Rettung und Start des Systems. Die jetzige bleibt erhalten.",
+    ),
+    (
+        "If it does not start Denial three times in a row, the phone puts the kept one back by itself.",
+        "Startet es Denial dreimal hintereinander nicht, holt das Handy von selbst die aufbewahrte Version zurück.",
+    ),
+    (
+        "If it does not start at all, the bootloader's fastboot brings the phone back.",
+        "Startet es gar nicht, bringt das Fastboot des Bootloaders das Handy zurück.",
+    ),
+    (
+        "This phone's bootloader cannot write boot images: if the update does not start at all, only EDL brings the phone back. Keep a computer with the stock images at hand.",
+        "Der Bootloader dieses Handys kann keine Boot-Images schreiben: Startet das Update gar nicht, bringt nur EDL das Handy zurück. Halte einen Computer mit den Original-Images bereit.",
+    ),
+    ("Checking the download", "Download wird geprüft"),
+    (
+        "Keeping the current version",
+        "Aktuelle Version wird aufbewahrt",
+    ),
+    ("Writing the image", "Image wird geschrieben"),
+    ("Reading it back", "Wird zurückgelesen"),
+    (
+        "Keep the phone on until it is written",
+        "Lass das Handy an, bis alles geschrieben ist",
+    ),
+    ("Written", "Geschrieben"),
+    (
+        "It starts with the next restart. Packages shows here whether it stayed.",
+        "Es startet beim nächsten Neustart. Pakete zeigt hier, ob es geblieben ist.",
+    ),
+    ("Restart now", "Jetzt neu starten"),
+    ("Restarting", "Wird neu gestartet"),
+    ("Later", "Später"),
+    (
+        "The phone did not restart: {error}",
+        "Das Handy ist nicht neu gestartet: {error}",
+    ),
+    ("The update failed", "Das Update ist fehlgeschlagen"),
+    ("Going back failed", "Zurückkehren ist fehlgeschlagen"),
+];
+
+/// German sentences in the form they take when a value is 1, for
+/// `denial_look::words::fill`.
+pub static GERMAN_ONE: &[(&str, &str)] = &[
+    ("{count} apps", "{count} App"),
+    ("{count} updates", "{count} Update"),
+    ("Update {count} packages", "{count} Paket aktualisieren"),
+    ("{count} packages", "{count} Paket"),
+    (
+        "Installs with the {count} waiting updates",
+        "Wird mit {count} wartendem Update installiert",
+    ),
+    (
+        "{count} packages · {download} to download · {size} on disk",
+        "{count} Paket · {download} herunterzuladen · {size} auf dem Speicher",
+    ),
+    ("{count} packages changed", "{count} Paket geändert"),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
-    fn chinese_words_are_whole() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+    fn words_are_whole() {
+        for table in [super::CHINESE, super::GERMAN, super::GERMAN_ONE] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }

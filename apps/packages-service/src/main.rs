@@ -42,6 +42,7 @@ fn main() -> ExitCode {
         }
         Some("--notifier") => {
             denial_look::words::register_chinese(notifier::CHINESE);
+            denial_look::words::register_german(notifier::GERMAN, &[]);
             future::block_on(notifier::run()).map_err(|error| error.to_string())
         }
         Some(other) => Err(format!("unknown option {other}; see the README")),
