@@ -1516,11 +1516,12 @@ impl Calls {
                     .left_0()
                     .right_0()
                     .bottom(gpui::relative(1.))
+                    .px(px(INSET))
                     .pb(px(INSET))
                     .flex()
                     .justify_center()
                     .opacity(fade.progress(now))
-                    .child(denial_look_gpui::chip(&self.look).child(note.clone()))
+                    .child(denial_look_gpui::notice_chip(&self.look, note.clone()))
             });
         div()
             .absolute()

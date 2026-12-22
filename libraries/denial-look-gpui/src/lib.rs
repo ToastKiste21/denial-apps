@@ -223,6 +223,19 @@ pub fn chip(look: &Look) -> Div {
         .whitespace_nowrap()
 }
 
+/// A chip that says a sentence, as an app's passing notice: one wider than
+/// its place takes more lines, centered, rather than leave the screen.
+pub fn notice_chip(look: &Look, text: impl Into<gpui::SharedString>) -> Div {
+    chip(look)
+        .flex_shrink(1.)
+        .max_w_full()
+        // GPUI keeps a corner to half the height: one line is still a pill.
+        .rounded(px(16.))
+        .whitespace_normal()
+        .text_center()
+        .child(div().min_w_0().child(text.into()))
+}
+
 /// The fill of a control inside an island or group: the foreground at
 /// `CONTROL_FILL`, so it takes the tint of what it sits on.
 pub fn control_fill(look: &Look) -> Hsla {

@@ -1916,11 +1916,12 @@ impl Messages {
                 .left_0()
                 .right_0()
                 .bottom(gpui::relative(1.))
+                .px(px(INSET))
                 .pb(px((INSET - dy).max(0.0)))
                 .flex()
                 .justify_center()
                 .opacity(p)
-                .child(denial_look_gpui::chip(&self.look).child(note.clone()))
+                .child(denial_look_gpui::notice_chip(&self.look, note.clone()))
         });
         // The composer's height, measured as it is drawn, for the thread's
         // last bubble to clear it.
