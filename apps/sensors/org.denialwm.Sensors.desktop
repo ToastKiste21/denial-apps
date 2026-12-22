@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Sensors
+Name[de]=Sensoren
 Comment=What the phone's sensors read
+Comment[de]=Was die Sensoren des Handys messen
 Exec=/home/logix/.local/bin/sensors
 Icon=org.denialwm.Sensors
 Terminal=false

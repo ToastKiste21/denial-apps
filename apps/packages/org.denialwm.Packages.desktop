@@ -2,10 +2,13 @@
 Type=Application
 Name=Packages
 Name[zh_CN]=软件包
+Name[de]=Pakete
 Comment=Find, install, update and remove software
 Comment[zh_CN]=查找、安装、更新和移除软件
+Comment[de]=Software finden, installieren, aktualisieren und entfernen
 Exec=/home/logix/.local/bin/packages
 Icon=org.denialwm.Packages
 Terminal=false
 Categories=System;PackageManager;
 Keywords=software;install;update;pacman;
+Keywords[de]=Software;installieren;aktualisieren;pacman;
