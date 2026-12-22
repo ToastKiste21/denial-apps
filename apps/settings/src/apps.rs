@@ -138,6 +138,9 @@ fn localized<'a>(fields: &std::collections::HashMap<&str, &'a str>, key: &str) -
         Language::Chinese => [format!("{key}[zh_CN]"), format!("{key}[zh]")]
             .into_iter()
             .find_map(|key| fields.get(key.as_str()).copied()),
+        Language::German => [format!("{key}[de_DE]"), format!("{key}[de]")]
+            .into_iter()
+            .find_map(|key| fields.get(key.as_str()).copied()),
         Language::English => None,
     };
     local.or_else(|| fields.get(key).copied())
