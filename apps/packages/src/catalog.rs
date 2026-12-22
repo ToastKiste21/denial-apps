@@ -210,6 +210,7 @@ fn cache_file() -> Option<PathBuf> {
 fn language_tag() -> String {
     match words::language() {
         Language::Chinese => "zh".into(),
+        Language::German => "de".into(),
         Language::English => String::new(),
     }
 }
