@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Camera
+Name[de]=Kamera
 Comment=Photos from the phone's cameras
+Comment[de]=Fotos von den Kameras des Handys
 Exec=/home/logix/.local/bin/camera
 Icon=org.denialwm.Camera
 Terminal=false

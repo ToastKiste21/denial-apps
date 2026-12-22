@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Messages
+Name[de]=Nachrichten
 Comment=SMS for Denial phones
+Comment[de]=SMS für Denial-Handys
 Exec=/home/logix/.local/bin/messages
 Icon=org.denialwm.Messages
 Terminal=false

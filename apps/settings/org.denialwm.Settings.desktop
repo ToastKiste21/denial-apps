@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Settings
+Name[de]=Einstellungen
 Comment=Settings for Denial phones
+Comment[de]=Einstellungen für Denial-Handys
 Exec=/home/logix/.local/bin/settings
 Icon=org.denialwm.Settings
 Terminal=false

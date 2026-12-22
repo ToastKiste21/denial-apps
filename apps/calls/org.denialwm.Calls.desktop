@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Calls
+Name[de]=Anrufe
 Comment=Calls and contacts for Denial phones
+Comment[de]=Anrufe und Kontakte für Denial-Handys
 Exec=/home/logix/.local/bin/calls
 Icon=org.denialwm.Calls
 Terminal=false
