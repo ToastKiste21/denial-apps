@@ -1,4 +1,4 @@
-//! Sensors' words in Simplified Chinese, by their English
+//! Sensors' words in Simplified Chinese and in German, by their English
 //! (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
@@ -75,13 +75,99 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    ("Sensors", "Sensoren"),
+    // Orientation.
+    ("Orientation", "Ausrichtung"),
+    ("No reading yet", "Noch kein Messwert"),
+    (
+        "Tilt the device to take one",
+        "Neige das Gerät, um einen zu erhalten",
+    ),
+    ("Upright", "Aufrecht"),
+    ("Upside down", "Kopfüber"),
+    ("Left edge up", "Linke Kante oben"),
+    ("Right edge up", "Rechte Kante oben"),
+    ("Not turned", "Nicht gedreht"),
+    ("Turned 180°", "Um 180° gedreht"),
+    ("Turned 90° clockwise", "Um 90° im Uhrzeigersinn gedreht"),
+    (
+        "Turned 90° counterclockwise",
+        "Um 90° gegen den Uhrzeigersinn gedreht",
+    ),
+    // Compass.
+    ("Compass", "Kompass"),
+    (
+        "Turn the device to take one",
+        "Dreh das Gerät, um einen zu erhalten",
+    ),
+    ("N", "N"),
+    ("NE", "NO"),
+    ("E", "O"),
+    ("SE", "SO"),
+    ("S", "S"),
+    ("SW", "SW"),
+    ("W", "W"),
+    ("NW", "NW"),
+    (
+        "Not calibrated: move the device in a figure 8",
+        "Nicht kalibriert: Beweg das Gerät in Form einer 8",
+    ),
+    (
+        "Low accuracy: move the device in a figure 8",
+        "Geringe Genauigkeit: Beweg das Gerät in Form einer 8",
+    ),
+    ("Medium accuracy", "Mittlere Genauigkeit"),
+    ("High accuracy", "Hohe Genauigkeit"),
+    // Accelerometer and gyroscope.
+    ("Accelerometer", "Beschleunigungssensor"),
+    ("Level", "Wasserwaage"),
+    ("Tilted {angle}°", "Um {angle}° geneigt"),
+    ("Gyroscope", "Gyroskop"),
+    ("Still", "Ruhig"),
+    ("Turning {speed}°/s", "Dreht sich mit {speed}°/s"),
+    ("Pitch", "Nicken"),
+    ("Roll", "Rollen"),
+    ("Yaw", "Gieren"),
+    // Ambient light.
+    ("Ambient light", "Umgebungslicht"),
+    ("Dark", "Dunkel"),
+    ("Dim", "Dämmrig"),
+    ("Indoors", "Innenraum"),
+    ("Bright indoors", "Heller Innenraum"),
+    ("Daylight", "Tageslicht"),
+    ("Direct sun", "Direkte Sonne"),
+    ("1 min ago", "Vor 1 min"),
+    ("Now", "Jetzt"),
+    // Proximity.
+    ("Proximity", "Annäherung"),
+    ("Near", "Nah"),
+    ("Clear", "Frei"),
+    ("Something covers the sensor", "Etwas verdeckt den Sensor"),
+    ("Nothing in front of the sensor", "Nichts vor dem Sensor"),
+    // When there is nothing to show.
+    (
+        "The sensor service is not running",
+        "Der Sensordienst läuft nicht",
+    ),
+    (
+        "Readings show here once steinerd starts.",
+        "Messwerte erscheinen hier, sobald steinerd läuft.",
+    ),
+    ("No sensors found", "Keine Sensoren gefunden"),
+    (
+        "steinerd reaches no sensor on the sensor core.",
+        "steinerd erreicht keinen Sensor auf dem Sensorkern.",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+        for table in [super::CHINESE, super::GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }

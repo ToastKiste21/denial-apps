@@ -21,6 +21,7 @@ use crate::instance::{InstanceProxy, Open, Opener};
 
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, &[]);
     // `calls <number>` opens the keypad with the number on it.
     let number = std::env::args().nth(1);
     let (opener, opens) = async_channel::unbounded();

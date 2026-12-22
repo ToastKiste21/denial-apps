@@ -1,4 +1,4 @@
-//! Phone's words in Simplified Chinese, by their English
+//! Phone's words in Simplified Chinese and in German, by their English
 //! (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
@@ -129,13 +129,171 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    // Tabs and screens.
+    ("Phone", "Telefon"),
+    ("Recents", "Verlauf"),
+    ("Contacts", "Kontakte"),
+    ("Keypad", "Tastenfeld"),
+    ("Recent calls", "Letzte Anrufe"),
+    ("Favourites", "Favoriten"),
+    ("Suggestions", "Vorschläge"),
+    ("Earlier", "Früher"),
+    ("Contacts · {count}", "Kontakte · {count}"),
+    ("Search contacts and numbers", "Kontakte und Nummern suchen"),
+    ("Open the keypad", "Tastenfeld öffnen"),
+    // Calls.
+    ("Call", "Anrufen"),
+    ("Call {number}", "{number} anrufen"),
+    ("Calling…", "Wird angerufen\u{a0}…"),
+    ("Incoming call", "Eingehender Anruf"),
+    ("Call ended", "Anruf beendet"),
+    ("Call ended · {clock}", "Anruf beendet · {clock}"),
+    ("On hold · {clock}", "Gehalten · {clock}"),
+    ("{clock} · Muted", "{clock} · Stumm"),
+    ("Phone call", "Anruf"),
+    (
+        "Calls you make and get show here.",
+        "Hier erscheinen die Anrufe, die du tätigst und bekommst.",
+    ),
+    ("Unknown caller", "Unbekannter Anrufer"),
+    (
+        "The modem service is not running",
+        "Der Modemdienst läuft nicht",
+    ),
+    (
+        "The call could not be placed",
+        "Der Anruf konnte nicht aufgebaut werden",
+    ),
+    (
+        "The call could not be answered",
+        "Der Anruf konnte nicht angenommen werden",
+    ),
+    (
+        "The microphone could not be muted",
+        "Das Mikrofon konnte nicht stummgeschaltet werden",
+    ),
+    (
+        "The call could not switch speakers",
+        "Der Lautsprecher konnte nicht umgeschaltet werden",
+    ),
+    (
+        "The call could not be put on hold",
+        "Der Anruf konnte nicht gehalten werden",
+    ),
+    (
+        "The call could not be taken off hold",
+        "Der Anruf konnte nicht fortgesetzt werden",
+    ),
+    ("Hold", "Halten"),
+    ("Mute", "Stumm"),
+    ("Speaker", "Lautsprecher"),
+    ("Message", "Nachricht"),
+    (
+        "Messages is not installed",
+        "Nachrichten ist nicht installiert",
+    ),
+    // The log.
+    ("Outgoing", "Ausgehend"),
+    ("Incoming", "Eingehend"),
+    ("Missed", "Verpasst"),
+    ("Declined", "Abgelehnt"),
+    ("Missed call", "Verpasster Anruf"),
+    ("Declined call", "Abgelehnter Anruf"),
+    (
+        "Outgoing call, not answered",
+        "Ausgehender Anruf, nicht angenommen",
+    ),
+    (
+        "{direction} call, {length}",
+        "{direction}er Anruf, {length}",
+    ),
+    ("{seconds} s", "{seconds} s"),
+    ("{minutes} min", "{minutes} min"),
+    ("{hours} h", "{hours} h"),
+    ("{hours} h {minutes} min", "{hours} h {minutes} min"),
+    ("No calls yet", "Noch keine Anrufe"),
+    ("Delete this call?", "Diesen Anruf löschen?"),
+    (
+        "It is removed from Recents on this phone.",
+        "Er wird auf diesem Handy aus dem Verlauf entfernt.",
+    ),
+    ("Last call {time}", "Letzter Anruf: {time}"),
+    // Contacts.
+    ("Details", "Details"),
+    ("Favourite", "Zu Favoriten"),
+    ("Unfavourite", "Aus Favoriten"),
+    ("Copy", "Kopieren"),
+    ("Share", "Teilen"),
+    ("Delete", "Löschen"),
+    ("Deleted", "Gelöscht"),
+    ("Not deleted", "Nicht gelöscht"),
+    ("Cancel", "Abbrechen"),
+    ("Contact copied", "Kontakt kopiert"),
+    ("Number copied", "Nummer kopiert"),
+    ("No contacts", "Keine Kontakte"),
+    ("No contact matches", "Kein passender Kontakt"),
+    ("No number", "Keine Nummer"),
+    ("No phone number", "Keine Telefonnummer"),
+    ("Not a phone number", "Keine gültige Telefonnummer"),
+    ("Not in your contacts", "Nicht in deinen Kontakten"),
+    ("Enter a number", "Nummer eingeben"),
+    ("This contact is gone", "Diesen Kontakt gibt es nicht mehr"),
+    (
+        "Its card was removed from the contacts folder.",
+        "Seine Visitenkarte wurde aus dem Kontaktordner entfernt.",
+    ),
+    (
+        "Contacts are read from the vCard files in ~/.local/share/contacts.",
+        "Die Kontakte stammen aus den vCard-Dateien in ~/.local/share/contacts.",
+    ),
+    ("Show sample contacts", "Beispielkontakte zeigen"),
+    ("Hide sample contacts", "Beispielkontakte ausblenden"),
+    // Numbers' kinds.
+    ("Mobile", "Mobil"),
+    ("Home", "Privat"),
+    ("Work", "Arbeit"),
+    ("Main", "Hauptnummer"),
+    ("Fax", "Fax"),
+    ("Pager", "Pager"),
+    ("Other", "Sonstige"),
+    // Dates.
+    ("Today", "Heute"),
+    ("Yesterday", "Gestern"),
+    ("Sun", "So."),
+    ("Mon", "Mo."),
+    ("Tue", "Di."),
+    ("Wed", "Mi."),
+    ("Thu", "Do."),
+    ("Fri", "Fr."),
+    ("Sat", "Sa."),
+    ("Jan", "Jan."),
+    ("Feb", "Feb."),
+    ("Mar", "März"),
+    ("Apr", "Apr."),
+    ("May", "Mai"),
+    ("Jun", "Juni"),
+    ("Jul", "Juli"),
+    ("Aug", "Aug."),
+    ("Sep", "Sept."),
+    ("Oct", "Okt."),
+    ("Nov", "Nov."),
+    ("Dec", "Dez."),
+    ("{day} {month}", "{day}. {month}"),
+    ("{day} {month} {year}", "{day}. {month} {year}"),
+    (
+        "{day} {month} {year}, {time}",
+        "{day}. {month} {year}, {time}",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+        for table in [super::CHINESE, super::GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }

@@ -18,6 +18,7 @@ use crate::sensors::{Back, Sensors};
 
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, &[]);
     let (opener, opens) = async_channel::unbounded();
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {

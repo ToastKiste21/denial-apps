@@ -60,6 +60,7 @@ enum Event {
 
 fn main() -> ExitCode {
     denial_look::words::register_chinese(messages::words::CHINESE);
+    denial_look::words::register_german(messages::words::GERMAN, &[]);
     match future::block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

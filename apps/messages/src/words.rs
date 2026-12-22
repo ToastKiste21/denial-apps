@@ -1,4 +1,4 @@
-//! Messages' words in Simplified Chinese, by their English
+//! Messages' words in Simplified Chinese and in German, by their English
 //! (`denial_look::words`); its notifier's too.
 
 pub static CHINESE: &[(&str, &str)] = &[
@@ -168,13 +168,198 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    // The list.
+    ("Messages", "Nachrichten"),
+    ("Conversations", "Unterhaltungen"),
+    ("Search", "Suchen"),
+    ("Nothing found", "Nichts gefunden"),
+    ("Messages · {count}", "Nachrichten · {count}"),
+    ("Conversations · {count}", "Unterhaltungen · {count}"),
+    ("Unread · {count}", "Ungelesen · {count}"),
+    ("Pinned", "Angeheftet"),
+    ("Earlier", "Früher"),
+    ("New message", "Neue Nachricht"),
+    ("New conversation", "Neue Unterhaltung"),
+    ("No messages yet", "Noch keine Nachrichten"),
+    (
+        "Texts you send and receive with this SIM appear here.",
+        "Hier erscheinen die SMS, die du mit dieser SIM sendest und empfängst.",
+    ),
+    ("Draft: {draft}", "Entwurf: {draft}"),
+    // Attachments (MMS).
+    ("Attachment", "Anhang"),
+    ("Picture", "Bild"),
+    (
+        "Picture that cannot be shown",
+        "Bild, das sich nicht anzeigen lässt",
+    ),
+    ("You: {text}", "Du: {text}"),
+    ("You", "Du"),
+    ("Pin", "Anheften"),
+    ("Unpin", "Loslösen"),
+    ("Archive", "Archivieren"),
+    ("Unarchive", "Aus dem Archiv holen"),
+    ("Archived", "Archiviert"),
+    (
+        "No archived conversations",
+        "Keine archivierten Unterhaltungen",
+    ),
+    (
+        "An archived conversation comes back here when a new message arrives in it.",
+        "Eine archivierte Unterhaltung kommt hierher zurück, sobald eine neue Nachricht in ihr eintrifft.",
+    ),
+    ("Mark read", "Als gelesen markieren"),
+    ("Mark unread", "Als ungelesen markieren"),
+    ("Not marked read", "Nicht als gelesen markiert"),
+    ("Delete", "Löschen"),
+    ("Cancel", "Abbrechen"),
+    ("Not deleted", "Nicht gelöscht"),
+    ("Not changed", "Nicht geändert"),
+    ("Delete this conversation?", "Diese Unterhaltung löschen?"),
+    (
+        "Its messages are removed from this phone.",
+        "Ihre Nachrichten werden von diesem Handy entfernt.",
+    ),
+    ("Delete this message?", "Diese Nachricht löschen?"),
+    (
+        "It is removed from this phone. {name} keeps their copy.",
+        "Sie wird von diesem Handy entfernt. {name} behält die eigene Kopie.",
+    ),
+    // Writing.
+    ("To", "An"),
+    ("Name or phone number", "Name oder Telefonnummer"),
+    ("Contacts and recent", "Kontakte und zuletzt"),
+    ("No contact matches", "Kein passender Kontakt"),
+    ("Not a phone number", "Keine gültige Telefonnummer"),
+    ("Send to {number}", "An {number} senden"),
+    ("Message", "Nachricht"),
+    (
+        "This sender takes no replies",
+        "Dieser Absender nimmt keine Antworten an",
+    ),
+    // A message's state.
+    ("Sending", "Senden"),
+    ("Sending…", "Wird gesendet\u{a0}…"),
+    ("Sent", "Gesendet"),
+    ("Delivered", "Zugestellt"),
+    ("{time} · Delivered", "{time} · Zugestellt"),
+    ("Received", "Empfangen"),
+    ("Not sent", "Nicht gesendet"),
+    (
+        "Not sent. Tap to try again",
+        "Nicht gesendet. Zum Wiederholen tippen",
+    ),
+    ("Not delivered", "Nicht zugestellt"),
+    ("Expired", "Abgelaufen"),
+    ("Retry", "Wiederholen"),
+    ("Try again", "Erneut versuchen"),
+    ("Copy", "Kopieren"),
+    ("Copied", "Kopiert"),
+    ("Code copied", "Code kopiert"),
+    ("Number copied", "Nummer kopiert"),
+    // The modem.
+    (
+        "Connecting to the modem service",
+        "Verbindung zum Modemdienst wird hergestellt",
+    ),
+    (
+        "The modem service is not running",
+        "Der Modemdienst läuft nicht",
+    ),
+    (
+        "dmail keeps your messages and sends them. Until Messages reaches it, nothing can be shown or sent.",
+        "dmail bewahrt deine Nachrichten auf und sendet sie. Bis Nachrichten es erreicht, lässt sich nichts anzeigen oder senden.",
+    ),
+    (
+        "Messages may not use the modem service",
+        "Nachrichten darf den Modemdienst nicht nutzen",
+    ),
+    ("The modem is not working", "Das Modem funktioniert nicht"),
+    ("No SIM card", "Keine SIM-Karte"),
+    ("The SIM is locked", "Die SIM ist gesperrt"),
+    ("No mobile network", "Kein Mobilfunknetz"),
+    // Blocking.
+    ("Block", "Blockieren"),
+    ("Unblock", "Freigeben"),
+    ("Blocked", "Blockiert"),
+    ("Unblocked", "Freigegeben"),
+    ("Block {name}?", "{name} blockieren?"),
+    (
+        "Their messages go to Blocked messages in settings, without a notification.",
+        "Nachrichten von dort landen ohne Benachrichtigung unter „Blockierte Nachrichten“ in den Einstellungen.",
+    ),
+    ("Blocked messages", "Blockierte Nachrichten"),
+    ("Blocked numbers", "Blockierte Nummern"),
+    ("No blocked messages", "Keine blockierten Nachrichten"),
+    ("No blocked numbers", "Keine blockierten Nummern"),
+    (
+        "Messages from blocked numbers are kept here, without a notification.",
+        "Nachrichten von blockierten Nummern landen hier, ohne Benachrichtigung.",
+    ),
+    // Settings.
+    ("Settings", "Einstellungen"),
+    ("SIM for messages", "SIM für Nachrichten"),
+    ("Delivery reports", "Zustellberichte"),
+    (
+        "Ask the network to confirm each message arrived",
+        "Das Netz bestätigt, dass jede Nachricht angekommen ist",
+    ),
+    ("Sample conversations", "Beispielunterhaltungen"),
+    (
+        "Made-up chats to try the app. Nothing in them is sent",
+        "Erfundene Chats zum Ausprobieren. Aus ihnen wird nichts gesendet",
+    ),
+    ("Try it", "Ausprobieren"),
+    ("Back in Messages", "Zurück in Nachrichten"),
+    // The notifier.
+    ("Open", "Öffnen"),
+    ("Mark as read", "Als gelesen markieren"),
+    // Numbers' kinds.
+    ("Mobile", "Mobil"),
+    ("Home", "Privat"),
+    ("Work", "Arbeit"),
+    ("Main", "Hauptnummer"),
+    ("Fax", "Fax"),
+    ("Pager", "Pager"),
+    ("Other", "Sonstige"),
+    // Dates.
+    ("Today", "Heute"),
+    ("Yesterday", "Gestern"),
+    ("Sun", "So."),
+    ("Mon", "Mo."),
+    ("Tue", "Di."),
+    ("Wed", "Mi."),
+    ("Thu", "Do."),
+    ("Fri", "Fr."),
+    ("Sat", "Sa."),
+    ("Jan", "Jan."),
+    ("Feb", "Feb."),
+    ("Mar", "März"),
+    ("Apr", "Apr."),
+    ("May", "Mai"),
+    ("Jun", "Juni"),
+    ("Jul", "Juli"),
+    ("Aug", "Aug."),
+    ("Sep", "Sept."),
+    ("Oct", "Okt."),
+    ("Nov", "Nov."),
+    ("Dec", "Dez."),
+    ("{day} {month}", "{day}. {month}"),
+    ("{day} {month} {year}", "{day}. {month} {year}"),
+    (
+        "{day} {month} {year}, {time}",
+        "{day}. {month} {year}, {time}",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+        for table in [super::CHINESE, super::GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }
