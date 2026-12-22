@@ -1,5 +1,5 @@
-//! The dialogs' words in Simplified Chinese, by their English
-//! (`denial_look::words`), as the Flutter dialog had them.
+//! The dialogs' words in Simplified Chinese, as the Flutter dialog had
+//! them, and in German, by their English (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
     (
@@ -70,13 +70,91 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Nothing here to show.", "此处没有可显示的项目。"),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    (
+        "Administrator authentication required.",
+        "Administratorrechte erforderlich.",
+    ),
+    (
+        "Authentication is required to run this command as {user}.",
+        "Um diesen Befehl als {user} auszuführen, ist eine Authentifizierung erforderlich.",
+    ),
+    (
+        "Authentication is required.",
+        "Authentifizierung ist erforderlich.",
+    ),
+    (
+        "Authentication is unavailable.",
+        "Authentifizierung ist nicht verfügbar.",
+    ),
+    (
+        "Authentication failed.",
+        "Authentifizierung fehlgeschlagen.",
+    ),
+    (
+        "Authentication failed. Please try again.",
+        "Authentifizierung fehlgeschlagen. Versuche es erneut.",
+    ),
+    ("Too many failed attempts.", "Zu viele Fehlversuche."),
+    (
+        "No account can authorize this action.",
+        "Kein Konto darf diese Aktion genehmigen.",
+    ),
+    ("Password", "Passwort"),
+    ("Verifying…", "Wird geprüft\u{a0}…"),
+    ("Preparing…", "Wird vorbereitet\u{a0}…"),
+    ("Caps Lock", "Feststelltaste"),
+    ("Confirm", "Bestätigen"),
+    ("Continue", "Weiter"),
+    ("Close", "Schließen"),
+    ("Cancel", "Abbrechen"),
+    ("Temporarily locked", "Vorübergehend gesperrt"),
+    ("Administrator", "Administrator"),
+    ("Allow", "Erlauben"),
+    ("Allow once", "Einmal erlauben"),
+    ("Always allow", "Immer erlauben"),
+    ("Decline", "Ablehnen"),
+    ("Never allow", "Nie erlauben"),
+    ("Decline once", "Einmal ablehnen"),
+    ("An app", "Eine App"),
+    ("Open with", "Öffnen mit"),
+    ("Search apps", "Apps suchen"),
+    ("Always", "Immer"),
+    ("Just once", "Nur einmal"),
+    (
+        "No app on this device opens this.",
+        "Keine App auf diesem Gerät kann das öffnen.",
+    ),
+    ("Files", "Dateien"),
+    ("Home", "Persönlicher Ordner"),
+    ("Name", "Name"),
+    ("Open", "Öffnen"),
+    ("Save", "Speichern"),
+    ("Choose", "Auswählen"),
+    ("Replace", "Ersetzen"),
+    ("Open file", "Datei öffnen"),
+    ("Save file", "Datei speichern"),
+    ("Save files", "Dateien speichern"),
+    ("Choose a folder", "Ordner auswählen"),
+    (
+        "{name} is already here. Replace it?",
+        "{name} ist hier schon vorhanden. Ersetzen?",
+    ),
+    (
+        "This folder cannot be opened.",
+        "Dieser Ordner kann nicht geöffnet werden.",
+    ),
+    ("This folder is empty.", "Dieser Ordner ist leer."),
+    ("Nothing here to show.", "Hier gibt es nichts anzuzeigen."),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+        for table in [super::CHINESE, super::GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }
