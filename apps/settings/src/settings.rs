@@ -54,7 +54,8 @@ use denial_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic,
 use denial_look_gpui::input::{Submitted, TextInput};
 use denial_look_gpui::motion::{ContentEnter, Notice, Overlay};
 use denial_look_gpui::{
-    Icon, backing, chip, color, control_radius, glass_group, icon, modal_layer, say, shadow, solid,
+    Icon, backing, color, control_radius, glass_group, icon, modal_layer, notice_chip, say, shadow,
+    solid,
 };
 use gpui::{
     AnyElement, App, AsyncApp, Context, Div, ElementId, Entity, FocusHandle, Focusable, Font,
@@ -1961,11 +1962,12 @@ impl Settings {
                 .left_0()
                 .right_0()
                 .bottom(gpui::relative(1.))
+                .px(px(INSET))
                 .pb(px((INSET - dy).max(0.0)))
                 .flex()
                 .justify_center()
                 .opacity(p)
-                .child(chip(&self.look).child(note.clone()))
+                .child(notice_chip(&self.look, note.clone()))
         });
         let zone = div()
             .absolute()
