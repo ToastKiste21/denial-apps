@@ -26,6 +26,7 @@ use crate::packages::{Back, Packages};
 
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
     let package = std::env::args()
         .nth(1)
         .filter(|name| !name.starts_with('-'));
