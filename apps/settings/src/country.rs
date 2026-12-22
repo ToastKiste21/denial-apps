@@ -6,6 +6,7 @@
 //! some 5 GHz networks only by listening.
 
 use std::process::Command;
+use std::sync::OnceLock;
 
 use denial_look::words::{self, Language};
 
@@ -56,29 +57,65 @@ fn in_table(table: &str, zone: &str) -> Option<&'static str> {
 fn known(code: &str) -> Option<&'static str> {
     COUNTRIES
         .iter()
-        .find(|(each, _, _)| *each == code)
-        .map(|(each, _, _)| *each)
+        .find(|(each, ..)| *each == code)
+        .map(|(each, ..)| *each)
 }
 
 /// A country's name in the app's language.
 pub fn name(code: &str) -> &'static str {
-    match COUNTRIES.iter().find(|(each, _, _)| *each == code) {
-        Some((_, _, chinese)) if words::language() == Language::Chinese => chinese,
-        Some((_, english, _)) => english,
+    match COUNTRIES.iter().find(|(each, ..)| *each == code) {
+        Some((_, english, chinese, german)) => match words::language() {
+            Language::English => english,
+            Language::Chinese => chinese,
+            Language::German => german,
+        },
         None => "",
     }
 }
 
-/// Whether a country's name in either language holds what was typed.
+/// The codes in the order of the countries' names: the table's, which is
+/// that of the English names, but German has an order of its own. Sorted
+/// once, the first time German asks.
+pub fn codes() -> &'static [&'static str] {
+    static ENGLISH: OnceLock<Vec<&'static str>> = OnceLock::new();
+    static GERMAN: OnceLock<Vec<&'static str>> = OnceLock::new();
+    match words::language() {
+        Language::German => GERMAN.get_or_init(|| {
+            let mut countries: Vec<_> = COUNTRIES.iter().collect();
+            countries.sort_by_cached_key(|(.., german)| german_order(german));
+            countries.into_iter().map(|(code, ..)| *code).collect()
+        }),
+        Language::English | Language::Chinese => {
+            ENGLISH.get_or_init(|| COUNTRIES.iter().map(|(code, ..)| *code).collect())
+        }
+    }
+}
+
+/// `name` as German sorts it: an umlaut with its vowel.
+fn german_order(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|letter| match letter {
+            'ä' => 'a',
+            'ö' => 'o',
+            'ü' => 'u',
+            'é' => 'e',
+            other => other,
+        })
+        .collect()
+}
+
+/// Whether a country's name in any of the languages holds what was typed.
 pub fn matches(code: &str, typed: &str) -> bool {
     let typed = typed.trim().to_lowercase();
     typed.is_empty()
         || COUNTRIES
             .iter()
-            .find(|(each, _, _)| *each == code)
-            .is_some_and(|(each, english, chinese)| {
+            .find(|(each, ..)| *each == code)
+            .is_some_and(|(each, english, chinese, german)| {
                 english.to_lowercase().contains(&typed)
                     || chinese.contains(&typed)
+                    || german.to_lowercase().contains(&typed)
                     || each.eq_ignore_ascii_case(&typed)
             })
 }
@@ -125,11 +162,37 @@ mod tests {
         assert!(matches("IT", "意大利"));
         assert!(matches("IT", "it"));
         assert!(!matches("IT", "france"));
+        assert!(matches("AT", "österr"));
+        assert!(matches("DE", "deutsch"));
+    }
+
+    #[test]
+    fn german_sorts_umlauts_with_their_vowel() {
+        let mut names = [
+            "Zypern",
+            "Österreich",
+            "Panama",
+            "Oman",
+            "Ägypten",
+            "Albanien",
+        ];
+        names.sort_by_cached_key(|name| german_order(name));
+        assert_eq!(
+            names,
+            [
+                "Ägypten",
+                "Albanien",
+                "Oman",
+                "Österreich",
+                "Panama",
+                "Zypern"
+            ]
+        );
     }
 
     #[test]
     fn the_table_holds_each_code_once() {
-        let mut codes: Vec<_> = COUNTRIES.iter().map(|(code, _, _)| *code).collect();
+        let mut codes: Vec<_> = COUNTRIES.iter().map(|(code, ..)| *code).collect();
         codes.sort();
         codes.dedup();
         assert_eq!(codes.len(), COUNTRIES.len());

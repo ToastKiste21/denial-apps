@@ -550,8 +550,8 @@ impl Settings {
             kept.and_then(|code| {
                 COUNTRIES
                     .iter()
-                    .find(|(each, _, _)| each.eq_ignore_ascii_case(code))
-                    .map(|(each, _, _)| *each)
+                    .find(|(each, ..)| each.eq_ignore_ascii_case(code))
+                    .map(|(each, ..)| *each)
             })
         } else {
             self.country
@@ -563,9 +563,9 @@ impl Settings {
         });
         let mut codes: Vec<&'static str> = first.into_iter().collect();
         codes.extend(
-            COUNTRIES
+            country::codes()
                 .iter()
-                .map(|(code, _, _)| *code)
+                .copied()
                 .filter(|code| Some(*code) != first),
         );
         codes.retain(|code| country::matches(code, &typed));
