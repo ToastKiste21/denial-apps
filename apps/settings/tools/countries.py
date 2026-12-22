@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Writes src/countries.rs: the countries Settings offers for the Wi-Fi
 rules, those the wireless regulatory database knows, with their names in
-English and Simplified Chinese from iso-codes.
+English, Simplified Chinese and German from iso-codes.
 
-Usage: tools/countries.py [REGULATORY_DB] [ISO_CODES_JSON] [ZH_MO]
+Usage: tools/countries.py [REGULATORY_DB] [ISO_CODES_JSON] [ZH_MO] [DE_MO]
 (defaults: this machine's wireless-regdb and iso-codes)
 """
 import gettext
@@ -16,6 +16,20 @@ regdb = Path(sys.argv[1] if len(sys.argv) > 1 else '/usr/lib/firmware/regulatory
 iso = Path(sys.argv[2] if len(sys.argv) > 2 else '/usr/share/iso-codes/json/iso_3166-1.json')
 zh_mo = Path(sys.argv[3] if len(sys.argv) > 3 else
              '/usr/share/locale/zh_CN/LC_MESSAGES/iso_3166-1.mo')
+de_mo = Path(sys.argv[4] if len(sys.argv) > 4 else
+             '/usr/share/locale/de/LC_MESSAGES/iso_3166-1.mo')
+# The German names people use where iso-codes has only the official one,
+# as "Iran" for "Iran (Islamische Republik)".
+GERMAN = {
+    'AE': 'Vereinigte Arabische Emirate', 'BN': 'Brunei', 'BO': 'Bolivien',
+    'CI': 'Elfenbeinküste', 'CX': 'Weihnachtsinsel', 'CZ': 'Tschechien',
+    'FM': 'Mikronesien', 'FO': 'Färöer', 'GB': 'Vereinigtes Königreich',
+    'HK': 'Hongkong', 'IR': 'Iran', 'KP': 'Nordkorea', 'KR': 'Südkorea',
+    'KY': 'Kaimaninseln', 'MD': 'Moldau', 'MF': 'Saint-Martin', 'MO': 'Macau',
+    'RU': 'Russland', 'SX': 'Sint Maarten', 'SY': 'Syrien', 'TR': 'Türkei',
+    'TW': 'Taiwan', 'TZ': 'Tansania', 'US': 'Vereinigte Staaten',
+    'VA': 'Vatikanstadt', 'VE': 'Venezuela', 'VN': 'Vietnam',
+}
 
 # regulatory.db: "RGDB", a version, then {alpha2[2], be16 collection} per
 # country until a collection of 0.
@@ -33,6 +47,7 @@ while True:
     at += 4
 
 zh = gettext.GNUTranslations(zh_mo.open('rb'))
+de = gettext.GNUTranslations(de_mo.open('rb'))
 rows = []
 for entry in json.loads(iso.read_text())['3166-1']:
     code = entry['alpha_2']
@@ -42,10 +57,14 @@ for entry in json.loads(iso.read_text())['3166-1']:
     chinese = zh.gettext(english)
     if chinese == english:
         chinese = zh.gettext(entry['name'])
-    rows.append((english, code, chinese))
+    german = de.gettext(english)
+    if german == english:
+        german = de.gettext(entry['name'])
+    german = GERMAN.get(code, german)
+    rows.append((english, code, chinese, german))
 rows.sort()
 # Codes ISO 3166-1 no longer has, such as AN, stay out.
-left_out = sorted(known - {code for _, code, _ in rows})
+left_out = sorted(known - {code for _, code, *_ in rows})
 
 
 def quoted(text):
@@ -57,9 +76,9 @@ with out.open('w') as f:
     f.write('//! The countries the Wi-Fi rules can be set for: those the wireless\n'
             '//! regulatory database knows, by name. Written by tools/countries.py\n'
             '//! from wireless-regdb and iso-codes; do not edit.\n\n'
-            '/// (ISO 3166-1 code, English name, Simplified Chinese name)\n'
-            f'pub const COUNTRIES: [(&str, &str, &str); {len(rows)}] = [\n')
-    for english, code, chinese in rows:
-        f.write(f'    ({quoted(code)}, {quoted(english)}, {quoted(chinese)}),\n')
+            '/// (ISO 3166-1 code, English name, Simplified Chinese name, German name)\n'
+            f'pub const COUNTRIES: [(&str, &str, &str, &str); {len(rows)}] = [\n')
+    for english, code, chinese, german in rows:
+        f.write(f'    ({quoted(code)}, {quoted(english)}, {quoted(chinese)}, {quoted(german)}),\n')
     f.write('];\n')
 print(f'{out}: {len(rows)} countries; left out {left_out}')
