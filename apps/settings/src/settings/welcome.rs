@@ -301,8 +301,11 @@ impl Settings {
                             .font_weight(FontWeight::MEDIUM)
                             .child(keys.clone())
                     }))
+                    // A row's value takes part of the row at most. Here it
+                    // sits in the keys' box, which is already that part, so
+                    // it may take the box's whole width.
                     .when(binding.keys.is_empty(), |keys| {
-                        keys.child(self.value("Not assigned"))
+                        keys.child(self.value("Not assigned").max_w_full())
                     });
                 self.row(
                     SharedString::from(format!("welcome-{group}-{ix}")),
