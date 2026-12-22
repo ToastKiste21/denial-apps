@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{Language, fill, language, tr};
 use denial_look_gpui::{Icon, island, solid};
 use gpui::{
     Context, Div, FontWeight, ObjectFit, SharedString, Stateful, StyledImage, Task, div, img,
@@ -629,14 +629,15 @@ impl Settings {
         };
         let open = {
             let app = app.clone();
-            self.button(
-                "open",
-                "Open",
-                Fill::Accent,
-                live,
-                cx,
-                move |this, _, cx| this.open_android_app(app.clone(), cx),
-            )
+            // "Open" is also a network without a password, and German has
+            // a word for each.
+            let label = match language() {
+                Language::German => "Öffnen",
+                Language::English | Language::Chinese => "Open",
+            };
+            self.button("open", label, Fill::Accent, live, cx, move |this, _, cx| {
+                this.open_android_app(app.clone(), cx)
+            })
         };
         let stop = self.app_button(
             package,

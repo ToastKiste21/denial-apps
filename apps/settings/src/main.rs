@@ -58,6 +58,7 @@ fn main() {
     diagnostics::init();
     log::info!("starting Settings");
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
     let Start {
         page,
         welcome,
