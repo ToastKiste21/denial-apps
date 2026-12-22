@@ -1,4 +1,4 @@
-//! Camera's words in Simplified Chinese, by their English
+//! Camera's words in Simplified Chinese and in German, by their English
 //! (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
@@ -61,13 +61,76 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same words in German, by their English.
+pub static GERMAN: &[(&str, &str)] = &[
+    // Taking photos.
+    ("Timer off", "Timer aus"),
+    ("Timer {seconds} s", "Timer {seconds} s"),
+    ("{seconds} s", "{seconds} s"),
+    ("Developing", "Wird entwickelt"),
+    (
+        "Developing {count} photos",
+        "{count} Fotos werden entwickelt",
+    ),
+    ("Saved to Pictures", "In Pictures gespeichert"),
+    // The gallery.
+    ("Photos", "Fotos"),
+    ("Photo", "Foto"),
+    ("1 photo", "1 Foto"),
+    ("{count} photos", "{count} Fotos"),
+    ("{index} of {count}", "{index} von {count}"),
+    (
+        "No photos yet. The ones you take appear here.",
+        "Noch keine Fotos. Deine Aufnahmen erscheinen hier.",
+    ),
+    ("Taken", "Aufgenommen"),
+    ("Size", "Größe"),
+    ("File", "Datei"),
+    ("Exposure", "Belichtung"),
+    (
+        "{sensor} · {speed} · gain {gain}×",
+        "{sensor} · {speed} · Verstärkung {gain}×",
+    ),
+    (" · digital {digital}×", " · digital {digital}×"),
+    ("Delete", "Löschen"),
+    ("Cancel", "Abbrechen"),
+    ("Delete this photo?", "Dieses Foto löschen?"),
+    (
+        "It is removed from Pictures/Camera. This cannot be undone.",
+        "Es wird aus Pictures/Camera entfernt. Das lässt sich nicht rückgängig machen.",
+    ),
+    ("Photo deleted", "Foto gelöscht"),
+    ("Not deleted: {error}", "Nicht gelöscht: {error}"),
+    // Dates.
+    ("Today", "Heute"),
+    ("Yesterday", "Gestern"),
+    ("Earlier", "Früher"),
+    ("January", "Januar"),
+    ("February", "Februar"),
+    ("March", "März"),
+    ("April", "April"),
+    ("May", "Mai"),
+    ("June", "Juni"),
+    ("July", "Juli"),
+    ("August", "August"),
+    ("September", "September"),
+    ("October", "Oktober"),
+    ("November", "November"),
+    ("December", "Dezember"),
+    ("{day} {month}", "{day}. {month}"),
+    ("{day} {month} {year}", "{day}. {month} {year}"),
+    (
+        "{day} {month} {year}, {time}",
+        "{day}. {month} {year}, {time}",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
-        );
+        for table in [super::CHINESE, super::GERMAN] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
     }
 }

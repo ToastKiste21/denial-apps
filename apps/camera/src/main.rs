@@ -15,6 +15,7 @@ const APP_ID: &str = "org.denialwm.Camera";
 
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, &[]);
     let (commands, inbox) = engine::commands();
     // One preview frame waits at most; the camera drops frames the window
     // has no time for.
