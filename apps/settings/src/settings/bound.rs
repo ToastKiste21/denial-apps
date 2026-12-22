@@ -28,6 +28,15 @@ const ENCRYPT_MANUAL_CHINESE: &str =
 /// The media slider's key while the finger holds it.
 const MEDIA: &str = "sound.media";
 
+/// A setting's name, already in the app's language, inside a sentence: in
+/// small letters, but German keeps the capitals of its nouns.
+fn inside(name: SharedString) -> String {
+    match language() {
+        Language::German => name.to_string(),
+        Language::English | Language::Chinese => name.to_lowercase(),
+    }
+}
+
 impl Settings {
     /// Whether windows stay opaque until the user accepts what translucent
     /// ones cost on a machine with little memory.
@@ -637,10 +646,7 @@ impl Settings {
                     view.note(
                         fill(
                             "Could not change {what}: {why}",
-                            &[
-                                ("what", &say(what).to_lowercase()),
-                                ("why", &say(said.as_str())),
-                            ],
+                            &[("what", &inside(say(what))), ("why", &say(said.as_str()))],
                         ),
                         cx,
                     )
@@ -770,10 +776,7 @@ impl Settings {
                     view.note(
                         fill(
                             "Could not change {what}: {why}",
-                            &[
-                                ("what", &say("Application audio").to_lowercase()),
-                                ("why", &why),
-                            ],
+                            &[("what", &inside(say("Application audio"))), ("why", &why)],
                         ),
                         cx,
                     );
