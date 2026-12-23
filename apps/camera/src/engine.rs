@@ -58,6 +58,15 @@ impl Facing {
             .find(|camera| camera.role == "main")
             .or_else(|| self.cameras(cameras).next())
     }
+
+    /// The macro camera facing this way: its first auxiliary one. braun
+    /// calls macro, depth and monochrome cameras auxiliary and says no
+    /// more, and no phone it knows has two.
+    pub fn macro_camera(self, cameras: &[Info]) -> Option<&Info> {
+        cameras
+            .iter()
+            .find(|camera| Facing::of(camera) == self && camera.role == "auxiliary")
+    }
 }
 
 pub enum Command {
@@ -452,4 +461,60 @@ fn photo_path() -> Option<PathBuf> {
         index += 1;
     }
     Some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camera(id: &str, facing: &str, role: &str, zoom: Option<f32>) -> Info {
+        Info {
+            id: id.into(),
+            name: id.into(),
+            facing: facing.into(),
+            role: role.into(),
+            zoom,
+            width: 3000,
+            height: 4000,
+            lens: role == "main",
+            tuned: true,
+        }
+    }
+
+    /// A phone with a main, an ultrawide and a macro camera at the back and
+    /// a main one at the front.
+    fn phone() -> Vec<Info> {
+        vec![
+            camera("front-main", "front", "main", Some(1.0)),
+            camera("back-main", "back", "main", Some(1.0)),
+            camera("back-wide", "back", "ultrawide", Some(0.6)),
+            camera("back-macro", "back", "auxiliary", None),
+        ]
+    }
+
+    fn id(camera: Option<&Info>) -> Option<&str> {
+        camera.map(|camera| camera.id.as_str())
+    }
+
+    fn ids<'a>(cameras: impl Iterator<Item = &'a Info>) -> Vec<&'a str> {
+        cameras.map(|camera| camera.id.as_str()).collect()
+    }
+
+    #[test]
+    fn the_macro_is_the_first_auxiliary_camera_facing_that_way() {
+        let mut cameras = phone();
+        assert_eq!(id(Facing::Back.macro_camera(&cameras)), Some("back-macro"));
+        assert_eq!(id(Facing::Front.macro_camera(&cameras)), None);
+        cameras.push(camera("back-depth", "back", "auxiliary", None));
+        assert_eq!(id(Facing::Back.macro_camera(&cameras)), Some("back-macro"));
+    }
+
+    #[test]
+    fn lenses_leave_auxiliary_cameras_out() {
+        let cameras = phone();
+        let back = ids(Facing::Back.cameras(&cameras));
+        assert_eq!(back, ["back-main", "back-wide"]);
+        assert_eq!(id(Facing::Back.camera(&cameras)), Some("back-main"));
+        assert_eq!(ids(Facing::Front.cameras(&cameras)), ["front-main"]);
+    }
 }

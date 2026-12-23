@@ -2,8 +2,9 @@
 //! Denial's mobile materials (denial/docs/MOBILE_APP_MATERIALS.md) as an
 //! opaque window: always the dark palette on black, raised islands for the
 //! controls, glass only over its own picture. The preview is centred, the
-//! top pill holds the timer and the grid, the lenses sit on the preview, and
-//! the last photo, the shutter and the camera switch are centred under it.
+//! top pill holds the timer and the grid, the lenses sit on the preview with
+//! a flower for a macro camera, and the last photo, the shutter and the
+//! camera switch are centred under it.
 //! The gallery (`gallery`) shows the photos one by one and as a grid.
 
 mod gallery;
@@ -18,7 +19,7 @@ use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
-    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, FocusHandle, Focusable, Font, FontWeight, ListState,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, ElementId, FocusHandle, Focusable, Font, FontWeight, ListState,
     ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, Transformation, WeakEntity, Window, actions,
     div, img, prelude::*, px, radians, relative,
 };
@@ -119,6 +120,9 @@ pub struct Camera {
     state: State,
     preview: Option<Arc<RenderImage>>,
     zoom: f32,
+    /// The lens the flower left, its camera and crop: a second tap goes
+    /// back to it.
+    before_macro: Option<(String, f32)>,
     grid: bool,
     /// Seconds the timer waits; 0 is off.
     timer: u32,
@@ -213,6 +217,7 @@ impl Camera {
             state: State::Opening,
             preview: None,
             zoom: 1.0,
+            before_macro: None,
             grid: false,
             timer: 0,
             countdown: None,
@@ -485,6 +490,7 @@ impl Camera {
         };
         if self.open(id) {
             self.facing = next;
+            self.before_macro = None;
             self.turn = Some(self.look.tween(motion::SLIDE));
             cx.notify();
         }
@@ -501,13 +507,38 @@ impl Camera {
         true
     }
 
-    /// A lens button: camera `id` at `crop`.
-    fn pick(&mut self, id: &str, crop: f32, cx: &mut Context<Self>) {
+    /// A lens button: camera `id` at `crop`; true if asked.
+    fn pick(&mut self, id: &str, crop: f32, cx: &mut Context<Self>) -> bool {
         if self.camera.as_deref() != Some(id) && !self.open(id.to_string()) {
-            return;
+            return false;
         }
+        self.before_macro = None;
         self.set_zoom(crop, cx);
         cx.notify();
+        true
+    }
+
+    /// The flower: the macro camera whole, and on a second tap the lens it
+    /// was picked from.
+    fn toggle_macro(&mut self, cx: &mut Context<Self>) {
+        let id_of = |camera: &Info| camera.id.clone();
+        let Some(id) = self.facing.macro_camera(&self.cameras).map(id_of) else {
+            return;
+        };
+        let own = self.facing.camera(&self.cameras).map(id_of);
+        let before = self.before_macro.as_ref();
+        let tap = macro_tap(self.camera.as_deref(), &id, before, own.as_deref());
+        // Opening the macro keeps the lens it leaves; going back forgets it.
+        let left = self.camera.clone().map(|camera| (camera, self.zoom));
+        let (camera, crop, back_to, said) = match tap {
+            Some(MacroTap::Open) => (id, 1.0, left, tr("Macro on")),
+            Some(MacroTap::Back(camera, crop)) => (camera, crop, None, tr("Macro off")),
+            None => return,
+        };
+        if self.pick(&camera, crop, cx) {
+            self.before_macro = back_to;
+            self.note(said);
+        }
     }
 
     /// The lens buttons facing this way, widest first: this way's own
@@ -764,13 +795,15 @@ impl Camera {
     }
 
     /// The lenses on the preview, on glass over the picture: .6, 1 and 2
-    /// with an ultrawide.
+    /// with an ultrawide, and a flower for a macro camera.
     fn lens_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
-        let buttons = self.lenses().into_iter().enumerate().map(|(index, (id, crop, zoom))| {
-            let chosen = self.camera.as_deref() == Some(id.as_str()) && crop == self.zoom;
+        let (accent, plain) = (solid(look.accent), solid(look.palette.foreground));
+        let tint = |chosen: bool| if chosen { accent } else { plain };
+        let glass = color(look.palette.glass, ZOOM_TINT);
+        let lens = |id: ElementId, chosen: bool| {
             div()
-                .id(("lens", index))
+                .id(id)
                 .h(px(ZOOM))
                 .min_w(px(ZOOM))
                 .px(px(6.))
@@ -779,10 +812,24 @@ impl Camera {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(chosen, |button| button.bg(color(look.palette.glass, ZOOM_TINT)))
+                .when(chosen, |button| button.bg(glass))
+        };
+        let flower = self.facing.macro_camera(&self.cameras).map(|camera| {
+            let chosen = self.camera.as_deref() == Some(camera.id.as_str());
+            let size = px(if chosen { 20. } else { 18. });
+            lens("macro".into(), chosen)
+                .child(icon(Icon::Flower, size, tint(chosen)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_macro(cx);
+                }))
+        });
+        let buttons = self.lenses().into_iter().enumerate().map(|(index, (id, crop, zoom))| {
+            let chosen = self.camera.as_deref() == Some(id.as_str()) && crop == self.zoom;
+            lens(("lens", index).into(), chosen)
                 .text_size(px(if chosen { 13. } else { 12. }))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(solid(if chosen { look.accent } else { look.palette.foreground }))
+                .text_color(tint(chosen))
                 .child(zoom_label(zoom, chosen))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -805,7 +852,8 @@ impl Camera {
                     .rounded_full()
                     .backdrop_blur(px(floating::BACKDROP_BLUR))
                     .bg(color(look.palette.glass, ZOOM_TINT))
-                    .children(buttons),
+                    .children(buttons)
+                    .children(flower),
             )
     }
 
@@ -958,6 +1006,32 @@ fn zoom_label(zoom: f32, chosen: bool) -> String {
     }
 }
 
+/// What a tap on the flower does.
+#[derive(Debug, PartialEq)]
+enum MacroTap {
+    Open,
+    /// Back to this camera at this crop.
+    Back(String, f32),
+}
+
+/// A tap on the flower while `open` is open: the macro camera `macro_id`
+/// unless it is open, else the lens `before` it, else this way's `own`
+/// camera whole.
+fn macro_tap(
+    open: Option<&str>,
+    macro_id: &str,
+    before: Option<&(String, f32)>,
+    own: Option<&str>,
+) -> Option<MacroTap> {
+    if open != Some(macro_id) {
+        return Some(MacroTap::Open);
+    }
+    match before {
+        Some((camera, crop)) => Some(MacroTap::Back(camera.clone(), *crop)),
+        None => own.map(|camera| MacroTap::Back(camera.to_owned(), 1.0)),
+    }
+}
+
 /// A fixed instant for motion that only turns, such as the developing arc.
 fn epoch() -> Instant {
     static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -1019,5 +1093,19 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn the_flower_opens_the_macro_and_goes_back_to_the_lens_it_left() {
+        let tap = |open, before| macro_tap(open, "back-macro", before, Some("back-main"));
+        let back = |crop| Some(MacroTap::Back("back-main".into(), crop));
+        let at_two = ("back-main".to_string(), 2.0);
+        assert_eq!(tap(Some("back-main"), None), Some(MacroTap::Open));
+        assert_eq!(tap(None, None), Some(MacroTap::Open));
+        assert_eq!(tap(Some("back-macro"), Some(&at_two)), back(2.0));
+        assert_eq!(tap(Some("back-macro"), None), back(1.0));
+        // With no camera of its own, a way has nothing to go back to.
+        let alone = macro_tap(Some("back-macro"), "back-macro", None, None);
+        assert_eq!(alone, None);
     }
 }

@@ -9,6 +9,8 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Developing", "正在处理"),
     ("Developing {count} photos", "正在处理 {count} 张照片"),
     ("Saved to Pictures", "已保存到图片"),
+    ("Macro on", "微距开启"),
+    ("Macro off", "微距关闭"),
     // The gallery.
     ("Photos", "照片"),
     ("Photo", "照片"),

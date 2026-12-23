@@ -112,9 +112,10 @@ pub enum Icon {
     MoreVertical,
     ChevronUp,
     ChevronDown,
+    Flower,
 }
 
-const ALL: [Icon; 105] = [
+const ALL: [Icon; 106] = [
     Icon::Accessibility,
     Icon::Airplane,
     Icon::Alert,
@@ -220,6 +221,7 @@ const ALL: [Icon; 105] = [
     Icon::MoreVertical,
     Icon::ChevronUp,
     Icon::ChevronDown,
+    Icon::Flower,
 ];
 
 impl Icon {
@@ -330,6 +332,7 @@ impl Icon {
             Icon::MoreVertical => "more-vertical",
             Icon::ChevronUp => "chevron-up",
             Icon::ChevronDown => "chevron-down",
+            Icon::Flower => "flower",
         }
     }
 
@@ -571,6 +574,9 @@ impl Icon {
             }
             Icon::ChevronUp => r#"<path d="M5 15l7-7 7 7"/>"#,
             Icon::ChevronDown => r#"<path d="M5 9l7 7 7-7"/>"#,
+            Icon::Flower => {
+                r#"<path d="M7.5 4l2.25 2.5L12 3.5l2.25 3L16.5 4v4.5a4.5 4.5 0 01-9 0z"/><path d="M12 13v8M12 18.5c-1.6-2.4-3.6-3.3-6-3 .5 2.6 2.6 3.6 6 3zM12 18.5c1.6-2.4 3.6-3.3 6-3-.5 2.6-2.6 3.6-6 3z"/>"#
+            }
         }
     }
 

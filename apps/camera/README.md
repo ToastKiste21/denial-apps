@@ -17,7 +17,11 @@ rule-of-thirds grid. On the preview, the lenses facing that way, by the
 main camera's zoom each shows: the way's own camera at 1x and 2x, where 2x
 crops the middle of the frame in the preview, its metering and the photo,
 and each other camera the device places against the main one in braun's
-calibration, such as an ultrawide at .6. Under it: the last photo, with a
+calibration, such as an ultrawide at .6. With an auxiliary camera facing
+that way, which braun reports for a macro, depth or monochrome one, a flower
+follows the lenses: it opens the first such camera whole as the macro, and a
+second tap goes back to the lens it left, at its crop, as a lens or the
+camera switch does. Under it: the last photo, with a
 turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
 A tap on the preview focuses there, on a camera that can focus.
