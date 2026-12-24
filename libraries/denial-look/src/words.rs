@@ -31,6 +31,9 @@ pub enum Language {
 pub type Words = &'static [(&'static str, &'static str)];
 
 static LANGUAGE: AtomicU8 = AtomicU8::new(0);
+/// What `set_system` said the system's language is, counted from one; 0 for
+/// nothing, then the environment says it.
+static SYSTEM: AtomicU8 = AtomicU8::new(0);
 static CHINESE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
 static GERMAN: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
 /// German sentences in the form they take when a value is 1.
@@ -52,7 +55,11 @@ pub fn register_german(words: Words, one: Words) {
 
 /// The language the app shows, as Denial's settings last said.
 pub fn language() -> Language {
-    match LANGUAGE.load(Ordering::Relaxed) {
+    numbered(LANGUAGE.load(Ordering::Relaxed))
+}
+
+fn numbered(number: u8) -> Language {
+    match number {
         1 => Language::Chinese,
         2 => Language::German,
         _ => Language::English,
@@ -75,8 +82,12 @@ pub(crate) fn follow(settings: &Value) {
     LANGUAGE.store(language as u8, Ordering::Relaxed);
 }
 
-/// The system's language, as the C library would pick it.
-fn system() -> Language {
+/// The system's language, as the C library would pick it, unless
+/// `set_system` said another.
+pub fn system() -> Language {
+    if let Some(said) = SYSTEM.load(Ordering::Relaxed).checked_sub(1) {
+        return numbered(said);
+    }
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .filter_map(std::env::var_os)
@@ -85,11 +96,19 @@ fn system() -> Language {
     of_locale(&locale.to_string_lossy())
 }
 
-/// The language of a locale as the C library names it, "de_AT.UTF-8".
-fn of_locale(locale: &str) -> Language {
+/// Says what the system's locale is, for an app whose own environment names
+/// another: one started while Denial's settings had a language of their
+/// own, after they went back to the system's.
+pub fn set_system(locale: &str) {
+    SYSTEM.store(of_locale(locale) as u8 + 1, Ordering::Relaxed);
+}
+
+/// The language of a locale as the C library names it, "de_AT.UTF-8", or as
+/// a tag, "de-AT".
+pub fn of_locale(locale: &str) -> Language {
     if locale.starts_with("zh") {
         Language::Chinese
-    } else if locale.split(['_', '.', '@']).next() == Some("de") {
+    } else if locale.split(['_', '.', '@', '-']).next() == Some("de") {
         Language::German
     } else {
         Language::English
@@ -122,6 +141,44 @@ pub fn translate(text: &str) -> Option<&'static str> {
         Language::Chinese => CHINESE.get()?.get(text).copied(),
         Language::German => GERMAN.get()?.get(text).copied(),
     }
+}
+
+/// `text`, already in the app's language, as it stands inside a sentence:
+/// in small letters, but German keeps the capitals of its nouns.
+pub fn inside(text: &str) -> String {
+    match language() {
+        Language::German => text.to_owned(),
+        Language::English | Language::Chinese => text.to_lowercase(),
+    }
+}
+
+/// A number the app wrote, with or without its unit, as the app's language
+/// writes it: German has a comma for the decimal point, and a space, one
+/// that does not break, before the percent sign. Not for an address, a
+/// version or a number that is read again.
+pub fn numeral(written: impl Into<String>) -> String {
+    let written = written.into();
+    if language() == Language::German {
+        german_numeral(&written)
+    } else {
+        written
+    }
+}
+
+fn german_numeral(written: &str) -> String {
+    let mut out = String::with_capacity(written.len() + 2);
+    let mut rest = written.chars().peekable();
+    let mut before = None;
+    while let Some(now) = rest.next() {
+        let after_digit = before.is_some_and(|before: char| before.is_ascii_digit());
+        match now {
+            '.' if after_digit && rest.peek().is_some_and(char::is_ascii_digit) => out.push(','),
+            '%' if after_digit => out.push_str("\u{a0}%"),
+            _ => out.push(now),
+        }
+        before = Some(now);
+    }
+    out
 }
 
 /// What is wrong with a table of words, for the app's tests: an English
@@ -162,7 +219,14 @@ mod tests {
 
     #[test]
     fn reads_locales() {
-        for german in ["de", "de_DE.UTF-8", "de_AT", "de_CH.UTF-8", "de@euro"] {
+        for german in [
+            "de",
+            "de_DE.UTF-8",
+            "de_AT",
+            "de_CH.UTF-8",
+            "de@euro",
+            "de-DE",
+        ] {
             assert_eq!(of_locale(german), Language::German, "{german}");
         }
         for chinese in ["zh_CN.UTF-8", "zh_TW", "zh"] {
@@ -171,6 +235,16 @@ mod tests {
         for english in ["", "C", "C.UTF-8", "POSIX", "en_US.UTF-8", "den", "fr_FR"] {
             assert_eq!(of_locale(english), Language::English, "{english}");
         }
+    }
+
+    #[test]
+    fn writes_german_numbers() {
+        assert_eq!(german_numeral("23.4 GB"), "23,4 GB");
+        assert_eq!(german_numeral("80%"), "80\u{a0}%");
+        assert_eq!(german_numeral("12.5%"), "12,5\u{a0}%");
+        assert_eq!(german_numeral("+0.25 EV"), "+0,25 EV");
+        assert_eq!(german_numeral("Fertig."), "Fertig.");
+        assert_eq!(german_numeral("60 Hz"), "60 Hz");
     }
 
     /// One test for all that reads or sets the language: it is the
@@ -189,8 +263,14 @@ mod tests {
         follow(&locale("english"));
         assert_eq!((tr("Screen"), translate("Screen")), ("Screen", None));
         assert_eq!(fill("{count} minutes", &[("count", "1")]), "1 minutes");
+        assert_eq!(numeral("1.5%"), "1.5%");
+        assert_eq!(inside("Night Light"), "night light");
         follow(&locale("simplifiedChinese"));
         assert_eq!((tr("Screen"), tr("Lost")), ("屏幕", "Lost"));
+        assert_eq!(numeral("1.5%"), "1.5%");
+        // What the system speaks counts only when the settings name none.
+        set_system("de_DE.UTF-8");
+        assert_eq!(language(), Language::Chinese);
         follow(&locale("german"));
         assert_eq!(language(), Language::German);
         assert_eq!((tr("Screen"), tr("Lost")), ("Bildschirm", "Lost"));
@@ -198,6 +278,16 @@ mod tests {
         assert_eq!(fill("{count} minutes", &[("count", "1")]), "1 Minute");
         assert_eq!(fill("{count} minutes", &[("count", "12")]), "12 Minuten");
         assert_eq!(fill("{count} minutes", &[("count", "10")]), "10 Minuten");
+        assert_eq!(numeral("1.5%"), "1,5\u{a0}%");
+        assert_eq!(inside("Nachtlicht"), "Nachtlicht");
+        follow(&locale("system"));
+        assert_eq!(tr("Screen"), "Bildschirm");
+        set_system("zh_CN.UTF-8");
+        follow(&Value::Null);
+        assert_eq!(tr("Screen"), "屏幕");
+        set_system("C.UTF-8");
+        follow(&Value::Null);
+        assert_eq!(tr("Screen"), "Screen");
         follow(&locale("english"));
     }
 }
