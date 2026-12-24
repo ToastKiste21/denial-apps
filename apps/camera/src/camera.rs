@@ -1006,7 +1006,7 @@ mod tests {
         denial_look::words::in_german(
             "camera::tests::zoom_reads_as_a_lens_button_shows_it",
             crate::words::GERMAN,
-            &[],
+            crate::words::GERMAN_ONE,
             || {
                 assert_eq!(
                     (zoom_label(0.6, false), zoom_label(0.6, true)),
