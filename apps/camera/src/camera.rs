@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
-use denial_look_gpui::{Icon, chip, color, icon, island, solid};
+use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, FocusHandle, Focusable, Font, FontWeight, ListState,
     ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, Transformation, WeakEntity, Window, actions,
@@ -918,9 +918,10 @@ impl Camera {
                 .top(px(top + INSET))
                 .left_0()
                 .right_0()
+                .px(px(INSET))
                 .flex()
                 .justify_center()
-                .child(chip(&self.look).bg(solid(self.look.palette.raised)).child(text)),
+                .child(notice_chip(&self.look, text).bg(solid(self.look.palette.raised))),
         )
     }
 
