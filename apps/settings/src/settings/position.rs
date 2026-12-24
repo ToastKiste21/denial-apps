@@ -5,7 +5,7 @@
 //! `location::Link`; the answers live in the portal permission store, where
 //! denial-portal's GeoClue agent writes them.
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look_gpui::{Icon, island};
 use gpui::{AsyncApp, Context, Div, SharedString, WeakEntity, prelude::*};
 
@@ -287,7 +287,7 @@ impl Settings {
 /// "45.46423° N".
 fn degrees(value: f64, sides: [&'static str; 2]) -> String {
     let side = tr(if value < 0.0 { sides[1] } else { sides[0] });
-    format!("{:.5}° {side}", value.abs())
+    numeral(format!("{:.5}° {side}", value.abs()))
 }
 
 /// "12 m", "1.4 km".
@@ -295,7 +295,7 @@ fn distance(metres: f64) -> String {
     if metres < 1000.0 {
         format!("{} m", metres.round().max(1.0))
     } else {
-        format!("{:.1} km", metres / 1000.0)
+        numeral(format!("{:.1} km", metres / 1000.0))
     }
 }
 

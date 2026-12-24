@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use denial_look::mobile::TOUCH;
+use denial_look::words::numeral;
 use denial_look::{INSET, nested_radius};
 use denial_look_gpui::{Icon, control_fill, control_radius, icon, island, say, solid};
 use gpui::{
@@ -201,7 +202,7 @@ impl Settings {
         cx: &mut Context<Self>,
         slide: OnSlide,
     ) -> Stateful<Div> {
-        let shown = format!("{}%", (level * 100.0).round());
+        let shown = numeral(format!("{}%", (level * 100.0).round()));
         self.slider_row(
             key,
             glyph,

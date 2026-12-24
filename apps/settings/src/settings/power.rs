@@ -4,7 +4,7 @@
 //! its floor in Denial's document (`charging.*`), and Denial holds the
 //! charge through the battery's driver.
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use std::time::Duration;
 
 use std::rc::Rc;
@@ -76,14 +76,14 @@ impl Settings {
             details.push(("Charge cycles", cycles.to_string()));
         }
         if let Some(celsius) = battery.temperature {
-            details.push(("Temperature", format!("{celsius:.1} °C")));
+            details.push(("Temperature", numeral(format!("{celsius:.1} °C"))));
         }
         if battery.power > 0.0 {
             let title = match battery.charge {
                 Charge::Charging => "Charging at",
                 _ => "Using",
             };
-            details.push((title, format!("{:.2} W", battery.power)));
+            details.push((title, numeral(format!("{:.2} W", battery.power))));
         }
         if !details.is_empty() {
             parts.push(self.chip_row("Battery"));
@@ -367,7 +367,7 @@ impl Settings {
                 None,
                 (false, false),
             )
-            .child(self.value(format!("{floor}%")))
+            .child(self.value(numeral(format!("{floor}%"))))
             .child(self.chevron());
         let floor_row = self.live(floor_row, live, cx, move |this, _, cx| {
             this.pick_number("Charge again below", BYPASS_FLOOR, &FLOORS, floor, cx)
@@ -380,7 +380,7 @@ impl Settings {
                 None,
                 (false, true),
             )
-            .child(self.value(format!("{margin}%")))
+            .child(self.value(numeral(format!("{margin}%"))))
             .child(self.chevron());
         let margin_row = self.live(margin_row, live, cx, move |this, _, cx| {
             this.pick_number("Charge up by", BYPASS_MARGIN, &MARGINS, margin, cx)
@@ -416,7 +416,10 @@ impl Settings {
         self.show(
             Dialog::Pick {
                 title: title.into(),
-                options: options.iter().map(|n| format!("{n}%").into()).collect(),
+                options: options
+                    .iter()
+                    .map(|n| numeral(format!("{n}%")).into())
+                    .collect(),
                 picked: options
                     .iter()
                     .position(|&n| n == current)
@@ -631,7 +634,7 @@ pub(super) fn app_id(app: &App) -> String {
 }
 
 fn percent(level: f64) -> String {
-    format!("{}%", level.round())
+    numeral(format!("{}%", level.round()))
 }
 
 /// What the battery is doing, and for how long, as one line.

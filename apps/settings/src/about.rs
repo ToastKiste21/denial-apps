@@ -2,7 +2,7 @@
 //! opens. The phone's number and Bluetooth address come from dmail and
 //! BlueZ, which Settings follows anyway; Denial's version from deniald.
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use std::path::Path;
 use std::time::Duration;
 
@@ -244,7 +244,7 @@ pub fn bytes(bytes: u64) -> String {
     if gb >= 100.0 {
         format!("{gb:.0} GB")
     } else if gb >= 1.0 {
-        format!("{gb:.1} GB")
+        numeral(format!("{gb:.1} GB"))
     } else {
         format!("{:.0} MB", bytes as f64 / 1e6)
     }

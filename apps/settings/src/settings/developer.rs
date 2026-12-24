@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look_gpui::{Icon, island, say};
 use futures_lite::{FutureExt, future};
 use gpui::{ClipboardItem, Context, Div, Focusable, SharedString, Task, Window, prelude::*, px};
@@ -122,20 +122,19 @@ impl Settings {
         } else {
             state.status.clone()
         };
-        let mut runtime = island(&self.look).child(
-            self.row(
-                "developer-runtime",
-                Some(Icon::Computer),
-                tr(mode(state)),
-                Some(status.into()),
-                (true, false),
-            )
-            .children(
-                state
-                    .progress_basis_points
-                    .map(|points| self.value(format!("{}%", (points.min(10_000) + 50) / 100))),
-            ),
-        );
+        let mut runtime =
+            island(&self.look).child(
+                self.row(
+                    "developer-runtime",
+                    Some(Icon::Computer),
+                    tr(mode(state)),
+                    Some(status.into()),
+                    (true, false),
+                )
+                .children(state.progress_basis_points.map(|points| {
+                    self.value(numeral(format!("{}%", (points.min(10_000) + 50) / 100)))
+                })),
+            );
         if !state.error.is_empty() {
             runtime = runtime.child(self.island_text(state.error.clone(), true));
         }

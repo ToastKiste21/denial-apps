@@ -4,7 +4,7 @@
 //! back as a fresh `bluetooth::State`. Pairing questions from Settings'
 //! agent arrive as `bluetooth::Request`s and are answered in a dialog.
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look_gpui::say;
 use std::future::Future;
 use std::rc::Rc;
@@ -286,7 +286,7 @@ impl Settings {
 
         let mut info: Vec<(&str, String)> = vec![("Type", device.kind.label().to_owned())];
         if let Some(battery) = device.battery {
-            info.push(("Battery", format!("{battery}%")));
+            info.push(("Battery", numeral(format!("{battery}%"))));
         }
         info.push(("Address", device.address.clone()));
         vec![

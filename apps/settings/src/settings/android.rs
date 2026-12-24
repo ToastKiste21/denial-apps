@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use denial_look::words::{Language, fill, language, tr};
+use denial_look::words::{Language, fill, language, numeral, tr};
 use denial_look_gpui::{Icon, island, say, solid};
 use gpui::{
     Context, Div, FontWeight, ObjectFit, SharedString, Stateful, StyledImage, Task, div, img,
@@ -499,7 +499,10 @@ impl Settings {
                     "Started in",
                     fill(
                         "{seconds} s",
-                        &[("seconds", &format!("{:.1}", ready_in.as_secs_f32()))],
+                        &[(
+                            "seconds",
+                            &numeral(format!("{:.1}", ready_in.as_secs_f32())),
+                        )],
                     ),
                 ));
             }
@@ -510,7 +513,7 @@ impl Settings {
                 rows.push(("Swapped out", about::bytes(swap)));
             }
             if let Some(cpu) = android.cpu {
-                rows.push(("Processor", format!("{:.0}%", cpu * 100.0)));
+                rows.push(("Processor", numeral(format!("{:.0}%", cpu * 100.0))));
             }
             let counts = [
                 ("Processes", stats.processes),

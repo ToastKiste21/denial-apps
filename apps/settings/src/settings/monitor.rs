@@ -8,7 +8,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look_gpui::{Icon, island, say, solid};
 use gpui::{AsyncWindowContext, Context, Div, SharedString, WeakEntity, div, prelude::*};
 
@@ -319,7 +319,7 @@ impl Settings {
 
 /// A scale as people say it: "150%".
 pub(super) fn percent(scale: f64) -> SharedString {
-    format!("{:.0}%", scale * 100.0).into()
+    numeral(format!("{:.0}%", scale * 100.0)).into()
 }
 
 pub(super) fn same(a: f64, b: f64) -> bool {

@@ -8,7 +8,7 @@
 use std::f32::consts::PI;
 use std::path::PathBuf;
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use serde::{Deserialize, Serialize};
 
 /// A grade: all zero is none.
@@ -118,19 +118,19 @@ impl Control {
     pub fn shown(self, value: f32) -> String {
         let value = if value.abs() < 0.005 { 0. } else { value };
         match self {
-            Control::Exposure => format!("{value:+.2} EV"),
+            Control::Exposure => numeral(format!("{value:+.2} EV")),
             Control::Temperature if value > 0. => towards("Warmer {amount}", value),
             Control::Temperature if value < 0. => towards("Cooler {amount}", -value),
             Control::Tint if value > 0. => towards("Magenta {amount}", value),
             Control::Tint if value < 0. => towards("Green {amount}", -value),
-            _ => format!("{:+.0}%", value / self.range() * 100.),
+            _ => numeral(format!("{:+.0}%", value / self.range() * 100.)),
         }
     }
 }
 
 /// `words` with `value` as its amount, in percent: "Warmer 20%".
 fn towards(words: &'static str, value: f32) -> String {
-    let amount = format!("{:.0}%", value * 100.);
+    let amount = numeral(format!("{:.0}%", value * 100.));
     fill(words, &[("amount", &amount)])
 }
 

@@ -4,7 +4,7 @@
 //! goes to the manager through `wifi::Link`; what changes comes back as a
 //! fresh `wifi::State`.
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look_gpui::say;
 use std::future::Future;
 use std::rc::Rc;
@@ -430,11 +430,11 @@ impl Settings {
             if let Some(strength) = current.strength {
                 info.push((
                     "Signal",
-                    format!("{} · {strength}%", say(wifi::quality(strength))),
+                    numeral(format!("{} · {strength}%", say(wifi::quality(strength)))),
                 ));
             }
             if let Some(frequency) = current.frequency {
-                info.push(("Band", wifi::band(frequency).to_owned()));
+                info.push(("Band", numeral(wifi::band(frequency))));
             }
             if let Some(bitrate) = current.bitrate {
                 info.push((

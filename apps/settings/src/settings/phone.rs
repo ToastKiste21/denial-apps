@@ -6,7 +6,7 @@
 //! software. The name is the one nearby devices and Android see, renamed
 //! here or on the Bluetooth page; everything else is read, not set.
 
-use denial_look::words::{Language, fill, language, tr};
+use denial_look::words::{Language, fill, language, numeral, tr};
 use denial_look::{Appearance, INSET};
 use denial_look_gpui::{Icon, control_fill, icon, island, say, solid};
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px, svg};
@@ -326,7 +326,7 @@ impl Settings {
                 }
                 detail.push_str(&fill(
                     "up to {speed} GHz",
-                    &[("speed", &format!("{ghz:.2}"))],
+                    &[("speed", &numeral(format!("{ghz:.2}")))],
                 ));
             }
             hardware.push((

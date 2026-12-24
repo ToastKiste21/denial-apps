@@ -8,7 +8,7 @@ mod input_deck;
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look_gpui::{Icon, island, say};
 use gpui::{Context, Div, Focusable, SharedString, Stateful, Task, Window, prelude::*};
 
@@ -586,7 +586,7 @@ impl Settings {
                     other.refresh_millihz != rate
                         && (other.refresh_millihz + 500) / 1000 == (rate + 500) / 1000
                 }) {
-                    format!("{:.3} Hz", f64::from(rate) / 1000.0).into()
+                    numeral(format!("{:.3} Hz", f64::from(rate) / 1000.0)).into()
                 } else {
                     hertz(rate)
                 };
@@ -740,7 +740,7 @@ impl Settings {
                     this.edit_output(&name, |output| output.scale = *scale, cx);
                 } else {
                     this.output_field.update(cx, |input, cx| {
-                        input.set_text(format!("{:.2}", current * 100.0), cx)
+                        input.set_text(numeral(format!("{:.2}", current * 100.0)), cx)
                     });
                     this.show(Dialog::OutputScale { name: name.clone() }, cx);
                     window.focus(&this.output_field.focus_handle(cx), cx);

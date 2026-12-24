@@ -3,7 +3,7 @@
 //! media volume, and the settings Settings works out itself: the screen
 //! lock, the lock's delay and the accent.
 
-use denial_look::words::{Language, fill, language};
+use denial_look::words::{Language, fill, language, numeral};
 use denial_look_gpui::{Icon, color as tint, icon, island, say, solid};
 use std::rc::Rc;
 use std::time::Duration;
@@ -131,10 +131,10 @@ impl Settings {
             return format!("{:.0}%", 100.0 / speed_scale(level, fastest, slowest)).into();
         }
         let (Some(unit), Source::Range(_, min, max)) = (item.slider_unit, item.source) else {
-            return format!("{:.0}%", level * 100.0).into();
+            return numeral(format!("{:.0}%", level * 100.0)).into();
         };
         let value = min + level * (max - min);
-        match unit {
+        numeral(match unit {
             SliderUnit::Percent => format!("{:.0}%", value * 100.0),
             SliderUnit::Pixels => format!("{value:.1} px"),
             SliderUnit::WholePixels => format!("{value:.0} px"),
@@ -142,7 +142,7 @@ impl Settings {
             SliderUnit::Decimal => format!("{value:.2}"),
             SliderUnit::Multiplier => format!("{value:.2}×"),
             SliderUnit::Count => format!("{value:.0}"),
-        }
+        })
         .into()
     }
 
@@ -728,7 +728,7 @@ impl Settings {
         }
         for stream in streams {
             let id = stream.id;
-            let shown = format!("{:.0}%", stream.level * 100.0);
+            let shown = numeral(format!("{:.0}%", stream.level * 100.0));
             group = group.child(self.slider_row(
                 ("audio-stream", id),
                 None,

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look_gpui::{Icon, island, say};
 use gpui::{Context, Div, Task, prelude::*};
 use serde_json::{Value, json};
@@ -291,7 +291,7 @@ impl Settings {
             None,
             title,
             None,
-            format!("{:.0}%", level * 100.0).into(),
+            numeral(format!("{:.0}%", level * 100.0)).into(),
             (level - minimum) / (1.0 - minimum),
             live && !self.display_controls.writing,
             (false, false),

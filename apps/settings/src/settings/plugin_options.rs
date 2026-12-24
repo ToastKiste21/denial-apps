@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::tr;
+use denial_look::words::{numeral, tr};
 use denial_look_gpui::{Icon, island};
 use gpui::{Context, Div, Focusable, SharedString, Stateful, Task, Window, prelude::*};
 use serde::Deserialize;
@@ -223,7 +223,7 @@ impl Settings {
                     None,
                     row.label.clone(),
                     detail,
-                    format!("{}{unit}", (value * 100.0).round() / 100.0).into(),
+                    numeral(format!("{}{unit}", (value * 100.0).round() / 100.0)).into(),
                     level as f32,
                     live,
                     ends,

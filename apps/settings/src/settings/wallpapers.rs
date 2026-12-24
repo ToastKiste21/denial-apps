@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use denial_look::INSET;
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look_gpui::{Icon, icon, island, say, solid};
 use gpui::{
     AnyElement, Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Task,
@@ -699,7 +699,7 @@ impl Settings {
             PREVIEW_WIDTH
         };
         let preview = self.wallpaper_preview(preview_width);
-        let along = |at: f32| format!("{:.0}%", (at + 1.0) * 50.0);
+        let along = |at: f32| numeral(format!("{:.0}%", (at + 1.0) * 50.0));
         let slide = |set: fn(&mut Placement, f32)| -> super::page::OnSlide {
             Rc::new(
                 move |this: &mut Self, level, done, cx: &mut Context<Self>| {
@@ -716,7 +716,7 @@ impl Settings {
             None,
             "Zoom",
             None,
-            format!("{:.0}%", placement.zoom * 100.0).into(),
+            numeral(format!("{:.0}%", placement.zoom * 100.0)).into(),
             (placement.zoom - 1.0) / (MAX_ZOOM - 1.0),
             live,
             (false, false),
@@ -941,7 +941,7 @@ impl Settings {
                             .justify_center()
                             .bg(denial_look_gpui::color(self.look.palette.canvas, 0.6))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(format!("{:.0}%", share * 100.0))
+                            .child(numeral(format!("{:.0}%", share * 100.0)))
                     }));
                 if live && (!picked || self.wallpapers.lock_screen) && online.downloading.is_none()
                 {

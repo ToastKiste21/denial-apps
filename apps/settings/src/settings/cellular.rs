@@ -5,7 +5,7 @@
 //! dmail through `mobile::Link`; what changes comes back as a fresh
 //! `mobile::State`.
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look_gpui::say;
 use std::rc::Rc;
 use std::time::Duration;
@@ -206,7 +206,11 @@ impl Settings {
             }
             network.push(Info::Value(
                 "Signal",
-                format!("{} · {}%", say(wifi::quality(state.signal)), state.signal),
+                numeral(format!(
+                    "{} · {}%",
+                    say(wifi::quality(state.signal)),
+                    state.signal
+                )),
             ));
             network.push(Info::Value(
                 "Roaming",

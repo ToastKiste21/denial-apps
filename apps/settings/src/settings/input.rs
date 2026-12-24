@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::fill;
+use denial_look::words::{fill, numeral};
 use denial_look::{INSET, Look};
 use denial_look_gpui::input::TextInput;
 use denial_look_gpui::{Icon, icon, island, say, solid};
@@ -496,7 +496,7 @@ impl Settings {
             None,
             label,
             None,
-            shown.into(),
+            numeral(shown).into(),
             ((value - min) / (max - min)) as f32,
             live,
             (false, false),
