@@ -352,6 +352,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "{day} {month} {year}, {time}",
         "{day}. {month} {year}, {time}",
     ),
+    // Words only German translates so far: it parts the day from the time.
+    ("{day} {time}", "{day}, {time}"),
 ];
 
 #[cfg(test)]

@@ -330,7 +330,13 @@ pub fn same_day(a: i64, b: i64) -> bool {
 pub fn full_time(time: i64, now: i64) -> String {
     let t = local(time);
     if local(now).day - t.day <= 6 {
-        return format!("{} {:02}:{:02}", day(time, now), t.hour, t.minute);
+        return fill(
+            "{day} {time}",
+            &[
+                ("day", &day(time, now)),
+                ("time", &format!("{:02}:{:02}", t.hour, t.minute)),
+            ],
+        );
     }
     fill(
         "{day} {month} {year}, {time}",
@@ -377,5 +383,25 @@ mod tests {
         message.settle("undelivered".into());
         assert!(message.undelivered());
         assert_eq!(message.label(), ("Not delivered".into(), true));
+    }
+
+    #[test]
+    fn a_time_this_week_reads_with_its_day() {
+        let now = 1_798_000_000;
+        let t = local(now);
+        let sending = Message::from_row((1, true, "hi".into(), now, "sending".into()));
+        let time = format!("{:02}:{:02}", t.hour, t.minute);
+        assert_eq!(sending.details(now), format!("Today {time} · Sending"));
+        denial_look::words::in_german(
+            "data::tests::a_time_this_week_reads_with_its_day",
+            ::messages::words::GERMAN,
+            &[],
+            || {
+                assert_eq!(
+                    sending.details(now),
+                    format!("Heute, {time} · Wird gesendet")
+                )
+            },
+        );
     }
 }
