@@ -181,6 +181,36 @@ fn german_numeral(written: &str) -> String {
     out
 }
 
+/// Runs `check` in German, for an app's test: `test` is the test's own
+/// name, `"sensors::tests::lux_reads_in_german"`, and `words` and `one` are
+/// the app's German tables. The language is the process's, and the binary's
+/// other tests run beside this one in English, so `check` runs in a process
+/// of its own: the test binary, started again for this one test.
+pub fn in_german(test: &str, words: Words, one: Words, check: impl FnOnce()) {
+    const ALONE: &str = "DENIAL_LOOK_IN_GERMAN";
+    if std::env::var_os(ALONE).is_some_and(|name| name == test) {
+        register_german(words, one);
+        LANGUAGE.store(Language::German as u8, Ordering::Relaxed);
+        return check();
+    }
+    let binary = std::env::current_exe().expect("the test's own binary");
+    let ran = std::process::Command::new(binary)
+        .args([test, "--exact", "--test-threads=1"])
+        .env(ALONE, test)
+        .output()
+        .expect("the test's own binary starts");
+    let said = String::from_utf8_lossy(&ran.stdout);
+    let complained = String::from_utf8_lossy(&ran.stderr);
+    assert!(
+        ran.status.success(),
+        "{test} in German:\n{said}{complained}"
+    );
+    assert!(
+        said.contains(" 1 passed"),
+        "{test} did not run in German:\n{said}"
+    );
+}
+
 /// What is wrong with a table of words, for the app's tests: an English
 /// given twice, or a translation that names other values than its English.
 pub fn faults(words: &[(&str, &str)]) -> Vec<String> {
@@ -245,6 +275,23 @@ mod tests {
         assert_eq!(german_numeral("+0.25 EV"), "+0,25 EV");
         assert_eq!(german_numeral("Fertig."), "Fertig.");
         assert_eq!(german_numeral("60 Hz"), "60 Hz");
+    }
+
+    #[test]
+    fn checks_german_alone() {
+        in_german(
+            "words::tests::checks_german_alone",
+            &[
+                ("Screen", "Bildschirm"),
+                ("{count} minutes", "{count} Minuten"),
+            ],
+            &[("{count} minutes", "{count} Minute")],
+            || {
+                assert_eq!(language(), Language::German);
+                assert_eq!(tr("Screen"), "Bildschirm");
+                assert_eq!(fill("{count} minutes", &[("count", "1")]), "1 Minute");
+            },
+        );
     }
 
     /// One test for all that reads or sets the language: it is the
