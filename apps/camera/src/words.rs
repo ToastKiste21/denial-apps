@@ -75,6 +75,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "{count} Fotos werden verarbeitet",
     ),
     ("Saved to Pictures", "In Pictures gespeichert"),
+    ("Macro on", "Makro an"),
+    ("Macro off", "Makro aus"),
     // The gallery.
     ("Photos", "Fotos"),
     ("Photo", "Foto"),
