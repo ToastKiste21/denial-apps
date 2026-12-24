@@ -37,6 +37,15 @@ fn inside(name: SharedString) -> String {
     }
 }
 
+/// The system's own language, as the Language row offers it. On a German
+/// system the row names it, as it did while German had no row of its own.
+fn system_language() -> SharedString {
+    match crate::language::of_system() {
+        Language::German => say("System default (German)"),
+        _ => "System default".into(),
+    }
+}
+
 /// The app behind "Phone", by the name it has in the launcher: "Calls" is
 /// also the heading over the call sounds, which is another word in German.
 fn phone_app(name: &'static str) -> SharedString {
@@ -303,6 +312,7 @@ impl Settings {
             return SharedString::default();
         };
         match (self.picked(item), item.key) {
+            (Some(0), "language.system") => system_language(),
             (Some(0), "apps.phone") => phone_app(options[0]),
             (Some(ix), _) => options[ix].into(),
             (None, "security.lock") => "Reading…".into(),
@@ -479,6 +489,7 @@ impl Settings {
                     .iter()
                     .enumerate()
                     .map(|(ix, &option)| match (ix, item.key) {
+                        (0, "language.system") => system_language(),
                         (0, "apps.phone") => phone_app(option),
                         _ => option.into(),
                     })

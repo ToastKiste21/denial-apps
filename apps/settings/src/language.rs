@@ -521,6 +521,34 @@ fn is_language_code(code: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
+/// Where the system keeps its locale, as localed writes it.
+const SYSTEM: &str = "/etc/locale.conf";
+
+/// The system's locale, whatever the one Settings was started with; None
+/// where the system keeps none.
+pub fn system_locale() -> Option<String> {
+    locale_in(&std::fs::read_to_string(SYSTEM).ok()?)
+}
+
+/// The language the system speaks.
+pub fn of_system() -> words::Language {
+    system_locale().map_or_else(words::system, |locale| words::of_locale(&locale))
+}
+
+/// The locale a locale.conf gives messages.
+fn locale_in(text: &str) -> Option<String> {
+    let value = |key: &str| {
+        text.lines()
+            .filter_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))
+            .map(|value| value.trim().trim_matches(['"', '\'']))
+            .rfind(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    value("LC_ALL")
+        .or_else(|| value("LC_MESSAGES"))
+        .or_else(|| value("LANG"))
+}
+
 /// Sets the system's language. Denial's polkit agent asks for a password
 /// where the phone's rules do not allow the change outright.
 pub async fn set_system(locale: &str) -> Result<(), String> {
@@ -602,5 +630,26 @@ mod tests {
         // A variant is a layout of its own.
         set_keyboard_layout(&mut settings, "de", "neo", false).unwrap();
         assert_eq!(names(&settings), ["it", "de", "fr"]);
+    }
+
+    #[test]
+    fn reads_the_locale_a_locale_conf_gives_messages() {
+        assert_eq!(
+            locale_in("LANG=de_DE.UTF-8\n").as_deref(),
+            Some("de_DE.UTF-8")
+        );
+        assert_eq!(
+            locale_in("LANG=\"en_US.UTF-8\"\nLC_MESSAGES=de_AT.UTF-8\n").as_deref(),
+            Some("de_AT.UTF-8")
+        );
+        assert_eq!(
+            locale_in("LC_ALL=zh_CN.UTF-8\nLC_MESSAGES=de_DE.UTF-8\nLANG=C").as_deref(),
+            Some("zh_CN.UTF-8")
+        );
+        assert_eq!(
+            locale_in("LANG=de_DE.UTF-8\nLANG=\n").as_deref(),
+            Some("de_DE.UTF-8")
+        );
+        assert_eq!(locale_in("# nothing set\n"), None);
     }
 }

@@ -218,6 +218,10 @@ impl Settings {
     }
 
     pub(super) fn use_system_language(&mut self, reset: bool, cx: &mut Context<Self>) {
+        // Settings itself may have been started in the language it leaves.
+        if let Some(locale) = language::system_locale() {
+            denial_look::words::set_system(&locale);
+        }
         self.change(
             "Language",
             move |document| {
