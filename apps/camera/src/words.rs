@@ -123,6 +123,25 @@ pub static GERMAN: &[(&str, &str)] = &[
         "{day} {month} {year}, {time}",
         "{day}. {month} {year}, {time}",
     ),
+    // The window's title; what the camera service and braun say.
+    ("Camera", "Kamera"),
+    ("no camera", "Keine Kamera gefunden"),
+    (
+        "the camera service stopped",
+        "Der Kameradienst wurde beendet",
+    ),
+    ("camera service: {error}", "Kameradienst: {error}"),
+    (
+        "saving the photo: {error}",
+        "Foto nicht gespeichert: {error}",
+    ),
+    ("no home folder", "kein persönlicher Ordner"),
+    ("no camera is open", "Es ist keine Kamera geöffnet"),
+    (
+        "another app took the camera",
+        "Eine andere App verwendet die Kamera",
+    ),
+    ("no file for the photo", "keine Datei für das Foto"),
 ];
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ const APP_ID: &str = "org.denialwm.Camera";
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
     denial_look::words::register_german(words::GERMAN, &[]);
+    // The window's title is said before anything has a look.
+    denial_look::words::load();
     let (commands, inbox) = engine::commands();
     // One preview frame waits at most; the camera drops frames the window
     // has no time for.
@@ -46,7 +48,7 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: WindowBackgroundAppearance::Opaque,
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Camera".into()),
+                        title: Some(denial_look_gpui::say("Camera")),
                         ..Default::default()
                     }),
                     app_id: Some(APP_ID.into()),

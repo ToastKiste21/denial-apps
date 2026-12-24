@@ -36,6 +36,8 @@ impl Opener {
 fn main() {
     denial_look::words::register_chinese(::messages::words::CHINESE);
     denial_look::words::register_german(::messages::words::GERMAN, &[]);
+    // The window's title is said before anything has a look.
+    denial_look::words::load();
     // A notification starts Messages with its conversation's peer.
     let peer = std::env::args().nth(1);
     let (opener, opens) = async_channel::unbounded();
@@ -65,7 +67,7 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: WindowBackgroundAppearance::Transparent,
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Messages".into()),
+                        title: Some(denial_look_gpui::say("Messages")),
                         ..Default::default()
                     }),
                     app_id: Some(app::NAME.into()),

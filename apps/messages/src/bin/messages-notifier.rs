@@ -213,7 +213,7 @@ async fn post(
     ]);
     notifications
         .notify(
-            "Messages",
+            tr("Messages"),
             replaces,
             "internet-mail",
             name.unwrap_or(peer),

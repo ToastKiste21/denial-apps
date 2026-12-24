@@ -286,6 +286,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "{day} {month} {year}, {time}",
         "{day}. {month} {year}, {time}",
     ),
+    // The window's title, by the app's name in the launcher.
+    ("Calls", "Telefon"),
 ];
 
 #[cfg(test)]

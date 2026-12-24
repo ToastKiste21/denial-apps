@@ -795,7 +795,7 @@ impl Messages {
         }
         self.top_row()
             .pl(px(17.))
-            .child(self.title("Messages"))
+            .child(self.title(tr("Messages")))
             .child(self.button(
                 "search",
                 Face::Icon(Icon::Search),

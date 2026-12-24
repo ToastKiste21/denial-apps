@@ -22,6 +22,8 @@ use crate::instance::{InstanceProxy, Open, Opener};
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
     denial_look::words::register_german(words::GERMAN, &[]);
+    // The window's title is said before anything has a look.
+    denial_look::words::load();
     // `calls <number>` opens the keypad with the number on it.
     let number = std::env::args().nth(1);
     let (opener, opens) = async_channel::unbounded();
@@ -51,7 +53,7 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: WindowBackgroundAppearance::Transparent,
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Calls".into()),
+                        title: Some(denial_look_gpui::say("Calls")),
                         ..Default::default()
                     }),
                     app_id: Some(instance::NAME.into()),

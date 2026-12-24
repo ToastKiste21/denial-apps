@@ -19,6 +19,8 @@ use crate::sensors::{Back, Sensors};
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
     denial_look::words::register_german(words::GERMAN, &[]);
+    // The window's title is said before anything has a look.
+    denial_look::words::load();
     let (opener, opens) = async_channel::unbounded();
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {
@@ -45,7 +47,7 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_background: WindowBackgroundAppearance::Transparent,
                     titlebar: Some(TitlebarOptions {
-                        title: Some("Sensors".into()),
+                        title: Some(denial_look_gpui::say("Sensors")),
                         ..Default::default()
                     }),
                     app_id: Some(instance::NAME.into()),
