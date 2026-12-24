@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use braun::client::{self, Info, Session};
 use braun::proto::{Reply, Request};
+use denial_look::words::{fill, tr, translate};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
@@ -219,7 +220,12 @@ impl Engine {
                     let _ = session.send(&Request::Zoom(self.zoom), &[]);
                     self.session = Some(session);
                 }
-                Err(error) => return self.failed(format!("camera service: {error}")),
+                Err(error) => {
+                    return self.failed(fill(
+                        "camera service: {error}",
+                        &[("error", &error.to_string())],
+                    ));
+                }
             }
         }
         if self.shown && self.open.is_none() {
@@ -230,7 +236,7 @@ impl Engine {
     fn open_wanted(&mut self) {
         let wanted = self.wanted.clone().or_else(|| Facing::Back.camera(&self.cameras).map(|camera| camera.id.clone()));
         let Some(id) = wanted else {
-            return self.failed("no camera".into());
+            return self.failed(tr("no camera").into());
         };
         if self.send(&Request::Open(id.clone()), &[]) {
             self.open = Some(id);
@@ -245,7 +251,7 @@ impl Engine {
         if session.send(request, fds).is_ok() {
             return true;
         }
-        self.lost("the camera service stopped".into());
+        self.lost(tr("the camera service stopped").into());
         false
     }
 
@@ -273,7 +279,9 @@ impl Engine {
             }
             Command::Shoot => {
                 if let Err(error) = self.shoot() {
-                    let _ = self.events.send_blocking(Event::PhotoFailed(format!("saving the photo: {error}")));
+                    let _ = self
+                        .events
+                        .send_blocking(Event::PhotoFailed(not_saved(&error.to_string())));
                 }
             }
         }
@@ -285,7 +293,7 @@ impl Engine {
     /// exposed and rendered, beside the name of the photo: `<name>.raw`
     /// (packed RAW10 as the sensor sends it) and `<name>.txt`.
     fn shoot(&mut self) -> std::io::Result<()> {
-        let path = photo_path().ok_or_else(|| std::io::Error::other("no home folder"))?;
+        let path = photo_path().ok_or_else(|| std::io::Error::other(tr("no home folder")))?;
         let folder = path.parent().expect("a photo's folder").to_path_buf();
         std::fs::create_dir_all(&folder)?;
         let partial = path.with_extension("jpg.partial");
@@ -302,7 +310,7 @@ impl Engine {
         let fds: Vec<_> = files.iter().map(|file| file.as_fd()).collect();
         if !self.send(&Request::Shoot(shot, None), &fds) {
             let _ = std::fs::remove_file(&partial);
-            return Err(std::io::Error::other("the camera service stopped"));
+            return Err(std::io::Error::other(tr("the camera service stopped")));
         }
         self.shots.insert(
             shot,
@@ -323,7 +331,7 @@ impl Engine {
             let reply = match session.next(false) {
                 Ok(Some(reply)) => reply,
                 Ok(None) => return,
-                Err(_) => return self.lost("the camera service stopped".into()),
+                Err(_) => return self.lost(tr("the camera service stopped").into()),
             };
             match reply {
                 Reply::Opened { width, height, lens, .. } => {
@@ -364,7 +372,7 @@ impl Engine {
                     };
                     let event = match std::fs::rename(&shot.partial, &shot.path) {
                         Ok(()) => Event::Saved(shot.path),
-                        Err(error) => Event::PhotoFailed(format!("saving the photo: {error}")),
+                        Err(error) => Event::PhotoFailed(not_saved(&error.to_string())),
                     };
                     let _ = self.events.send_blocking(event);
                 }
@@ -377,7 +385,9 @@ impl Engine {
                 Reply::Failed(shot, error) => {
                     if let Some(shot) = self.shots.remove(&shot) {
                         let _ = std::fs::remove_file(&shot.partial);
-                        let _ = self.events.send_blocking(Event::PhotoFailed(error));
+                        let _ = self
+                            .events
+                            .send_blocking(Event::PhotoFailed(worded(&error)));
                     }
                 }
             }
@@ -389,7 +399,9 @@ impl Engine {
         for id in failed {
             if let Some(shot) = self.shots.remove(&id) {
                 let _ = std::fs::remove_file(&shot.partial);
-                let _ = self.events.send_blocking(Event::PhotoFailed(format!("saving the photo: {error}")));
+                let _ = self
+                    .events
+                    .send_blocking(Event::PhotoFailed(not_saved(error)));
             }
         }
     }
@@ -403,9 +415,18 @@ impl Engine {
     }
 
     fn failed(&mut self, error: String) {
-        let _ = self.events.send_blocking(Event::Failed(error));
+        let _ = self.events.send_blocking(Event::Failed(worded(&error)));
         self.stalled = true;
     }
+}
+
+/// What braun says went wrong, in the user's language when the app has it.
+fn worded(error: &str) -> String {
+    translate(error).unwrap_or(error).to_owned()
+}
+
+fn not_saved(error: &str) -> String {
+    fill("saving the photo: {error}", &[("error", &worded(error))])
 }
 
 /// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.

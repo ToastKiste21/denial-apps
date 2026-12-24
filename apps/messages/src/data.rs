@@ -81,7 +81,8 @@ impl Message {
     pub fn details(&self, now: i64) -> String {
         let state = match self.state.as_str() {
             _ if !self.outgoing => tr("Received"),
-            "sending" => tr("Sending"),
+            // Not the "Sending" over the settings of it, another word in German.
+            "sending" => tr("Sending…").trim_end_matches(['…', '\u{a0}']),
             "failed" => tr("Not sent"),
             "delivered" => tr("Delivered"),
             "undelivered" => tr("Not delivered"),
