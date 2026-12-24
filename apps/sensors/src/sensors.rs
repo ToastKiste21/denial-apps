@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use async_channel::Sender;
 use denial_look::mobile::{CONTENT_EDGE, GROUP_HEIGHT, ISLAND_GAP, content_bottom, content_top};
-use denial_look::words::fill;
+use denial_look::words::{Language, fill, language, numeral};
 use denial_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
 use denial_look_gpui::{backing, control_fill, glass_group, island, say, solid};
 use gpui::{
@@ -448,7 +448,12 @@ impl Sensors {
             move |bounds, _, window, _| draw::level(bounds, horizontal, turn, ink, window),
         )
         .size_full();
-        self.drawn(bubble, "Accelerometer", reading, format!("{g:.2} m/s²"))
+        self.drawn(
+            bubble,
+            "Accelerometer",
+            reading,
+            numeral(format!("{g:.2} m/s²")),
+        )
     }
 
     /// How fast the phone turns, and about which axis, as bars from the
@@ -752,16 +757,20 @@ fn short_way(degrees: f32) -> f32 {
 }
 
 /// Lux as people read it: a decimal while it is dim, whole lux after, in
-/// thousands once bright.
+/// thousands once bright, which German parts with a point.
 fn lux_text(lux: f64) -> String {
+    let thousands = match language() {
+        Language::German => '.',
+        Language::English | Language::Chinese => ',',
+    };
     if lux < 10.0 {
-        return format!("{lux:.1}");
+        return numeral(format!("{lux:.1}"));
     }
     let whole = format!("{:.0}", lux);
     let mut grouped = String::new();
     for (ix, digit) in whole.chars().enumerate() {
         if ix > 0 && (whole.len() - ix) % 3 == 0 {
-            grouped.push(',');
+            grouped.push(thousands);
         }
         grouped.push(digit);
     }
@@ -791,6 +800,21 @@ mod tests {
         assert_eq!(lux_text(312.4), "312");
         assert_eq!(lux_text(12_400.0), "12,400");
         assert_eq!(lux_text(104_000.0), "104,000");
+    }
+
+    #[test]
+    fn lux_reads_in_german() {
+        denial_look::words::in_german(
+            "sensors::tests::lux_reads_in_german",
+            crate::words::GERMAN,
+            &[],
+            || {
+                assert_eq!(lux_text(5.84), "5,8");
+                assert_eq!(lux_text(312.4), "312");
+                assert_eq!(lux_text(12_400.0), "12.400");
+                assert_eq!(lux_text(104_000.0), "104.000");
+            },
+        );
     }
 
     #[test]

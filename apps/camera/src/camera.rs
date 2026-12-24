@@ -8,7 +8,7 @@
 
 mod gallery;
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{Language, fill, language, numeral, tr};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -941,13 +941,19 @@ impl Camera {
 }
 
 /// A zoom as a lens button shows it: ".6" and "2", and chosen "0.6×" and
-/// "2×".
+/// "2×". German writes the nought: "0,6".
 fn zoom_label(zoom: f32, chosen: bool) -> String {
-    let number = if zoom.fract() == 0.0 { format!("{zoom}") } else { format!("{zoom:.1}") };
-    if chosen {
-        format!("{number}×")
+    let number = numeral(if zoom.fract() == 0.0 {
+        format!("{zoom}")
     } else {
-        number.trim_start_matches('0').to_string()
+        format!("{zoom:.1}")
+    });
+    match (chosen, language()) {
+        (true, _) => format!("{number}×"),
+        (false, Language::German) => number,
+        (false, Language::English | Language::Chinese) => {
+            number.trim_start_matches('0').to_string()
+        }
     }
 }
 
@@ -980,5 +986,37 @@ impl Render for Camera {
             .text_color(solid(self.look.palette.foreground))
             .line_height(relative(1.3))
             .child(div().size_full().opacity(entered).child(screen))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_reads_as_a_lens_button_shows_it() {
+        assert_eq!(
+            (zoom_label(0.6, false), zoom_label(0.6, true)),
+            (".6".into(), "0.6×".into())
+        );
+        assert_eq!(
+            (zoom_label(2.0, false), zoom_label(2.0, true)),
+            ("2".into(), "2×".into())
+        );
+        denial_look::words::in_german(
+            "camera::tests::zoom_reads_as_a_lens_button_shows_it",
+            crate::words::GERMAN,
+            &[],
+            || {
+                assert_eq!(
+                    (zoom_label(0.6, false), zoom_label(0.6, true)),
+                    ("0,6".into(), "0,6×".into())
+                );
+                assert_eq!(
+                    (zoom_label(2.0, false), zoom_label(2.0, true)),
+                    ("2".into(), "2×".into())
+                );
+            },
+        );
     }
 }

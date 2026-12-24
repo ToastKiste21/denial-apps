@@ -288,6 +288,8 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     // The window's title, by the app's name in the launcher.
     ("Calls", "Telefon"),
+    // Words only German translates so far: it parts the day from the time.
+    ("{day} {time}", "{day}, {time}"),
 ];
 
 #[cfg(test)]

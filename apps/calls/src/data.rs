@@ -209,7 +209,13 @@ pub fn day(time: i64, now: i64) -> String {
 pub fn full_time(time: i64, now: i64) -> String {
     let t = local(time);
     if local(now).day - t.day <= 6 {
-        return format!("{} {:02}:{:02}", day(time, now), t.hour, t.minute);
+        return fill(
+            "{day} {time}",
+            &[
+                ("day", &day(time, now)),
+                ("time", &format!("{:02}:{:02}", t.hour, t.minute)),
+            ],
+        );
     }
     fill(
         "{day} {month} {year}, {time}",
@@ -251,5 +257,26 @@ mod tests {
         assert_eq!(letter("+44 7700"), "#");
         assert_eq!(initials("Giulia Rinaldi"), "GR");
         assert_eq!(initials("+447700900123"), "#");
+    }
+
+    #[test]
+    fn a_time_this_week_reads_with_its_day() {
+        let now = 1_798_000_000;
+        let t = local(now);
+        assert_eq!(
+            full_time(now, now),
+            format!("Today {:02}:{:02}", t.hour, t.minute)
+        );
+        denial_look::words::in_german(
+            "data::tests::a_time_this_week_reads_with_its_day",
+            crate::words::GERMAN,
+            &[],
+            || {
+                assert_eq!(
+                    full_time(now, now),
+                    format!("Heute, {:02}:{:02}", t.hour, t.minute)
+                )
+            },
+        );
     }
 }

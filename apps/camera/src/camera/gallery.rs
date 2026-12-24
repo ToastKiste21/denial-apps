@@ -7,7 +7,7 @@
 //! photo claims the touch as a free drag (GPUI's touch drag, which still
 //! reports taps), so it pans on both axes and keeps going after a fling.
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -693,15 +693,31 @@ impl Camera {
             .flex_col()
             .gap(px(12.))
             .children(library::taken(path).map(|taken| row(tr("Taken"), long_date(taken))))
-            .child(row(tr("Size"), format!("{} × {} · {megapixels:.1} MP", info.width, info.height)))
-            .child(row(tr("File"), format!("{name} · {}", file_size(info.bytes))));
+            .child(row(
+                tr("Size"),
+                numeral(format!(
+                    "{} × {} · {megapixels:.1} MP",
+                    info.width, info.height
+                )),
+            ))
+            .child(row(
+                tr("File"),
+                format!("{name} · {}", file_size(info.bytes)),
+            ));
         if let Some((sensor, micros, gain, digital)) = &info.exposure {
             let mut exposure = fill(
                 "{sensor} · {speed} · gain {gain}×",
-                &[("sensor", sensor), ("speed", &shutter_speed(*micros)), ("gain", &format!("{gain:.1}"))],
+                &[
+                    ("sensor", sensor),
+                    ("speed", &shutter_speed(*micros)),
+                    ("gain", &numeral(format!("{gain:.1}"))),
+                ],
             );
             if *digital > 1.0 {
-                exposure.push_str(&fill(" · digital {digital}×", &[("digital", &format!("{digital:.1}"))]));
+                exposure.push_str(&fill(
+                    " · digital {digital}×",
+                    &[("digital", &numeral(format!("{digital:.1}")))],
+                ));
             }
             panel = panel.child(row(tr("Exposure"), exposure));
         }
@@ -926,7 +942,7 @@ fn local_date(time: libc::time_t) -> [u32; 3] {
 
 fn shutter_speed(micros: f32) -> String {
     if micros >= 1e6 {
-        format!("{:.1} s", micros / 1e6)
+        numeral(format!("{:.1} s", micros / 1e6))
     } else {
         format!("1/{} s", (1e6 / micros.max(1.0)).round())
     }
@@ -934,7 +950,7 @@ fn shutter_speed(micros: f32) -> String {
 
 fn file_size(bytes: u64) -> String {
     if bytes >= 1 << 20 {
-        format!("{:.1} MB", bytes as f32 / (1 << 20) as f32)
+        numeral(format!("{:.1} MB", bytes as f32 / (1 << 20) as f32))
     } else {
         format!("{} KB", bytes.div_ceil(1 << 10))
     }
