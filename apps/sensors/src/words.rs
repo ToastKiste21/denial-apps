@@ -81,10 +81,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     // Orientation.
     ("Orientation", "Ausrichtung"),
     ("No reading yet", "Noch kein Messwert"),
-    (
-        "Tilt the device to take one",
-        "Neige das Gerät, um einen zu erhalten",
-    ),
+    ("Tilt the device to take one", "Gerät neigen, um zu messen"),
     ("Upright", "Aufrecht"),
     ("Upside down", "Kopfüber"),
     ("Left edge up", "Linke Kante oben"),
@@ -98,10 +95,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     // Compass.
     ("Compass", "Kompass"),
-    (
-        "Turn the device to take one",
-        "Dreh das Gerät, um einen zu erhalten",
-    ),
+    ("Turn the device to take one", "Gerät drehen, um zu messen"),
     ("N", "N"),
     ("NE", "NO"),
     ("E", "O"),
@@ -112,20 +106,20 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("NW", "NW"),
     (
         "Not calibrated: move the device in a figure 8",
-        "Nicht kalibriert: Beweg das Gerät in Form einer 8",
+        "Nicht kalibriert: Bewege das Gerät in einer Acht",
     ),
     (
         "Low accuracy: move the device in a figure 8",
-        "Geringe Genauigkeit: Beweg das Gerät in Form einer 8",
+        "Geringe Genauigkeit: Bewege das Gerät in einer Acht",
     ),
     ("Medium accuracy", "Mittlere Genauigkeit"),
     ("High accuracy", "Hohe Genauigkeit"),
     // Accelerometer and gyroscope.
     ("Accelerometer", "Beschleunigungssensor"),
-    ("Level", "Wasserwaage"),
-    ("Tilted {angle}°", "Um {angle}° geneigt"),
+    ("Level", "Waagerecht"),
+    ("Tilted {angle}°", "{angle}° geneigt"),
     ("Gyroscope", "Gyroskop"),
-    ("Still", "Ruhig"),
+    ("Still", "In Ruhe"),
     ("Turning {speed}°/s", "Dreht sich mit {speed}°/s"),
     ("Pitch", "Nicken"),
     ("Roll", "Rollen"),
@@ -141,7 +135,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("1 min ago", "Vor 1 min"),
     ("Now", "Jetzt"),
     // Proximity.
-    ("Proximity", "Annäherung"),
+    ("Proximity", "Näherung"),
     ("Near", "Nah"),
     ("Clear", "Frei"),
     ("Something covers the sensor", "Etwas verdeckt den Sensor"),
@@ -158,7 +152,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("No sensors found", "Keine Sensoren gefunden"),
     (
         "steinerd reaches no sensor on the sensor core.",
-        "steinerd erreicht keinen Sensor auf dem Sensorkern.",
+        "steinerd erreicht auf dem Sensorkern keinen Sensor.",
     ),
 ];
 

@@ -67,10 +67,10 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Timer off", "Timer aus"),
     ("Timer {seconds} s", "Timer {seconds} s"),
     ("{seconds} s", "{seconds} s"),
-    ("Developing", "Wird entwickelt"),
+    ("Developing", "Foto wird verarbeitet"),
     (
         "Developing {count} photos",
-        "{count} Fotos werden entwickelt",
+        "{count} Fotos werden verarbeitet",
     ),
     ("Saved to Pictures", "In Pictures gespeichert"),
     // The gallery.
@@ -84,7 +84,7 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Noch keine Fotos. Deine Aufnahmen erscheinen hier.",
     ),
     ("Taken", "Aufgenommen"),
-    ("Size", "Größe"),
+    ("Size", "Auflösung"),
     ("File", "Datei"),
     ("Exposure", "Belichtung"),
     (
@@ -144,12 +144,29 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("no file for the photo", "keine Datei für das Foto"),
 ];
 
+/// German sentences in the form they take when a value is 1, for
+/// `denial_look::words::fill`.
+pub static GERMAN_ONE: &[(&str, &str)] = &[
+    ("{count} photos", "{count} Foto"),
+    ("Developing {count} photos", "{count} Foto wird verarbeitet"),
+];
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn table_is_sound() {
-        for table in [super::CHINESE, super::GERMAN] {
+        for table in [super::CHINESE, super::GERMAN, super::GERMAN_ONE] {
             assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn german_for_one_has_german_for_many() {
+        for (english, _) in super::GERMAN_ONE {
+            assert!(
+                super::GERMAN.iter().any(|(each, _)| each == english),
+                "{english:?}"
+            );
         }
     }
 }

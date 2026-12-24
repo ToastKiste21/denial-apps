@@ -133,16 +133,16 @@ pub static CHINESE: &[(&str, &str)] = &[
 pub static GERMAN: &[(&str, &str)] = &[
     // Tabs and screens.
     ("Phone", "Telefon"),
-    ("Recents", "Verlauf"),
+    ("Recents", "Anrufliste"),
     ("Contacts", "Kontakte"),
-    ("Keypad", "Tastenfeld"),
+    ("Keypad", "Wählfeld"),
     ("Recent calls", "Letzte Anrufe"),
     ("Favourites", "Favoriten"),
     ("Suggestions", "Vorschläge"),
     ("Earlier", "Früher"),
     ("Contacts · {count}", "Kontakte · {count}"),
     ("Search contacts and numbers", "Kontakte und Nummern suchen"),
-    ("Open the keypad", "Tastenfeld öffnen"),
+    ("Open the keypad", "Wählfeld öffnen"),
     // Calls.
     ("Call", "Anrufen"),
     ("Call {number}", "{number} anrufen"),
@@ -155,7 +155,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Phone call", "Anruf"),
     (
         "Calls you make and get show here.",
-        "Hier erscheinen die Anrufe, die du tätigst und bekommst.",
+        "Ausgehende und eingehende Anrufe erscheinen hier.",
     ),
     ("Unknown caller", "Unbekannter Anrufer"),
     (
@@ -164,15 +164,15 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     (
         "The call could not be placed",
-        "Der Anruf konnte nicht aufgebaut werden",
+        "Anruf ließ sich nicht starten",
     ),
     (
         "The call could not be answered",
-        "Der Anruf konnte nicht angenommen werden",
+        "Anruf ließ sich nicht annehmen",
     ),
     (
         "The microphone could not be muted",
-        "Das Mikrofon konnte nicht stummgeschaltet werden",
+        "Mikrofon ließ sich nicht umschalten",
     ),
     (
         "The call could not switch speakers",
@@ -192,7 +192,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Message", "Nachricht"),
     (
         "Messages is not installed",
-        "Nachrichten ist nicht installiert",
+        "„Nachrichten“ ist nicht installiert",
     ),
     // The log.
     ("Outgoing", "Ausgehend"),
@@ -217,7 +217,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Delete this call?", "Diesen Anruf löschen?"),
     (
         "It is removed from Recents on this phone.",
-        "Er wird auf diesem Handy aus dem Verlauf entfernt.",
+        "Er wird aus der Anrufliste dieses Handys entfernt.",
     ),
     ("Last call {time}", "Letzter Anruf: {time}"),
     // Contacts.
@@ -242,13 +242,13 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("This contact is gone", "Diesen Kontakt gibt es nicht mehr"),
     (
         "Its card was removed from the contacts folder.",
-        "Seine Visitenkarte wurde aus dem Kontaktordner entfernt.",
+        "Seine vCard wurde aus dem Kontakteordner entfernt.",
     ),
     (
         "Contacts are read from the vCard files in ~/.local/share/contacts.",
-        "Die Kontakte stammen aus den vCard-Dateien in ~/.local/share/contacts.",
+        "Kontakte werden aus den vCard-Dateien in ~/.local/share/contacts gelesen.",
     ),
-    ("Show sample contacts", "Beispielkontakte zeigen"),
+    ("Show sample contacts", "Beispielkontakte anzeigen"),
     ("Hide sample contacts", "Beispielkontakte ausblenden"),
     // Numbers' kinds.
     ("Mobile", "Mobil"),
@@ -257,7 +257,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Main", "Hauptnummer"),
     ("Fax", "Fax"),
     ("Pager", "Pager"),
-    ("Other", "Sonstige"),
+    ("Other", "Andere"),
     // Dates.
     ("Today", "Heute"),
     ("Yesterday", "Gestern"),

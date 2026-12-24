@@ -185,7 +185,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("No messages yet", "Noch keine Nachrichten"),
     (
         "Texts you send and receive with this SIM appear here.",
-        "Hier erscheinen die SMS, die du mit dieser SIM sendest und empfängst.",
+        "SMS, die du mit dieser SIM sendest und empfängst, erscheinen hier.",
     ),
     ("Draft: {draft}", "Entwurf: {draft}"),
     // Attachments (MMS).
@@ -198,9 +198,9 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("You: {text}", "Du: {text}"),
     ("You", "Du"),
     ("Pin", "Anheften"),
-    ("Unpin", "Loslösen"),
+    ("Unpin", "Lösen"),
     ("Archive", "Archivieren"),
-    ("Unarchive", "Aus dem Archiv holen"),
+    ("Unarchive", "Aus Archiv holen"),
     ("Archived", "Archiviert"),
     (
         "No archived conversations",
@@ -208,7 +208,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     (
         "An archived conversation comes back here when a new message arrives in it.",
-        "Eine archivierte Unterhaltung kommt hierher zurück, sobald eine neue Nachricht in ihr eintrifft.",
+        "Sobald eine neue Nachricht eingeht, kehrt eine archivierte Unterhaltung in die Liste zurück.",
     ),
     ("Mark read", "Als gelesen markieren"),
     ("Mark unread", "Als ungelesen markieren"),
@@ -220,17 +220,17 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Delete this conversation?", "Diese Unterhaltung löschen?"),
     (
         "Its messages are removed from this phone.",
-        "Ihre Nachrichten werden von diesem Handy entfernt.",
+        "Alle Nachrichten darin werden von diesem Handy gelöscht.",
     ),
     ("Delete this message?", "Diese Nachricht löschen?"),
     (
         "It is removed from this phone. {name} keeps their copy.",
-        "Sie wird von diesem Handy entfernt. {name} behält die eigene Kopie.",
+        "Sie wird von diesem Handy gelöscht. Bei {name} bleibt sie erhalten.",
     ),
     // Writing.
     ("To", "An"),
     ("Name or phone number", "Name oder Telefonnummer"),
-    ("Contacts and recent", "Kontakte und zuletzt"),
+    ("Contacts and recent", "Kontakte und Unterhaltungen"),
     ("No contact matches", "Kein passender Kontakt"),
     ("Not a phone number", "Keine gültige Telefonnummer"),
     ("Send to {number}", "An {number} senden"),
@@ -262,7 +262,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     // The modem.
     (
         "Connecting to the modem service",
-        "Verbindung zum Modemdienst wird hergestellt",
+        "Verbinden mit dem Modemdienst",
     ),
     (
         "The modem service is not running",
@@ -270,11 +270,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     (
         "dmail keeps your messages and sends them. Until Messages reaches it, nothing can be shown or sent.",
-        "dmail bewahrt deine Nachrichten auf und sendet sie. Bis Nachrichten es erreicht, lässt sich nichts anzeigen oder senden.",
+        "dmail verwahrt und sendet deine Nachrichten. Solange die App es nicht erreicht, lässt sich nichts anzeigen oder senden.",
     ),
     (
         "Messages may not use the modem service",
-        "Nachrichten darf den Modemdienst nicht nutzen",
+        "„Nachrichten“ darf den Modemdienst nicht nutzen",
     ),
     ("The modem is not working", "Das Modem funktioniert nicht"),
     ("No SIM card", "Keine SIM-Karte"),
@@ -282,13 +282,13 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("No mobile network", "Kein Mobilfunknetz"),
     // Blocking.
     ("Block", "Blockieren"),
-    ("Unblock", "Freigeben"),
+    ("Unblock", "Blockierung aufheben"),
     ("Blocked", "Blockiert"),
-    ("Unblocked", "Freigegeben"),
+    ("Unblocked", "Blockierung aufgehoben"),
     ("Block {name}?", "{name} blockieren?"),
     (
         "Their messages go to Blocked messages in settings, without a notification.",
-        "Nachrichten von dort landen ohne Benachrichtigung unter „Blockierte Nachrichten“ in den Einstellungen.",
+        "Neue Nachrichten landen ohne Benachrichtigung in den Einstellungen unter „Blockierte Nachrichten“.",
     ),
     ("Blocked messages", "Blockierte Nachrichten"),
     ("Blocked numbers", "Blockierte Nummern"),
@@ -296,7 +296,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("No blocked numbers", "Keine blockierten Nummern"),
     (
         "Messages from blocked numbers are kept here, without a notification.",
-        "Nachrichten von blockierten Nummern landen hier, ohne Benachrichtigung.",
+        "Nachrichten von blockierten Nummern landen ohne Benachrichtigung hier.",
     ),
     // Settings.
     ("Settings", "Einstellungen"),
@@ -304,15 +304,15 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Delivery reports", "Zustellberichte"),
     (
         "Ask the network to confirm each message arrived",
-        "Das Netz bestätigt, dass jede Nachricht angekommen ist",
+        "Vom Netz bestätigen lassen, dass jede Nachricht angekommen ist",
     ),
     ("Sample conversations", "Beispielunterhaltungen"),
     (
         "Made-up chats to try the app. Nothing in them is sent",
-        "Erfundene Chats zum Ausprobieren. Aus ihnen wird nichts gesendet",
+        "Erfundene Chats zum Ausprobieren. Nichts davon wird gesendet",
     ),
     ("Try it", "Ausprobieren"),
-    ("Back in Messages", "Zurück in Nachrichten"),
+    ("Back in Messages", "Wieder in „Nachrichten“"),
     // The notifier.
     ("Open", "Öffnen"),
     ("Mark as read", "Als gelesen markieren"),
@@ -323,7 +323,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Main", "Hauptnummer"),
     ("Fax", "Fax"),
     ("Pager", "Pager"),
-    ("Other", "Sonstige"),
+    ("Other", "Andere"),
     // Dates.
     ("Today", "Heute"),
     ("Yesterday", "Gestern"),

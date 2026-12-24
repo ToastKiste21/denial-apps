@@ -15,7 +15,7 @@ const APP_ID: &str = "org.denialwm.Camera";
 
 fn main() {
     denial_look::words::register_chinese(words::CHINESE);
-    denial_look::words::register_german(words::GERMAN, &[]);
+    denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
     // The window's title is said before anything has a look.
     denial_look::words::load();
     let (commands, inbox) = engine::commands();
