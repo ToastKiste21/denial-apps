@@ -102,6 +102,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Kein Konto darf diese Aktion genehmigen.",
     ),
     ("Password", "Passwort"),
+    ("Enter your password", "Passwort eingeben"),
+    ("Choose an account", "Konto wählen"),
     ("Verifying…", "Wird geprüft\u{a0}…"),
     ("Preparing…", "Wird vorbereitet\u{a0}…"),
     ("Caps Lock", "Feststelltaste"),

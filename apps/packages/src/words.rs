@@ -281,6 +281,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Installed", "Installiert"),
     // Discover.
     ("Pick of the week", "Tipp der Woche"),
+    ("Featured", "Empfohlen"),
     ("Essentials", "Grundausstattung"),
     ("See all", "Alle ansehen"),
     ("{count} apps", "{count} Apps"),

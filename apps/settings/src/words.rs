@@ -3185,6 +3185,19 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Setting the brightness yourself makes it brighter or darker in every light",
         "Wenn du die Helligkeit selbst änderst, wirkt das bei jedem Umgebungslicht",
     ),
+    ("Night light", "Nachtlicht"),
+    ("Warmer screen at night", "Wärmerer Bildschirm am Abend"),
+    (
+        "Takes blue out of the picture. While an app such as wlsunset tints the screen, this shows or hides its tint instead",
+        "Nimmt Blau aus dem Bild. Färbt eine App wie wlsunset den Bildschirm, blendet dies stattdessen deren Tönung ein oder aus",
+    ),
+    ("Warmth", "Wärme"),
+    ("When", "Wann"),
+    ("Whenever it is on", "Immer, wenn es an ist"),
+    ("Sunset to sunrise", "Von Sonnenuntergang bis Sonnenaufgang"),
+    ("Set times", "Feste Zeiten"),
+    ("From", "Von"),
+    ("Until", "Bis"),
     ("Home screen", "Startbildschirm"),
     ("App name size", "Größe der App-Namen"),
     ("Gestures", "Gesten"),
@@ -3216,6 +3229,10 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Windows", "Fenster"),
     ("Stacking", "Stapeln"),
     ("Show window frames", "Fensterrahmen anzeigen"),
+    (
+        "Snap windows to screen edges",
+        "Fenster an Bildschirmrändern einrasten",
+    ),
     ("Tiling", "Kacheln"),
     ("Scrolling", "Scrollen"),
     ("Scale", "Skalierung"),
@@ -3224,6 +3241,11 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Text und Fenster am Monitor größer darstellen",
     ),
     ("Monitor wallpaper", "Monitor-Hintergrundbild"),
+    ("Phone screen", "Handybildschirm"),
+    (
+        "Off, it turns off while the monitor shows the desktop",
+        "Aus: Er schaltet sich ab, solange der Monitor den Desktop zeigt",
+    ),
     (
         "Could not change the scale: {why}",
         "Skalierung konnte nicht geändert werden: {why}",
@@ -4465,6 +4487,15 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Up to 8 suggestion languages can be active at once",
         "Höchstens 8 Sprachen für Vorschläge gleichzeitig",
     ),
+    ("Keyboard layouts", "Tastaturlayouts"),
+    (
+        "Up to 4 keyboard layouts can be on at once",
+        "Höchstens 4 Tastaturlayouts gleichzeitig",
+    ),
+    (
+        "The keyboard needs at least one layout",
+        "Die Tastatur braucht mindestens ein Layout",
+    ),
     ("Keyboard layout", "Tastaturlayout"),
     ("Search layouts", "Layout suchen"),
     (
@@ -4587,6 +4618,10 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Am Handy endet die App über der Tastatur, statt darunter weiterzulaufen",
     ),
     ("Press the shortcut", "Tastenkürzel drücken"),
+    (
+        "Press the keys together, or Super alone. The wheel and extra mouse buttons work too. Escape cancels.",
+        "Drücke die Tasten zusammen oder Super allein. Mausrad und weitere Maustasten gehen auch. Escape bricht ab.",
+    ),
     (
         "Press the keys together, or Super alone. Escape cancels.",
         "Drück die Tasten zusammen oder Super allein. Escape bricht ab.",
