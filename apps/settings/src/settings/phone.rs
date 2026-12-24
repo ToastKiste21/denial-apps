@@ -364,7 +364,7 @@ impl Settings {
             let built = facts
                 .kernel_built
                 .as_ref()
-                .map(|day| fill("Built {day}", &[("day", day)]).into());
+                .map(|day| fill("Built {day}", &[("day", &crate::clock::day_named(day))]).into());
             software.push(("Kernel", kernel.clone(), built));
         }
         if let Some(up) = facts.up {
@@ -389,7 +389,7 @@ impl Settings {
         let model = facts
             .model
             .clone()
-            .unwrap_or_else(|| "This phone".to_owned());
+            .unwrap_or_else(|| tr("This phone").to_owned());
         let under = match &self.about.denial {
             Some(version) => format!("Denial {version}"),
             None => "Denial".to_owned(),

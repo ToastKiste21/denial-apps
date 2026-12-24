@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{Language, fill, language, tr};
 use zbus::Connection;
 use zbus::fdo::DBusProxy;
 use zbus::zvariant::{OwnedValue, Value};
@@ -12,6 +12,16 @@ const PATH: &str = "/org/denialwm/Push";
 const INTERFACE: &str = "org.denialwm.Push1";
 
 pub const DEFAULT_NTFY_URL: &str = "https://ntfy.sh";
+
+/// `english` in the app's language, where German has another word for it
+/// here than in the rest of the app: no apps are "Keine", no effect is
+/// "Ohne".
+pub fn word(english: &'static str, german: &'static str) -> &'static str {
+    match language() {
+        Language::German => german,
+        Language::English | Language::Chinese => tr(english),
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Registration {
@@ -233,7 +243,7 @@ pub fn format_status(status: Option<&Status>) -> String {
 
 pub fn format_apps_count(status: Option<&Status>) -> String {
     match status.map(|s| s.registrations.len()) {
-        None | Some(0) => tr("None").to_owned(),
+        None | Some(0) => word("None", "Keine").to_owned(),
         Some(1) => tr("1 app").to_owned(),
         Some(count) => fill("{count} apps", &[("count", &count.to_string())]),
     }

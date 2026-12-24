@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use denial_look::words::fill;
 use serde_json::{Value, json};
 
 pub const DEFAULT: &str = "bibata_modern_ice";
@@ -348,8 +349,9 @@ fn parse_inf(bytes: &[u8], fallback_label: &str) -> io::Result<Scheme> {
             .trim()
             .to_ascii_lowercase();
         if !(file.ends_with(".cur") || file.ends_with(".ani")) {
-            return Err(invalid_owned(format!(
-                "install.inf gives the {role} cursor {value}, which is not a .cur or .ani file"
+            return Err(invalid_owned(fill(
+                "install.inf gives the {role} cursor {value}, which is not a .cur or .ani file",
+                &[("role", role), ("value", &value)],
             )));
         }
         roles.insert(role, file);
@@ -547,21 +549,24 @@ fn write_role(
     data: &[u8],
     remaining: &mut usize,
 ) -> io::Result<Value> {
-    let animation = frames_of(data)
-        .ok_or_else(|| invalid_owned(format!("{file} ({role}) is not a valid .cur or .ani")))?;
+    let animation = frames_of(data).ok_or_else(|| invalid_owned(not_valid(file, role)))?;
     std::fs::create_dir(folder.join(role))?;
     let mut frames = Vec::new();
     let mut size = None;
     for (index, bytes) in animation.images.into_iter().enumerate() {
         let frame = cursor_frame(bytes).ok_or_else(|| {
-            invalid_owned(format!("{file} ({role}) has an image that cannot be read"))
+            invalid_owned(fill(
+                "{file} ({role}) has an image that cannot be read",
+                &[("file", file), ("role", role)],
+            ))
         })?;
         if size
             .replace(frame.size)
             .is_some_and(|previous| previous != frame.size)
         {
-            return Err(invalid_owned(format!(
-                "{file} ({role}) has frames of different sizes"
+            return Err(invalid_owned(fill(
+                "{file} ({role}) has frames of different sizes",
+                &[("file", file), ("role", role)],
             )));
         }
         let path = format!("{role}/{index:03}.png");
@@ -587,6 +592,13 @@ fn write_role(
         })
         .collect();
     Ok(json!({"size": {"width": width, "height": height}, "frames": steps}))
+}
+
+fn not_valid(file: &str, role: &str) -> String {
+    fill(
+        "{file} ({role}) is not a valid .cur or .ani",
+        &[("file", file), ("role", role)],
+    )
 }
 
 fn convert(folder: &Path, archive: &Path, root: &Path) -> io::Result<Theme> {
@@ -658,11 +670,13 @@ fn convert(folder: &Path, archive: &Path, root: &Path) -> io::Result<Theme> {
         let measured = scheme.and_then(|scheme| {
             let normal = &scheme.roles["normal"];
             let source = find(folder, normal).ok_or_else(|| {
-                invalid_owned(format!("{normal}, the normal cursor in {path}, is missing"))
+                invalid_owned(fill(
+                    "{file}, the normal cursor in {path}, is missing",
+                    &[("file", normal), ("path", path)],
+                ))
             })?;
-            let size = extent(&read(source)?).ok_or_else(|| {
-                invalid_owned(format!("{normal} (normal) is not a valid .cur or .ani"))
-            })?;
+            let size =
+                extent(&read(source)?).ok_or_else(|| invalid_owned(not_valid(normal, "normal")))?;
             Ok((size, scheme))
         });
         match measured {
@@ -682,8 +696,9 @@ fn convert(folder: &Path, archive: &Path, root: &Path) -> io::Result<Theme> {
     let mut role_values = BTreeMap::new();
     for (role, file) in &scheme.roles {
         let path = find(folder_of_inf, file).ok_or_else(|| {
-            invalid_owned(format!(
-                "{file}, the {role} cursor in install.inf, is missing"
+            invalid_owned(fill(
+                "{file}, the {role} cursor in install.inf, is missing",
+                &[("file", file), ("role", role)],
             ))
         })?;
         let data = read(path)?;

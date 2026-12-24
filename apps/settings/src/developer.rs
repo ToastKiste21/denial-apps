@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use denial_look::words::fill;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -169,7 +170,10 @@ pub fn set_up() -> Result<(), String> {
     } else if !printed.is_empty() {
         printed
     } else {
-        format!("denialctl ended with {}", output.status)
+        fill(
+            "denialctl ended with {status}",
+            &[("status", &output.status.to_string())],
+        )
     })
 }
 

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look::words::{fill, tr};
-use denial_look_gpui::{Icon, icon, solid};
+use denial_look_gpui::{Icon, icon, say, solid};
 use gpui::{
     Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*, px,
@@ -173,7 +173,8 @@ impl Settings {
                     if let Err(said) = clock::set_network(on).await {
                         let _ = this.update(cx, |view, cx| {
                             view.note(
-                                tr("Could not change the clock: {why}").replace("{why}", &said),
+                                tr("Could not change the clock: {why}")
+                                    .replace("{why}", &say(said)),
                                 cx,
                             )
                         });
@@ -194,7 +195,8 @@ impl Settings {
                         view.installed.droidloom = droidloom::starts();
                         if let Err(said) = set {
                             view.note(
-                                tr("Could not change Android apps: {why}").replace("{why}", &said),
+                                tr("Could not change Android apps: {why}")
+                                    .replace("{why}", &say(said)),
                                 cx,
                             );
                         }
@@ -276,7 +278,8 @@ impl Settings {
             if let Err(said) = language::set_system(locale).await {
                 let _ = this.update(cx, |view, cx| {
                     view.note(
-                        tr("Could not change the system's language: {why}").replace("{why}", &said),
+                        tr("Could not change the system's language: {why}")
+                            .replace("{why}", &say(said)),
                         cx,
                     )
                 });
@@ -294,7 +297,7 @@ impl Settings {
                 Some(state) => tr_city(&state.zone).into(),
                 None => tr("Reading…").into(),
             }),
-            "time.date" => Some(clock::date_text(&now).into()),
+            "time.date" => Some(clock::long_date(&now).into()),
             "time.time" => Some(clock::time_text(&now, twenty_four).into()),
             "time.country" => Some(match self.country {
                 Some(code) => country::name(code).into(),
@@ -342,9 +345,9 @@ impl Settings {
             }),
             "notifications.pushAuth" => Some(
                 if self.push.as_ref().is_some_and(|state| state.has_auth_token) {
-                    tr("Set").into()
+                    crate::push::word("Set", "Vorhanden").into()
                 } else {
-                    tr("None").into()
+                    crate::push::word("None", "Keins").into()
                 },
             ),
             "notifications.pushApps" => {
@@ -435,7 +438,7 @@ impl Settings {
         if error.is_none() {
             let now = clock::now();
             let typed = if date {
-                clock::date_text(&now)
+                clock::short_date(&now)
             } else {
                 clock::time_text(&now, true)
             };
@@ -464,7 +467,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 if let Err(said) = set {
                     view.note(
-                        tr("Could not change the clock: {why}").replace("{why}", &said),
+                        tr("Could not change the clock: {why}").replace("{why}", &say(said)),
                         cx,
                     );
                 }
@@ -522,7 +525,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 if let Err(said) = set {
                     view.note(
-                        tr("Could not change the time zone: {why}").replace("{why}", &said),
+                        tr("Could not change the time zone: {why}").replace("{why}", &say(said)),
                         cx,
                     );
                 } else if let Some(code) = country {
@@ -943,14 +946,16 @@ impl Settings {
         cx.spawn(async move |this, cx| {
             let applied = async {
                 let mut snapshot = link.keyboard().await.map_err(|error| {
-                    tr("Could not change the keyboard layout: {why}").replace("{why}", &error.0)
+                    tr("Could not change the keyboard layout: {why}")
+                        .replace("{why}", &say(error.0))
                 })?;
                 language::set_keyboard_layout(&mut snapshot.settings, &layout, &variant, on)
                     .map_err(|why| tr(why).to_owned())?;
                 link.set_keyboard(snapshot.revision, &snapshot.settings)
                     .await
                     .map_err(|error| {
-                        tr("Could not change the keyboard layout: {why}").replace("{why}", &error.0)
+                        tr("Could not change the keyboard layout: {why}")
+                            .replace("{why}", &say(error.0))
                     })
             }
             .await;
@@ -976,7 +981,7 @@ impl Settings {
                 if let Err(said) = set {
                     view.country = before;
                     view.note(
-                        tr("Could not change the country: {why}").replace("{why}", &said),
+                        tr("Could not change the country: {why}").replace("{why}", &say(said)),
                         cx,
                     );
                 }

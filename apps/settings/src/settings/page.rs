@@ -143,7 +143,7 @@ impl Settings {
                 .child(
                     div()
                         .text_color(solid(self.look.palette.secondary))
-                        .child(said),
+                        .child(say(said)),
                 ),
             );
         }

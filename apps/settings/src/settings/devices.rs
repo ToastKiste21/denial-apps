@@ -280,7 +280,7 @@ impl Settings {
             .child(
                 div()
                     .text_color(solid(self.look.palette.secondary))
-                    .child(self.device_status(device)),
+                    .child(say(self.device_status(device))),
             )
             .child(self.buttons([connect, forget]).w_full().pt(px(12.)));
 
@@ -511,7 +511,7 @@ impl Settings {
             if let Some(why) = why {
                 let _ = this.update(cx, |view, cx| {
                     view.note(
-                        fill("Could not rename the phone: {why}", &[("why", &why)]),
+                        fill("Could not rename the phone: {why}", &[("why", &say(why))]),
                         cx,
                     )
                 });
@@ -540,7 +540,7 @@ impl Settings {
             .bluetooth
             .state
             .device(&request.device)
-            .map_or_else(|| "the device".into(), |device| device.name.clone().into());
+            .map_or_else(|| say("the device"), |device| device.name.clone().into());
         let typed = matches!(request.ask, Ask::PinCode | Ask::Passkey);
         self.code_field.update(cx, |input, cx| input.clear(cx));
         self.show(Dialog::Pairing { name, request }, cx);

@@ -378,7 +378,7 @@ impl Settings {
                     form.child(self.buttons([
                         self.button(
                             "clear-token",
-                            "Clear",
+                            crate::push::word("Clear", "Löschen"),
                             Fill::Danger,
                             true,
                             cx,

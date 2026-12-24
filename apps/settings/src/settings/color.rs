@@ -9,7 +9,7 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 use std::time::Duration;
 
-use denial_look::words::tr;
+use denial_look::words::{fill, tr};
 use denial_look_gpui::{Icon, color as tint, control_fill, island, say, solid};
 use gpui::{
     AnyElement, Context, DispatchPhase, Div, ElementId, FontWeight, HitboxBehavior, MouseButton,
@@ -336,7 +336,7 @@ impl Settings {
                 let names: Vec<&str> = on_gpu.iter().map(|output| output.output.as_str()).collect();
                 detail = format!(
                     "{} {detail}",
-                    tr("On {outputs}.").replace("{outputs}", &names.join(", "))
+                    fill("On {outputs}.", &[("outputs", &names.join(", "))])
                 );
             }
             if on_gpu.iter().all(|output| output.matrix == Place::Display) {
@@ -738,7 +738,10 @@ impl Settings {
                 if let Err(refusal) = link.set_grade(app.as_deref(), &grade, save).await {
                     let _ = this.update(cx, |view, cx| {
                         view.note(
-                            tr("Could not grade the screen: {why}").replace("{why}", &refusal.0),
+                            fill(
+                                "Could not grade the screen: {why}",
+                                &[("why", &say(refusal.0))],
+                            ),
                             cx,
                         )
                     });
@@ -765,7 +768,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 if let Err(refusal) = result {
                     view.note(
-                        tr("Could not use the look: {why}").replace("{why}", &refusal.0),
+                        fill("Could not use the look: {why}", &[("why", &say(refusal.0))]),
                         cx,
                     );
                 }

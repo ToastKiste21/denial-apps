@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use denial_look_gpui::island;
+use denial_look_gpui::{island, say};
 use gpui::{Context, Div, PathPromptOptions, SharedString, prelude::*};
 
 use super::super::{Dialog, Settings};
@@ -25,7 +25,7 @@ fn detail(profile: &IccProfile) -> Option<SharedString> {
         .gamut_from_table
         .then_some("Gamut and tone curves measured from its lookup table.");
     match (table, curves) {
-        (Some(table), Some(curves)) => Some(format!("{table} {curves}").into()),
+        (Some(table), Some(curves)) => Some(format!("{} {}", tr(table), tr(curves)).into()),
         (one, other) => one.or(other).map(SharedString::from),
     }
 }
@@ -139,7 +139,7 @@ impl Settings {
                     cx.notify();
                 }
                 Err(refusal) => view.note(
-                    tr("Could not use the profile: {why}").replace("{why}", &refusal.0),
+                    tr("Could not use the profile: {why}").replace("{why}", &say(refusal.0)),
                     cx,
                 ),
             });

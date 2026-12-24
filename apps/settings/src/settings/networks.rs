@@ -416,7 +416,7 @@ impl Settings {
             .child(
                 div()
                     .text_color(solid(self.look.palette.secondary))
-                    .child(status),
+                    .child(say(status)),
             )
             .child(
                 self.buttons(connect.into_iter().chain([forget]))
@@ -437,7 +437,10 @@ impl Settings {
                 info.push(("Band", wifi::band(frequency).to_owned()));
             }
             if let Some(bitrate) = current.bitrate {
-                info.push(("Link speed", format!("{bitrate} Mb/s")));
+                info.push((
+                    "Link speed",
+                    fill("{rate} Mb/s", &[("rate", &bitrate.to_string())]),
+                ));
             }
             let security = current.security.unwrap_or(saved.security);
             info.push(("Security", security.label().to_owned()));
@@ -670,7 +673,7 @@ impl Settings {
                         view.ask_password(network, Some("Wrong password, try again"), window, cx)
                     }
                     Err(failure) => {
-                        view.note(format!("{}: {}", network.name, failure.label()), cx);
+                        view.note(format!("{}: {}", network.name, say(failure.label())), cx);
                         view.wifi.failed.insert(network.ssid, failure.label());
                     }
                 }

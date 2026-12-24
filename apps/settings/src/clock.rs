@@ -3,7 +3,7 @@
 //! it keeps the time from the network, and the time itself when it does
 //! not. The 24-hour clock is Denial's, in its settings document.
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{Language, fill, language, tr};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zbus::Connection;
@@ -173,13 +173,19 @@ fn seconds(mut tm: libc::tm) -> i64 {
     unsafe { libc::mktime(&mut tm) as i64 }
 }
 
-/// The date as typed, "2026-10-22", and the time of day now: seconds since
-/// the epoch; None when it is no date.
+/// The date as typed, "2026-10-22" or in German also "22.10.2026", and the
+/// time of day now: seconds since the epoch; None when it is no date.
 pub fn with_date(typed: &str) -> Option<i64> {
+    date_typed(typed, language() == Language::German)
+}
+
+fn date_typed(typed: &str, german: bool) -> Option<i64> {
     let mut parts = typed.trim().splitn(3, ['-', '/', '.']);
-    let year: i32 = parts.next()?.trim().parse().ok()?;
-    let month: i32 = parts.next()?.trim().parse().ok()?;
-    let day: i32 = parts.next()?.trim().parse().ok()?;
+    let mut next = || parts.next()?.trim().parse::<i32>().ok();
+    let (mut year, month, mut day) = (next()?, next()?, next()?);
+    if german && typed.contains('.') && year < 100 {
+        std::mem::swap(&mut year, &mut day);
+    }
     if !(2000..=2100).contains(&year) || !(1..=12).contains(&month) || day < 1 {
         return None;
     }
@@ -209,7 +215,55 @@ pub fn with_time(typed: &str) -> Option<i64> {
 
 /// The local day of `ms` milliseconds since the epoch: "2026-10-23".
 pub fn day_of(ms: i64) -> String {
-    date_text(&local((ms / 1000) as libc::time_t))
+    short_date(&local((ms / 1000) as libc::time_t))
+}
+
+/// A day as the kernel names it, "2026-10-22", as the app's language writes
+/// a date; anything else as it is.
+pub fn day_named(day: &str) -> String {
+    let fields: Vec<&str> = day.split('-').collect();
+    match (language(), fields.as_slice()) {
+        (Language::German, [year, month, day]) => format!("{day}.{month}.{year}"),
+        _ => day.to_owned(),
+    }
+}
+
+/// "2026-10-22", in German "22.10.2026".
+pub fn short_date(tm: &libc::tm) -> String {
+    day_named(&date_text(tm))
+}
+
+/// "2026-10-22", in German "22. Oktober 2026".
+pub fn long_date(tm: &libc::tm) -> String {
+    const MONTHS: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    match (language(), MONTHS.get(tm.tm_mon as usize)) {
+        (Language::German, Some(month)) => {
+            format!("{}. {month} {}", tm.tm_mday, tm.tm_year + 1900)
+        }
+        _ => date_text(tm),
+    }
+}
+
+/// The day of `tm` with its time, already written: "2026-10-22 17:45", in
+/// German "22.10.2026, 17:45".
+pub fn date_and_time(tm: &libc::tm, time: &str) -> String {
+    match language() {
+        Language::German => format!("{}, {time}", short_date(tm)),
+        _ => format!("{} {time}", date_text(tm)),
+    }
 }
 
 /// "2026-10-22".
@@ -254,6 +308,11 @@ mod tests {
         assert!(with_date("2026-10-22").is_some());
         assert!(with_date("2026-02-30").is_none());
         assert!(with_date("22-10-2026").is_none());
+        assert!(with_date("22.10.2026").is_none());
+        assert_eq!(date_typed("22.10.2026", true), with_date("2026-10-22"));
+        assert_eq!(date_typed("2026-10-22", true), with_date("2026-10-22"));
+        assert!(date_typed("30.2.2026", true).is_none());
+        assert!(date_typed("10/22/2026", true).is_none());
         let mut tm = now();
         tm.tm_hour = 0;
         tm.tm_min = 5;

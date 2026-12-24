@@ -37,6 +37,15 @@ fn inside(name: SharedString) -> String {
     }
 }
 
+/// The app behind "Phone", by the name it has in the launcher: "Calls" is
+/// also the heading over the call sounds, which is another word in German.
+fn phone_app(name: &'static str) -> SharedString {
+    match language() {
+        Language::German => "Telefon".into(),
+        Language::English | Language::Chinese => name.into(),
+    }
+}
+
 impl Settings {
     /// Whether windows stay opaque until the user accepts what translucent
     /// ones cost on a machine with little memory.
@@ -294,6 +303,7 @@ impl Settings {
             return SharedString::default();
         };
         match (self.picked(item), item.key) {
+            (Some(0), "apps.phone") => phone_app(options[0]),
             (Some(ix), _) => options[ix].into(),
             (None, "security.lock") => "Reading…".into(),
             (None, "style.accent") => "Custom".into(),
@@ -465,7 +475,14 @@ impl Settings {
         self.show(
             Dialog::Pick {
                 title: item.title.into(),
-                options: options.iter().map(|&option| option.into()).collect(),
+                options: options
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, &option)| match (ix, item.key) {
+                        (0, "apps.phone") => phone_app(option),
+                        _ => option.into(),
+                    })
+                    .collect(),
                 picked: self.picked(item).unwrap_or(options.len()),
                 pick: Rc::new(move |this, option, window, cx| {
                     this.pick_option(item, option, window, cx)
@@ -776,7 +793,10 @@ impl Settings {
                     view.note(
                         fill(
                             "Could not change {what}: {why}",
-                            &[("what", &inside(say("Application audio"))), ("why", &why)],
+                            &[
+                                ("what", &inside(say("Application audio"))),
+                                ("why", &say(why)),
+                            ],
                         ),
                         cx,
                     );

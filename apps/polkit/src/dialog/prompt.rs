@@ -277,7 +277,7 @@ impl Receive for Prompt {
                     window.focus(&self.field.focus_handle(cx), cx);
                 }
             }
-            Some("info") => self.notice = Some((NoticeKind::Info, text("text"))),
+            Some("info") => self.notice = Some((NoticeKind::Info, say(text("text")).to_string())),
             Some("error") => {
                 self.notice = Some((NoticeKind::Error, say(text("text")).to_string()));
                 // PAM may say several things about one rejected reply.

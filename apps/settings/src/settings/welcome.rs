@@ -344,7 +344,7 @@ impl Settings {
                 binding["target"]["type"] == "denialAction" && binding["target"]["action"] == action
             })
             .filter_map(|binding| binding["shortcut"].as_str())
-            .map(|keys| SharedString::from(keys.to_owned()))
+            .map(|keys| say(keys.to_owned()))
             .collect();
         Binding { label, keys }
     }

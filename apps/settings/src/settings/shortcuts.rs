@@ -297,7 +297,7 @@ impl Settings {
                 .filter_map(|action| {
                     let action = action.as_str()?;
                     Some((
-                        action_label(action).into(),
+                        say(action_label(action)),
                         json!({"type": "denialAction", "action": action}),
                     ))
                 })

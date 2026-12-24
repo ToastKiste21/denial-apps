@@ -2,6 +2,7 @@
 //! caller decides what the answer means and keeps it; this shows the
 //! question and relays the answer.
 
+use denial_look::words::fill;
 use denial_look_gpui::{say, solid};
 use gpui::{
     ClickEvent, Context, Div, FocusHandle, Focusable, FontWeight, ObjectFit, SharedString, Window,
@@ -17,6 +18,18 @@ use crate::apps;
 /// The choice that makes an answer "always" or "never".
 const REMEMBER: &str = "remember";
 const ICON: f32 = 56.0;
+
+/// denial-portal's own questions that name the app. It writes them in
+/// English, with the name in its place.
+const NAMING: [&str; 6] = [
+    "Let {name} use your location?",
+    "Let {name} use all keyboard shortcuts?",
+    "{name} wants to use your keyboard.",
+    "{name} wants to use your mouse.",
+    "{name} wants to use your keyboard and mouse.",
+    // Here the name is that of keys.
+    "Press {name} to use Denial's shortcuts again.",
+];
 
 pub struct Access {
     frame: Frame,
@@ -153,6 +166,25 @@ impl Access {
     }
 }
 
+/// `text` in the user's language when it is one denial-portal asks with;
+/// another caller's words stay as they are.
+fn worded(text: String) -> String {
+    for naming in NAMING {
+        if let Some(name) = named(naming, &text) {
+            return fill(naming, &[("name", &say(name.to_owned()))]);
+        }
+    }
+    say(text).to_string()
+}
+
+/// The name `text` has where `naming` says "{name}".
+fn named<'a>(naming: &str, text: &'a str) -> Option<&'a str> {
+    let (before, after) = naming.split_once("{name}")?;
+    text.strip_prefix(before)?
+        .strip_suffix(after)
+        .filter(|name| !name.is_empty())
+}
+
 impl Receive for Access {
     fn receive(&mut self, message: Value, _: &mut Window, cx: &mut Context<Self>) {
         if message["type"] != "request" {
@@ -161,12 +193,15 @@ impl Receive for Access {
         let text = |key: &str| message[key].as_str().unwrap_or_default().to_owned();
         self.app_id = text("appId");
         self.app = apps::find(&self.app_id);
-        self.title = text("title");
-        self.subtitle = text("subtitle");
-        self.body = text("body");
-        self.grant_label = text("grantLabel");
-        self.deny_label = text("denyLabel");
+        self.title = worded(text("title"));
+        self.subtitle = worded(text("subtitle"));
+        self.body = worded(text("body"));
+        self.grant_label = worded(text("grantLabel"));
+        self.deny_label = worded(text("denyLabel"));
         self.choices = Choice::parse(&message["choices"]);
+        for choice in &mut self.choices {
+            choice.label = worded(std::mem::take(&mut choice.label));
+        }
         self.asking = true;
         cx.notify();
     }
@@ -275,5 +310,24 @@ impl Render for Access {
 impl Focusable for Access {
     fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
         self.focus.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_app_in_a_question() {
+        assert_eq!(
+            named(NAMING[0], "Let Maps use your location?"),
+            Some("Maps")
+        );
+        assert_eq!(
+            named(NAMING[3], "org.example.Remote wants to use your mouse."),
+            Some("org.example.Remote")
+        );
+        assert_eq!(named(NAMING[0], "Let  your location?"), None);
+        assert_eq!(worded("Anything else".to_owned()), "Anything else");
     }
 }

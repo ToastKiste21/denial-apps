@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look::words::{fill, tr};
-use denial_look_gpui::{Icon, island, solid};
+use denial_look_gpui::{Icon, island, say, solid};
 use gpui::{AsyncWindowContext, Context, Div, SharedString, WeakEntity, div, prelude::*};
 
 use super::android::{DEFAULT_DPI, SIZE_SCALES, SIZES};
@@ -257,7 +257,7 @@ impl Settings {
                     view.ask_keep(token, percent(scale), percent(back), cx)
                 }
                 Err(denial::Refusal(said)) => view.note(
-                    fill("Could not change the scale: {why}", &[("why", &said)]),
+                    fill("Could not change the scale: {why}", &[("why", &say(said))]),
                     cx,
                 ),
             });
@@ -307,7 +307,7 @@ impl Settings {
                 Err(denial::Refusal(said)) => view.note(
                     fill(
                         "Could not change the refresh rate: {why}",
-                        &[("why", &said)],
+                        &[("why", &say(said))],
                     ),
                     cx,
                 ),

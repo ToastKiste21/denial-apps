@@ -360,7 +360,7 @@ impl Settings {
         if clock::date_text(&then) == clock::date_text(&clock::now()) {
             time
         } else {
-            format!("{} {time}", clock::date_text(&then))
+            clock::date_and_time(&then, &time)
         }
     }
 

@@ -1065,7 +1065,7 @@ impl Settings {
                 confirm: Rc::new(move |this, _, cx| {
                     let scope = scope.clone();
                     this.change(
-                        title,
+                        TITLE,
                         move |document| {
                             let environment = normalized_environment(document);
                             if all {

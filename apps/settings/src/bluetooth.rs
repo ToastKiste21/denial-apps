@@ -325,7 +325,7 @@ pub fn failure(error: &zbus::Error) -> &'static str {
         _ if name.as_str().ends_with("NotAuthorized")
             || name.as_str().ends_with("AccessDenied") =>
         {
-            "not allowed"
+            "Not allowed"
         }
         _ => "It did not work",
     }

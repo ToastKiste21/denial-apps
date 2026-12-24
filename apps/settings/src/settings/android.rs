@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use denial_look::words::{Language, fill, language, tr};
-use denial_look_gpui::{Icon, island, solid};
+use denial_look_gpui::{Icon, island, say, solid};
 use gpui::{
     Context, Div, FontWeight, ObjectFit, SharedString, Stateful, StyledImage, Task, div, img,
     prelude::*, px,
@@ -235,7 +235,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 if let Err(why) = set {
                     view.android.games = Some(before);
-                    view.note(fill("Android said: {why}", &[("why", &why)]), cx);
+                    view.note(fill("Android said: {why}", &[("why", &say(why))]), cx);
                 }
                 cx.notify();
             });
@@ -283,7 +283,7 @@ impl Settings {
                         density.dpi = before.0;
                     }
                     view.densities.every = before.1;
-                    view.note(fill("Android said: {why}", &[("why", &why)]), cx);
+                    view.note(fill("Android said: {why}", &[("why", &say(why))]), cx);
                 }
                 cx.notify();
             });
@@ -409,7 +409,7 @@ impl Settings {
                     .px(px(ROW_PAD))
                     .pb(px(ROW_GAP))
                     .text_color(solid(self.look.palette.secondary))
-                    .child(SharedString::from(why.to_owned()))
+                    .child(say(why.to_owned()))
             });
             parts.push(
                 island(&self.look)
@@ -623,7 +623,7 @@ impl Settings {
                 fill("Version {version}", &[("version", &details.version)]).into()
             }
             (None, Some(Ok(_))) => SharedString::default(),
-            (None, Some(Err(why))) => why.clone().into(),
+            (None, Some(Err(why))) => say(why.clone()),
             (None, None) if ready => tr("Reading…").into(),
             (None, None) => tr("Android does not run").into(),
         };
@@ -858,7 +858,7 @@ impl Settings {
                     view.note(
                         fill(
                             "Could not open {name}: {why}",
-                            &[("name", &app.name), ("why", &why)],
+                            &[("name", &app.name), ("why", &say(why))],
                         ),
                         cx,
                     );
@@ -888,7 +888,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 view.android.busy = None;
                 match done {
-                    Err(why) => view.note(fill("Android said: {why}", &[("why", &why)]), cx),
+                    Err(why) => view.note(fill("Android said: {why}", &[("why", &say(why))]), cx),
                     Ok(()) if action == Action::Uninstall => {
                         view.android.details.remove(&package);
                         view.android.apps.retain(|app| {
@@ -973,7 +973,7 @@ impl Settings {
                 if let Err(why) = restarted {
                     view.android.restarting = false;
                     view.note(
-                        tr("Could not restart Android: {why}").replace("{why}", &why),
+                        tr("Could not restart Android: {why}").replace("{why}", &say(why)),
                         cx,
                     );
                 }

@@ -5,7 +5,7 @@
 //! `location::Link`; the answers live in the portal permission store, where
 //! denial-portal's GeoClue agent writes them.
 
-use denial_look::words::fill;
+use denial_look::words::{fill, tr};
 use denial_look_gpui::{Icon, island};
 use gpui::{AsyncApp, Context, Div, SharedString, WeakEntity, prelude::*};
 
@@ -240,8 +240,8 @@ impl Settings {
 
     fn position_rows(&self, fix: &Fix, state: &location::State) -> Vec<Info> {
         let mut rows = vec![
-            Info::Value("Latitude", degrees(fix.latitude, ['N', 'S'])),
-            Info::Value("Longitude", degrees(fix.longitude, ['E', 'W'])),
+            Info::Value("Latitude", degrees(fix.latitude, ["N", "S"])),
+            Info::Value("Longitude", degrees(fix.longitude, ["E", "W"])),
         ];
         if let Some(accuracy) = fix.accuracy {
             rows.push(Info::Value("Accuracy", format!("± {}", distance(accuracy))));
@@ -285,8 +285,8 @@ impl Settings {
 }
 
 /// "45.46423° N".
-fn degrees(value: f64, sides: [char; 2]) -> String {
-    let side = if value < 0.0 { sides[1] } else { sides[0] };
+fn degrees(value: f64, sides: [&'static str; 2]) -> String {
+    let side = tr(if value < 0.0 { sides[1] } else { sides[0] });
     format!("{:.5}° {side}", value.abs())
 }
 
@@ -302,7 +302,7 @@ fn distance(metres: f64) -> String {
 /// The nearest of the eight compass points.
 fn compass(heading: f64) -> &'static str {
     const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    POINTS[((heading.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
+    tr(POINTS[((heading.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8])
 }
 
 #[cfg(test)]
@@ -311,8 +311,8 @@ mod tests {
 
     #[test]
     fn writes_positions() {
-        assert_eq!(degrees(45.464_234, ['N', 'S']), "45.46423° N");
-        assert_eq!(degrees(-9.19, ['E', 'W']), "9.19000° W");
+        assert_eq!(degrees(45.464_234, ["N", "S"]), "45.46423° N");
+        assert_eq!(degrees(-9.19, ["E", "W"]), "9.19000° W");
         assert_eq!(distance(11.6), "12 m");
         assert_eq!(distance(0.2), "1 m");
         assert_eq!(distance(1450.0), "1.4 km");

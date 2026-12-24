@@ -59,6 +59,8 @@ fn main() {
     log::info!("starting Settings");
     denial_look::words::register_chinese(words::CHINESE);
     denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
+    // The window's title is said before anything has a look.
+    denial_look::words::load();
     let Start {
         page,
         welcome,
@@ -107,7 +109,7 @@ fn main() {
                         title: Some(if welcome {
                             denial_look_gpui::say("Welcome to Denial")
                         } else {
-                            "Settings".into()
+                            denial_look_gpui::say("Settings")
                         }),
                         ..Default::default()
                     }),

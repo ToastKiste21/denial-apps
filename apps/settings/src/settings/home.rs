@@ -196,7 +196,8 @@ impl Settings {
         // In English, and in the language shown.
         let has = |text: &str| {
             text.to_lowercase().contains(query)
-                || denial_look::words::translate(text).is_some_and(|shown| shown.contains(query))
+                || denial_look::words::translate(text)
+                    .is_some_and(|shown| shown.to_lowercase().contains(query))
         };
         let pages: Vec<&'static Page> = catalog::listed()
             .filter(|page| has(page.title) || has(page.summary))

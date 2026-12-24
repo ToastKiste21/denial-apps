@@ -387,7 +387,7 @@ impl Settings {
                             .pb(px(3.))
                             .text_size(px(small))
                             .text_color(soft)
-                            .child("10 Thu")
+                            .child(say("10 Thu"))
                             .child(icon(Icon::Sun, px(small + 1.0), soft))
                             .child("- °C"),
                     )
@@ -427,7 +427,7 @@ impl Settings {
                                     .pt(px(1.))
                                     .text_size(px(small))
                                     .text_color(semi)
-                                    .child("THU"),
+                                    .child(say("THU")),
                             ),
                     )
                     .child(
@@ -560,7 +560,7 @@ impl Settings {
                             .text_size(px(10.5))
                             .text_color(semi)
                             .child(icon(Icon::Sun, px(11.), semi))
-                            .child("- °C · Nowhere"),
+                            .child(say("- °C · Nowhere")),
                     )
                     .when(status, |clock| {
                         clock.child(
@@ -605,9 +605,9 @@ impl Settings {
                             .gap(px(4.))
                             .text_size(px(10.))
                             .text_color(semi)
-                            .child("THU 10/12 ·")
+                            .child(say("THU 10/12 ·"))
                             .child(icon(Icon::Sun, px(10.5), semi))
-                            .child("- °C · NOWHERE"),
+                            .child(say("- °C · NOWHERE")),
                     )
                     .when(status, |clock| {
                         clock.child(
@@ -645,7 +645,7 @@ impl Settings {
             div()
                 .id("lock-preview")
                 .role(gpui::Role::Image)
-                .aria_label("Lock screen preview")
+                .aria_label(say("Lock screen preview"))
                 .relative()
                 .w_full()
                 .h(px(188.))
@@ -1328,7 +1328,10 @@ impl Settings {
                         }
                     }
                     Err(why) => view.note(
-                        fill("Could not download the wallpaper: {why}", &[("why", &why)]),
+                        fill(
+                            "Could not download the wallpaper: {why}",
+                            &[("why", &say(why))],
+                        ),
                         cx,
                     ),
                 }

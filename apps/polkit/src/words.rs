@@ -102,6 +102,7 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Kein Konto darf diese Aktion genehmigen.",
     ),
     ("Password", "Passwort"),
+    ("Authentication", "Authentifizierung"),
     ("Enter your password", "Passwort eingeben"),
     ("Choose an account", "Konto wählen"),
     ("Verifying…", "Wird geprüft\u{a0}…"),
@@ -149,6 +150,48 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     ("This folder is empty.", "Dieser Ordner ist leer."),
     ("Nothing here to show.", "Hier gibt es nichts anzuzeigen."),
+    // As the agent has said them on opal since 21 December: denial-portal's questions
+    ("Permission", "Berechtigung"),
+    ("Deny", "Ablehnen"),
+    (
+        "Let {name} use your location?",
+        "Darf {name} deinen Standort verwenden?",
+    ),
+    (
+        "It learns where this device is, as exactly as its GPS can tell.",
+        "Die App erfährt, wo dieses Gerät ist, so genau das GPS es bestimmen kann.",
+    ),
+    ("Remember this answer", "Antwort merken"),
+    (
+        "Let {name} use all keyboard shortcuts?",
+        "Darf {name} alle Tastenkürzel verwenden?",
+    ),
+    ("this app", "diese App"),
+    (
+        "While it has focus, it receives the keys Denial uses for its own shortcuts, such as Super.",
+        "Solange sie den Fokus hat, erhält sie auch Tasten, die Denial für eigene Tastenkürzel nutzt, zum Beispiel Super.",
+    ),
+    (
+        "Press {name} to use Denial's shortcuts again.",
+        "Mit {name} gelten wieder Denials Tastenkürzel.",
+    ),
+    ("Allow remote control?", "Fernsteuerung erlauben?"),
+    (
+        "{name} wants to use your keyboard.",
+        "{name} möchte deine Tastatur verwenden.",
+    ),
+    (
+        "{name} wants to use your mouse.",
+        "{name} möchte deine Maus verwenden.",
+    ),
+    (
+        "{name} wants to use your keyboard and mouse.",
+        "{name} möchte deine Tastatur und Maus verwenden.",
+    ),
+    (
+        "It can type and click in every app until it stops.",
+        "Bis zum Beenden kann sie in jeder App tippen und klicken.",
+    ),
 ];
 
 #[cfg(test)]

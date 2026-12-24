@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use denial_look::words;
 use serde_json::Value;
 use zbus::Connection;
 
@@ -299,8 +300,9 @@ pub fn keyboard_layout_matches(choice: &KeyboardLayoutChoice, query: &str) -> bo
     if query.is_empty() {
         return true;
     }
+    let detail = words::translate(choice.detail).unwrap_or_default();
     let haystack = format!(
-        "{} {} {} {}",
+        "{} {} {detail} {} {}",
         choice.name, choice.detail, choice.layout, choice.variant
     )
     .to_lowercase();

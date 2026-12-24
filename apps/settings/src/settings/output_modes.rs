@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look::words::fill;
-use denial_look_gpui::{Icon, island};
+use denial_look_gpui::{Icon, island, say};
 use gpui::{Context, Div, Focusable, SharedString, Stateful, Task, Window, prelude::*};
 
 use super::monitor::percent;
@@ -757,7 +757,7 @@ impl Settings {
             .trim()
             .trim_end_matches('%')
             .trim();
-        let percent: f64 = text.parse().ok()?;
+        let percent: f64 = text.replace(',', ".").parse().ok()?;
         (25.0..=800.0)
             .contains(&percent)
             .then(|| (percent * 1.2).round() / 120.0)
@@ -880,8 +880,8 @@ impl Settings {
                         if let Some(token) = token {
                             view.ask_keep(
                                 token,
-                                "this display configuration".into(),
-                                "the previous configuration".into(),
+                                say("this display configuration"),
+                                say("the previous configuration"),
                                 cx,
                             );
                         }
@@ -889,7 +889,7 @@ impl Settings {
                     Err(Refusal(why)) => view.note(
                         fill(
                             "Could not apply display configuration: {why}",
-                            &[("why", &why)],
+                            &[("why", &say(why))],
                         ),
                         cx,
                     ),
