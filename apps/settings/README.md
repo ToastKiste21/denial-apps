@@ -99,6 +99,11 @@ on (operator, type, signal, roaming, VoLTE working, starting or off) or why ther
 blocked, no SIM, searching, the modem stopped), the Mobile data switch, which
 SIM slot is used, and the network's details. A locked SIM is unlocked with
 its PIN in a dialog, which comes back with the tries left after a wrong one.
+Where dmail has `Emergency1` (AT modems, whose calls go through the phone's
+own sound) the page says whether calls work: `Status` names the sound ready,
+unproven or none, and dmail turns calls down unless it is ready. Beside it,
+"Emergency calls: never tested" stands until
+`/etc/denial/emergency-calls-tested` exists, which Denial's shell reads too.
 Below them, what dmail knows when something is wrong: packet service and the
 network's last refusal; the session's APN, address, DNS, MTU, how long it has
 been up and its traffic (read from sysfs every two seconds while the page

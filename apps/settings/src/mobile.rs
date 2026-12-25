@@ -15,6 +15,11 @@ const NAME: &str = "org.dmail";
 const PATH: &str = "/org/dmail";
 const MODEM: &str = "org.dmail.Modem1";
 const DATA: &str = "org.dmail.Data1";
+/// Emergency calls. dmail has it for AT modems only.
+const EMERGENCY: &str = "org.dmail.Emergency1";
+/// Someone has tested emergency calls on this phone the proper way, and
+/// said so with this file; Denial's shell reads it too.
+const EMERGENCY_TESTED: &str = "/etc/denial/emergency-calls-tested";
 /// A burst of changes is read once, this long after the first.
 const SETTLE: Duration = Duration::from_millis(150);
 const RETRY: Duration = Duration::from_secs(2);
@@ -70,9 +75,47 @@ impl Data {
     }
 }
 
+/// Whether the phone can place calls: it cannot while their sound has no
+/// tested way between the phone and the modem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Calls {
+    /// dmail does not say: a modem that carries the sound itself.
+    #[default]
+    Unsaid,
+    Ready,
+    /// The way of the sound is there but was never tested: dmail turns
+    /// calls down.
+    Unproven,
+    /// There is none, and dmail turns calls down.
+    Silent,
+}
+
+impl Calls {
+    /// From the word for the sound in `Emergency1.Status`.
+    fn parse(sound: &str) -> Self {
+        match sound {
+            "ready" => Calls::Ready,
+            "unproven" => Calls::Unproven,
+            _ => Calls::Silent,
+        }
+    }
+
+    /// dmail turns ordinary calls down.
+    pub fn refused(self) -> bool {
+        matches!(self, Calls::Unproven | Calls::Silent)
+    }
+}
+
+/// `Emergency1.Status`: state, number, rehearsal, attempt, reason, sound,
+/// asked for, connected, and radio kept until.
+type EmergencyStatus = (String, String, bool, u32, String, String, i64, i64, i64);
+
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub modem: Modem,
+    pub calls: Calls,
+    /// dmail places emergency calls, and nobody has said they were tested.
+    pub emergency_untested: bool,
     /// none, 2g, 3g, 4g or 5g.
     pub technology: String,
     /// Percent.
@@ -204,6 +247,8 @@ impl Link {
                 .deserialize::<std::collections::HashMap<String, OwnedValue>>()
         };
         let (modem, data) = (all(MODEM).await?, all(DATA).await?);
+        // Not there with other modems: no error, only nothing to say.
+        let emergency = all(EMERGENCY).await.ok();
         fn get<T: TryFrom<OwnedValue>>(
             props: &std::collections::HashMap<String, OwnedValue>,
             name: &str,
@@ -212,7 +257,17 @@ impl Link {
                 .get(name)
                 .and_then(|value| value.try_clone().ok()?.try_into().ok())
         }
+        let calls = match &emergency {
+            Some(emergency) => {
+                let status: EmergencyStatus = get(emergency, "Status").unwrap_or_default();
+                Calls::parse(&status.5)
+            }
+            None => Calls::Unsaid,
+        };
         Ok(State {
+            calls,
+            emergency_untested: emergency.is_some()
+                && !std::path::Path::new(EMERGENCY_TESTED).exists(),
             modem: Modem::parse(&get::<String>(&modem, "State").unwrap_or_default()),
             technology: get(&modem, "Technology").unwrap_or_default(),
             signal: get(&modem, "Signal").unwrap_or(0),
@@ -284,9 +339,12 @@ async fn follow_dmail(updates: &Sender<Option<(Link, State)>>) -> zbus::Result<(
         owners.next().await;
         return Ok(());
     }
-    // Changes of the modem and data only: dmail's location moves every
-    // second while it runs.
-    let mut signals = changes(&bus, MODEM).await?.or(changes(&bus, DATA).await?);
+    // Changes of the modem, data and calls only: dmail's location moves
+    // every second while it runs.
+    let mut signals = changes(&bus, MODEM)
+        .await?
+        .or(changes(&bus, DATA).await?)
+        .or(changes(&bus, EMERGENCY).await?);
     let link = Link { bus };
     loop {
         send(Some((link.clone(), link.read().await?))).await?;
@@ -313,6 +371,18 @@ async fn changes(bus: &Connection, interface: &str) -> zbus::Result<MessageStrea
         .arg(0, interface)?
         .build();
     MessageStream::for_match_rule(rule, bus, Some(64)).await
+}
+
+#[cfg(test)]
+#[test]
+fn calls_are_refused_until_their_sound_is_proven() {
+    assert!(Calls::parse("unproven").refused());
+    assert!(Calls::parse("none").refused());
+    // A word a later dmail may say is no promise.
+    assert!(Calls::parse("something-new").refused());
+    assert!(Calls::parse("").refused());
+    assert!(!Calls::parse("ready").refused());
+    assert!(!Calls::Unsaid.refused(), "a modem that carries the sound");
 }
 
 /// Reads dmail on a phone and prints it: `cargo test -- --ignored

@@ -1523,6 +1523,26 @@ pub static CHINESE: &[(&str, &str)] = &[
         "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
         "热点开启期间，这部手机不会加入 Wi-Fi 网络。要使用网络，请关闭热点。",
     ),
+    // Calls and emergency calls.
+    (
+        "Calls do not work on this phone yet",
+        "这部手机还不能打电话",
+    ),
+    ("Calls are switched on", "通话已启用"),
+    (
+        "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+        "在手机与调制解调器之间的声音测试完成之前，通话保持关闭，也无法接听来电",
+    ),
+    (
+        "Their sound has no way between phone and modem: a call would be silent",
+        "手机与调制解调器之间没有声音通路：通话会没有声音",
+    ),
+    ("Emergency calls: never tested", "紧急呼叫：从未测试"),
+    (
+        "Nobody has tried one with this phone. If there is another phone, use that one",
+        "还没有人用这部手机试过紧急呼叫。如果有别的电话，请使用那部电话",
+    ),
+    ("For messages and data", "用于信息和数据"),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4520,6 +4540,26 @@ pub static GERMAN: &[(&str, &str)] = &[
         "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
         "Solange der Hotspot an ist, verbindet sich dieses Handy mit keinem WLAN. Schalte ihn dafür aus.",
     ),
+    // Calls and emergency calls.
+    (
+        "Calls do not work on this phone yet",
+        "Telefonieren geht auf diesem Handy noch nicht",
+    ),
+    ("Calls are switched on", "Telefonieren ist eingeschaltet"),
+    (
+        "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+        "Anrufe bleiben gesperrt, bis der Ton zwischen Handy und Modem geprüft ist. Auch annehmen kannst du noch keine",
+    ),
+    (
+        "Their sound has no way between phone and modem: a call would be silent",
+        "Der Ton kommt nicht vom Handy zum Modem: Ein Anruf bliebe stumm",
+    ),
+    ("Emergency calls: never tested", "Notruf: nie geprüft"),
+    (
+        "Nobody has tried one with this phone. If there is another phone, use that one",
+        "Mit diesem Handy hat noch nie jemand einen Notruf ausprobiert. Ist ein anderes Telefon da, nimm das",
+    ),
+    ("For messages and data", "Für Nachrichten und Daten"),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),
     ("Needed by {plugins}", "Benötigt von {plugins}"),

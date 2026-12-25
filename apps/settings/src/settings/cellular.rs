@@ -15,7 +15,7 @@ use gpui::{Context, Div, SharedString, Window, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Settings};
-use crate::mobile::{self, Data, Link, Modem, Refusal};
+use crate::mobile::{self, Calls, Data, Link, Modem, Refusal};
 use crate::{about, catalog, clock, wifi};
 
 /// How often the page reads the data link's traffic while it shows.
@@ -61,6 +61,8 @@ const STEPS: [Step; 3] = [
 
 /// Where a row's separator starts: after its icon tile.
 const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
+
+const NO_CALLS: &str = "Calls do not work on this phone yet";
 
 /// What dmail's SIM slots are called.
 const SLOTS: [&str; 2] = ["SIM 1", "SIM 2"];
@@ -171,6 +173,8 @@ impl Settings {
                 .child(data),
         ];
 
+        parts.extend(self.calls_island());
+
         parts.push(self.chip_row("SIM"));
         let slot = state.sim_slot;
         let row = self
@@ -178,7 +182,14 @@ impl Settings {
                 "sim-slot",
                 Some(Icon::Sim),
                 "SIM used",
-                Some("For messages, calls and data".into()),
+                Some(
+                    if state.calls.refused() {
+                        "For messages and data"
+                    } else {
+                        "For messages, calls and data"
+                    }
+                    .into(),
+                ),
                 (true, true),
             )
             .child(self.value(slot_name(slot)))
@@ -301,6 +312,43 @@ impl Settings {
         parts.push(self.chip_row("If the network goes away"));
         parts.push(self.recovery_island(live, cx));
         parts
+    }
+
+    /// Whether calls work, and that nobody has tried an emergency call,
+    /// where dmail says how the sound of calls stands.
+    fn calls_island(&self) -> Option<Div> {
+        let state = &self.mobile.state;
+        let (title, detail) = match state.calls {
+            Calls::Unsaid => return None,
+            Calls::Ready => ("Calls are switched on", None),
+            Calls::Unproven => (
+                NO_CALLS,
+                Some(
+                    "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+                ),
+            ),
+            Calls::Silent => (
+                NO_CALLS,
+                Some("Their sound has no way between phone and modem: a call would be silent"),
+            ),
+        };
+        let mut rows = vec![(Icon::Phone, title, detail)];
+        if state.emergency_untested {
+            rows.push((
+                Icon::Alert,
+                "Emergency calls: never tested",
+                Some(
+                    "Nobody has tried one with this phone. If there is another phone, use that one",
+                ),
+            ));
+        }
+        Some(self.rows_island(
+            rows.into_iter(),
+            SEPARATOR,
+            |(glyph, title, detail), ends| {
+                self.row(title, Some(glyph), title, detail.map(Into::into), ends)
+            },
+        ))
     }
 
     /// The recovery steps, one row each; while one runs, none can start.
