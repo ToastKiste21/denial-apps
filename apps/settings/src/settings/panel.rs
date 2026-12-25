@@ -11,6 +11,7 @@ use gpui::{Context, Div, SharedString, Window, prelude::*};
 
 use super::monitor::{percent, same};
 use super::{Dialog, Layer, Settings};
+use crate::catalog::AUTOMATIC_BRIGHTNESS;
 use crate::denial::{self, Appearance, Output};
 
 /// The slider's key while the finger holds it.
@@ -54,7 +55,8 @@ impl Settings {
         if levels.is_empty()
             && let Some(row) = self.panel_brightness_row(live, cx)
         {
-            parts.push(island(&self.look).child(row));
+            let group = island(&self.look).child(row);
+            parts.push(self.with_automatic_brightness(group, layer, cx));
         }
         parts.extend(levels);
 
@@ -130,6 +132,26 @@ impl Settings {
         // Each section shows only where the device has what it needs.
         parts.extend(self.page(crate::catalog::DISPLAY_SETTINGS, layer, cx));
         parts
+    }
+
+    /// `group`, which ends with the brightness slider, and the switch for
+    /// automatic brightness under it where the device has a light sensor.
+    pub(super) fn with_automatic_brightness(
+        &self,
+        group: Div,
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        if !self.applies(&AUTOMATIC_BRIGHTNESS) {
+            return group;
+        }
+        group.child(self.separator(0.)).child(self.setting(
+            &AUTOMATIC_BRIGHTNESS,
+            false,
+            false,
+            layer,
+            cx,
+        ))
     }
 
     pub(super) fn panel_brightness_row(

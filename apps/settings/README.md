@@ -149,8 +149,9 @@ card has been read yet and that paying does not work.
 Display is real (`src/display.rs`, `src/settings/panel.rs`), through
 Denial's control socket (`$DENIAL_SOCKET`, else
 `$XDG_RUNTIME_DIR/denial/control.sock`; Denial's
-docs/protocol/control-v1.md). The page has the panel's brightness, the dark
-or light appearance, when the idle screen turns off (from 30 seconds, or
+docs/protocol/control-v1.md). The page has the panel's brightness, with the
+switch for automatic brightness right under it where steinerd reads a light
+sensor (`display.automaticBrightness`), the dark or light appearance, when the idle screen turns off (from 30 seconds, or
 never), and the refresh rate. Appearance and timeout live in Denial's
 settings document: Settings changes them with `settings.document.apply` and
 follows them with `settings.document.subscribe`. Brightness and the refresh

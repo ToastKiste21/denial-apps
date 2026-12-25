@@ -50,6 +50,18 @@ impl DisplayControls {
             })
             .or_else(|| targets.outputs.first())
     }
+
+    /// Whether the device's light sensor turns this display's brightness:
+    /// the built-in one's, where there is one.
+    fn follows_light(&self, output: &DisplayTarget) -> bool {
+        denial::internal(&output.name)
+            || !self.targets.as_ref().is_some_and(|targets| {
+                targets
+                    .outputs
+                    .iter()
+                    .any(|each| denial::internal(&each.name))
+            })
+    }
 }
 
 fn system_bar_selection(
@@ -198,35 +210,36 @@ impl Settings {
         if panel && let Some(row) = self.panel_brightness_row(live, cx) {
             group = group.child(self.separator(0.)).child(row);
         }
-        if let Some((_, brightness, dimming)) = self
+        let levels = self
             .display_controls
             .levels
-            .filter(|(id, ..)| *id == output.id)
-        {
-            if let Some(brightness) = brightness.filter(|_| !panel) {
-                group = group
-                    .child(self.separator(0.))
-                    .child(self.display_level_slider(
-                        output,
-                        Control::Brightness,
-                        brightness,
-                        live,
-                        cx,
-                    ));
-            } else if !panel {
-                group = group.child(self.separator(0.)).child(self.row(
+            .filter(|(id, ..)| *id == output.id);
+        if let Some((_, brightness, _)) = levels.filter(|_| !panel) {
+            group = group.child(self.separator(0.));
+            group = match brightness {
+                Some(brightness) => group.child(self.display_level_slider(
+                    output,
+                    Control::Brightness,
+                    brightness,
+                    live,
+                    cx,
+                )),
+                None => group.child(self.row(
                     "brightness-unavailable",
                     None,
                     "Hardware brightness unavailable",
                     None,
                     (false, false),
-                ));
-            }
-            if let Some(dimming) = dimming {
-                group = group
-                    .child(self.separator(0.))
-                    .child(self.display_level_slider(output, Control::Dimming, dimming, live, cx));
-            }
+                )),
+            };
+        }
+        if self.display_controls.follows_light(output) {
+            group = self.with_automatic_brightness(group, layer, cx);
+        }
+        if let Some((_, _, Some(dimming))) = levels {
+            group = group
+                .child(self.separator(0.))
+                .child(self.display_level_slider(output, Control::Dimming, dimming, live, cx));
         }
         vec![self.chip_row("Display brightness"), group]
     }

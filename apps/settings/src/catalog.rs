@@ -1542,18 +1542,27 @@ const HOURS: &[&str] = &[
     "20:00", "21:00", "22:00", "23:00",
 ];
 
+/// The Display page's switch right under its brightness slider, on a device
+/// with a light sensor. It has the name of the tile in quick settings.
+pub static AUTOMATIC_BRIGHTNESS: Item = item(
+    "display.autoBrightness",
+    "Automatic brightness",
+    Kind::Toggle(false),
+)
+.detail("Follows the light around you. Your own setting makes it brighter or darker overall")
+.denial("display.automaticBrightness");
+
+/// What the Display page's own rows hold of the catalogue, for search and
+/// `find`.
+static DISPLAY_CONTROLS: &[Section] = &[section(
+    "Brightness",
+    std::slice::from_ref(&AUTOMATIC_BRIGHTNESS),
+)];
+
 /// The Display page's settings under its screen controls, each only on a
-/// device that has what it needs: a light sensor, the home screen, or a panel
-/// that keeps a picture while off. More of the dark screen's options go last.
+/// device that has what it needs: the home screen, or a panel that keeps a
+/// picture while off. More of the dark screen's options go last.
 pub static DISPLAY_SETTINGS: &[Section] = &[
-    section(
-        "Automatic brightness",
-        &[
-            item("display.autoBrightness", "Follow the light around you", Kind::Toggle(false))
-                .detail("Setting the brightness yourself makes it brighter or darker in every light")
-                .denial("display.automaticBrightness"),
-        ],
-    ),
     section(
         "Night light",
         &[
@@ -1654,6 +1663,11 @@ pub static INPUT_DECK_CONTROLS: &[Section] = &[lead(&[
 /// Every setting on a listed page, with its page and section.
 pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'static Item)> {
     listed().flat_map(|page| {
+        // What a page draws among rows of its own comes first.
+        let controls: &[Section] = match page.content {
+            Content::Display => DISPLAY_CONTROLS,
+            _ => &[],
+        };
         let sections = match page.content {
             Content::Settings(sections)
             | Content::Apps(sections)
@@ -1682,8 +1696,9 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Hidden(_)
             | Content::Unavailable => &[],
         };
-        sections
+        controls
             .iter()
+            .chain(sections)
             .filter(|section| section.pending.is_none())
             .flat_map(move |section| section.items.iter().map(move |item| (page, section, item)))
     })
