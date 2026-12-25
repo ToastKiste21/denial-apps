@@ -1,4 +1,10 @@
-//! Shared timerfd helpers for `denial-clockd` and `denial-clock-wake`.
+//! Shared timerfd helpers for `denial-clockd` and `denial-clock-wake`, and
+//! how `denial-clockd` sounds: what plays the tones, how loud, and what else
+//! plays meanwhile.
+
+pub mod media;
+pub mod output;
+pub mod player;
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};

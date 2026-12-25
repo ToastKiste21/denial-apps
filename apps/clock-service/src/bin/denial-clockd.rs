@@ -6,17 +6,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::process::{Child, Command as ProcessCommand, ExitCode, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Command as ProcessCommand, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
+use clock_service::output::{Level, Pactl, notes_path};
+use clock_service::player::Player;
 use clock_service::{
-    arm_abs_ns, clock_is_set, create_clock_jump_watch, create_timerfd, rearm_clock_jump_watch,
-    wait_timerfd, wall_ahead_of_boot_ms,
+    arm_abs_ns, clock_is_set, create_clock_jump_watch, create_timerfd, media,
+    rearm_clock_jump_watch, wait_timerfd, wall_ahead_of_boot_ms,
 };
-use denial_clock::audio::synthesize_wav;
 use denial_clock::dbus::{
     CLOCK_APP_ID, CLOCK_PATH, CLOCK_SERVICE, ClockWake1Proxy, open_state, save_state, state_path,
 };
@@ -39,6 +39,8 @@ const LOOK_SECS: i64 = 10 * 60;
 /// The wall clock was set when it moves this much against the time since
 /// boot from one look to the next; less is the network trimming it.
 const CLOCK_LEAP_MS: i64 = 1000;
+/// How long other services have for an answer.
+const ANSWER: Duration = Duration::from_secs(5);
 /// Vibration pattern chunk duration (~28 s, under hapticd's 30 s limit).
 const HAPTIC_BEATS: u32 = 14;
 
@@ -90,206 +92,6 @@ trait ScreenSaver {
 trait Haptics1 {
     fn play_pattern(&self, device: &str, steps: &[(u32, f64)]) -> zbus::Result<u64>;
     fn cancel(&self, effect_id: u64) -> zbus::Result<()>;
-}
-
-// --- Background audio playback controller ---
-
-/// Generation-safe looping and preview audio player using `pw-play`, `paplay`,
-/// or `aplay`.
-#[derive(Clone)]
-struct TonePlayback {
-    inner: Arc<Mutex<PlaybackInner>>,
-    runtime_dir: PathBuf,
-}
-
-struct PlaybackInner {
-    generation: u64,
-    child: Option<Child>,
-}
-
-impl TonePlayback {
-    fn new() -> Self {
-        let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .unwrap_or_else(|| PathBuf::from("/tmp"))
-            .join("denial-clock");
-        let _ = std::fs::create_dir_all(&runtime_dir);
-        Self {
-            inner: Arc::new(Mutex::new(PlaybackInner {
-                generation: 0,
-                child: None,
-            })),
-            runtime_dir,
-        }
-    }
-
-    fn stop(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.generation = guard.generation.wrapping_add(1);
-        if let Some(mut child) = guard.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-
-    fn ensure_wav(&self, tone: AlarmTone, gradual: bool, preview: bool) -> Option<PathBuf> {
-        let kind = if preview {
-            "preview"
-        } else if gradual {
-            "ramp"
-        } else {
-            "full"
-        };
-        let path = self.runtime_dir.join(format!("{}-{kind}.wav", tone.id()));
-        if !path.exists() {
-            let wav = synthesize_wav(tone, gradual, preview);
-            let tmp = path.with_extension("wav.tmp");
-            std::fs::write(&tmp, &wav).ok()?;
-            std::fs::rename(&tmp, &path).ok()?;
-        }
-        Some(path)
-    }
-
-    fn play_preview(&self, tone: AlarmTone) {
-        let serial = {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            guard.generation = guard.generation.wrapping_add(1);
-            if let Some(mut child) = guard.child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            guard.generation
-        };
-        let this = self.clone();
-        std::thread::spawn(move || {
-            let Some(wav) = this.ensure_wav(tone, false, true) else {
-                return;
-            };
-            this.play_file_once(&wav, serial);
-        });
-    }
-
-    fn start_ringing(&self, tone: AlarmTone, gradual: bool) {
-        let serial = {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            guard.generation = guard.generation.wrapping_add(1);
-            if let Some(mut child) = guard.child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            guard.generation
-        };
-        let this = self.clone();
-        std::thread::spawn(move || {
-            let ramp_wav = if gradual {
-                this.ensure_wav(tone, true, false)
-            } else {
-                None
-            };
-            let Some(full_wav) = this.ensure_wav(tone, false, false) else {
-                return;
-            };
-            if let Some(ramp) = ramp_wav
-                && !this.play_file_once(&ramp, serial)
-            {
-                return;
-            }
-            while this.is_generation(serial) {
-                if !this.play_file_once(&full_wav, serial) {
-                    // Brief pause before retry if PipeWire is still resuming.
-                    std::thread::sleep(Duration::from_millis(250));
-                }
-            }
-        });
-    }
-
-    fn is_generation(&self, serial: u64) -> bool {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .generation
-            == serial
-    }
-
-    fn play_file_once(&self, path: &PathBuf, serial: u64) -> bool {
-        if !self.is_generation(serial) {
-            return false;
-        }
-        let Some(child) = spawn_audio_player(path) else {
-            return false;
-        };
-        let pid = child.id();
-        {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            if guard.generation != serial {
-                let mut child = child;
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-            guard.child = Some(child);
-        }
-        loop {
-            if !self.is_generation(serial) {
-                return false;
-            }
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            if guard.generation != serial {
-                return false;
-            }
-            match guard.child.as_mut() {
-                Some(child) if child.id() == pid => match child.try_wait() {
-                    Ok(Some(status)) => {
-                        guard.child = None;
-                        return status.success();
-                    }
-                    Ok(None) => {}
-                    Err(_) => {
-                        guard.child = None;
-                        return false;
-                    }
-                },
-                _ => return false,
-            }
-            drop(guard);
-            std::thread::sleep(Duration::from_millis(60));
-        }
-    }
-}
-
-fn spawn_audio_player(path: &PathBuf) -> Option<Child> {
-    // 1. PipeWire native player (installed on all Phonewave images & modern desktops).
-    if let Ok(child) = ProcessCommand::new("pw-play")
-        .args(["--media-role=Alarm", "--volume=1.0"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        return Some(child);
-    }
-    // 2. PulseAudio / pipewire-pulse player.
-    if let Ok(child) = ProcessCommand::new("paplay")
-        .args(["--property=media.role=alarm", "--client-name=Clock"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        return Some(child);
-    }
-    // 3. ALSA fallback.
-    ProcessCommand::new("aplay")
-        .arg("-q")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()
 }
 
 // --- D-Bus command channel ---
@@ -467,6 +269,8 @@ enum LoopEvent {
     ClockJumped,
     WakeServiceEvent,
     WakeWoke,
+    /// A tone somebody tried has played.
+    PreviewOver,
     NotifAction(u32, String),
     NotifToken(u32, String),
     HapticsRenew,
@@ -513,13 +317,21 @@ struct Daemon {
     haptic_playing: Option<(u64, Instant)>,
     /// Whether audio is currently playing for a ringing alert.
     audio_ringing_key: Option<(AlarmTone, bool)>,
-    playback: TonePlayback,
+    player: Player,
+    /// The music players that wait for the alarm to end.
+    paused: Vec<String>,
     next_id_seq: u64,
 }
 
 impl Daemon {
-    fn new() -> Self {
+    fn new(preview_over: impl Fn() + Send + 'static) -> Self {
         let path = state_path();
+        let tones = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(std::env::temp_dir)
+            .join("denial-clock");
+        let level = Level::open(Pactl, notes_path(&path));
         let mut state = open_state(&path);
         for alarm in &mut state.alarms {
             alarm.normalize();
@@ -538,7 +350,8 @@ impl Daemon {
             screensaver_cookie: None,
             haptic_playing: None,
             audio_ringing_key: None,
-            playback: TonePlayback::new(),
+            player: Player::start(tones, level, preview_over),
+            paused: Vec::new(),
             next_id_seq: (now_epoch_ms() as u64) & 0xFFFF_FFFF,
         }
     }
@@ -836,13 +649,22 @@ fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (cmd_tx, cmd_rx): (Sender<Cmd>, Receiver<Cmd>) = async_channel::unbounded();
 
+    // A service that hangs must not hold up an alarm.
     let session = zbus::connection::Builder::session()?
+        .method_timeout(ANSWER)
         .name(CLOCK_SERVICE)?
         .serve_at(CLOCK_PATH, ClockInterface { tx: cmd_tx })?
         .build()
         .await?;
 
-    let system = Connection::system().await.ok();
+    let system = async {
+        zbus::connection::Builder::system()?
+            .method_timeout(ANSWER)
+            .build()
+            .await
+    }
+    .await
+    .ok();
     let notifications = NotificationsProxy::new(&session).await.ok();
     let screensaver = ScreenSaverProxy::new(&session).await.ok();
     let haptics = match system.as_ref() {
@@ -955,7 +777,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let local_timer = create_timerfd(libc::CLOCK_REALTIME)?;
     let jump_watch = create_clock_jump_watch().ok();
 
-    let mut daemon = Daemon::new();
+    let preview_over = ext_tx.clone();
+    let mut daemon = Daemon::new(move || {
+        let _ = preview_over.try_send(LoopEvent::PreviewOver);
+    });
     let iface_ref = session
         .object_server()
         .interface::<_, ClockInterface>(CLOCK_PATH)
@@ -1001,7 +826,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
 
         let Some(event) = event else {
-            daemon.playback.stop();
             return Ok(());
         };
 
@@ -1203,12 +1027,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             LoopEvent::Cmd(Cmd::PreviewTone(tone)) => {
                 if daemon.state.ringing.is_empty() {
-                    daemon.playback.play_preview(AlarmTone::from_id(&tone));
+                    if daemon.paused.is_empty() {
+                        daemon.paused = media::pause(&session).await;
+                    }
+                    daemon.player.preview(AlarmTone::from_id(&tone));
                 }
             }
             LoopEvent::Cmd(Cmd::StopPreview) => {
                 if daemon.state.ringing.is_empty() {
-                    daemon.playback.stop();
+                    daemon.player.stop();
+                    media::resume(&session, &std::mem::take(&mut daemon.paused)).await;
                 }
             }
             // The look above did it.
@@ -1223,6 +1051,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             LoopEvent::WakeServiceEvent => {
                 broadcast = true;
+            }
+            LoopEvent::PreviewOver => {
+                if daemon.state.ringing.is_empty() {
+                    media::resume(&session, &std::mem::take(&mut daemon.paused)).await;
+                }
             }
             LoopEvent::NotifToken(id, token) => {
                 daemon.activation_token = Some((id, token));
@@ -1294,6 +1127,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             screensaver.as_ref(),
             haptics.as_ref(),
             notifications.as_ref(),
+            &session,
             system.as_ref(),
             launch_ringing_ui,
         )
@@ -1415,10 +1249,21 @@ async fn reconcile_ringing(
     screensaver: Option<&ScreenSaverProxy<'_>>,
     haptics: Option<&Haptics1Proxy<'_>>,
     notifications: Option<&NotificationsProxy<'_>>,
+    session: &Connection,
     system: Option<&Connection>,
     newly_ringing: bool,
 ) {
     if let Some(alert) = daemon.state.ringing.first().cloned() {
+        // The sound first, whatever the services after it do. The volume
+        // goes up with it, so music stops before.
+        let sound = Some((alert.tone, alert.gradual_volume));
+        if daemon.audio_ringing_key != sound {
+            if daemon.paused.is_empty() {
+                daemon.paused = media::pause(session).await;
+            }
+            daemon.player.ring(alert.tone, alert.gradual_volume);
+            daemon.audio_ringing_key = sound;
+        }
         // 1. Keep system awake via denial-clock-wake's logind sleep inhibitor.
         if let Some(wake) = wake {
             let _ = wake.set_ringing(true).await;
@@ -1432,15 +1277,7 @@ async fn reconcile_ringing(
                 let _ = ss.simulate_user_activity().await;
             }
         }
-        // 3. Play looping alarm tone.
-        let desired_audio = Some((alert.tone, alert.gradual_volume));
-        if daemon.audio_ringing_key != desired_audio {
-            daemon
-                .playback
-                .start_ringing(alert.tone, alert.gradual_volume);
-            daemon.audio_ringing_key = desired_audio;
-        }
-        // 4. Vibrate via hapticd if requested.
+        // 3. Vibrate via hapticd if requested.
         let wants_vibrate = daemon.state.ringing.iter().any(|r| r.vibrate);
         match (wants_vibrate, daemon.haptic_playing) {
             (true, None) => daemon.haptic_playing = start_haptic_ring(haptics).await,
@@ -1452,7 +1289,7 @@ async fn reconcile_ringing(
             }
             _ => {}
         }
-        // 5. Post / refresh the urgent ringing notification (`category = "alarm.ringing"`).
+        // 4. Post / refresh the urgent ringing notification (`category = "alarm.ringing"`).
         let needs_post = newly_ringing
             || daemon
                 .ringing_notif
@@ -1462,15 +1299,16 @@ async fn reconcile_ringing(
             close_snooze_notif(daemon, &alert.id, notifications).await;
             post_ringing_notif(daemon, &alert, notifications).await;
         }
-        // 6. Launch Clock over the lock screen when locked on mobile.
+        // 5. Launch Clock over the lock screen when locked on mobile.
         if newly_ringing && session_locked(system).await {
             launch_clock_app(true, None);
         }
     } else {
         // Nothing ringing: release audio, haptics, inhibitors, and ringing notification.
         if daemon.audio_ringing_key.is_some() {
-            daemon.playback.stop();
+            daemon.player.stop();
             daemon.audio_ringing_key = None;
+            media::resume(session, &std::mem::take(&mut daemon.paused)).await;
         }
         if let Some((effect, _)) = daemon.haptic_playing.take()
             && let Some(h) = haptics
@@ -1755,7 +1593,6 @@ mod tests {
     fn started_from(path: PathBuf) -> Daemon {
         Daemon {
             state: open_state(&path),
-            path,
             wall_ahead_ms: wall_ahead_of_boot_ms(),
             looked_at: 0,
             counting: HashSet::new(),
@@ -1767,7 +1604,13 @@ mod tests {
             screensaver_cookie: None,
             haptic_playing: None,
             audio_ringing_key: None,
-            playback: TonePlayback::new(),
+            player: Player::start(
+                path.with_file_name("tones"),
+                Level::open(Pactl, notes_path(&path)),
+                || {},
+            ),
+            paused: Vec::new(),
+            path,
             next_id_seq: 1,
         }
     }

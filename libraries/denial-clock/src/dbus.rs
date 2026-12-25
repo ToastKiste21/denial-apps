@@ -120,13 +120,19 @@ pub fn open_state(path: &Path) -> ClockState {
 }
 
 pub fn save_state(path: &Path, state: &ClockState) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(state)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    write_file(path, &json)
+}
+
+/// Writes a whole file, so that after a power cut it is the old one or the
+/// new one.
+pub fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_vec_pretty(state)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &json)?;
+    std::fs::write(&tmp, bytes)?;
     if let Ok(file) = std::fs::File::open(&tmp) {
         let _ = file.sync_all();
     }
