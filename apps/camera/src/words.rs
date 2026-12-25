@@ -9,6 +9,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Developing", "正在处理"),
     ("Developing {count} photos", "正在处理 {count} 张照片"),
     ("Saved to Pictures", "已保存到图片"),
+    ("Video", "视频"),
+    ("Saved to Videos", "已保存到视频"),
+    ("saving the video: {error}", "保存视频：{error}"),
+    ("the video ended early: {error}", "视频提前结束：{error}"),
+    ("not enough room for a video", "空间不足，无法录制视频"),
     ("Macro on", "微距开启"),
     ("Macro off", "微距关闭"),
     // The gallery.
@@ -75,6 +80,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "{count} Fotos werden verarbeitet",
     ),
     ("Saved to Pictures", "In Pictures gespeichert"),
+    ("Video", "Video"),
+    ("Saved to Videos", "In Videos gespeichert"),
     ("Macro on", "Makro an"),
     ("Macro off", "Makro aus"),
     // The gallery.
@@ -146,6 +153,28 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Eine andere App verwendet die Kamera",
     ),
     ("no file for the photo", "keine Datei für das Foto"),
+    (
+        "saving the video: {error}",
+        "Video nicht gespeichert: {error}",
+    ),
+    (
+        "the video ended early: {error}",
+        "Video vorzeitig beendet: {error}",
+    ),
+    (
+        "not enough room for a video",
+        "zu wenig Speicherplatz für ein Video",
+    ),
+    (
+        "Videos/Camera cannot be made",
+        "der Ordner Videos/Camera lässt sich nicht anlegen",
+    ),
+    ("the camera sent no video", "die Kamera hat kein Video geliefert"),
+    (
+        "no GPU to render the video",
+        "der Grafikchip steht dafür nicht bereit",
+    ),
+    ("a video is being recorded", "gerade läuft eine Videoaufnahme"),
 ];
 
 /// German sentences in the form they take when a value is 1, for

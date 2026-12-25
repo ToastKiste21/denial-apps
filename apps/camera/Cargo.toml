@@ -17,3 +17,4 @@ libc = "0.2"
 # apps/messages/Cargo.toml for what it carries beyond upstream GPUI.
 gpui = { path = "../../../gpui/crates/gpui" }
 gpui_platform = { path = "../../../gpui/crates/gpui_platform", features = ["wayland"] }
+zbus = "5.19"

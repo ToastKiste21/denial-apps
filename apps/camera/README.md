@@ -26,6 +26,12 @@ turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
 A tap on the preview focuses there, on a camera that can focus.
 
+Where braun offers video, the pill has a third button, which turns the
+shutter red: it then starts and stops a video. The preview is darker outside
+the 16 to 9 a video shows, the pill says how long it has run, and the lenses
+stay put but for the 2x crop. The screen stays on. Leaving the app ends the
+video and keeps it.
+
 The gallery (`src/camera/gallery.rs`, `src/library.rs`) shows the photos one
 by one: swipe between them, tap to hide the bars, double tap to zoom in
 around the tap (2.5x, from the whole photo decoded for it) and out again;
@@ -47,6 +53,22 @@ Photos are JPEGs at the sensor's full output in
 `~/Pictures/Camera/IMG_<date>_<time>.jpg`. braun writes each into
 `<name>.jpg.partial`, which the app renames once braun says it is whole.
 The arc on the last photo turns while photos develop.
+
+## Videos
+
+Videos are H.264 at 1280x720 and as many frames a second as the camera has
+(30 at most), with the default microphone as AAC, in
+`~/Videos/Camera/VID_<date>_<time>.mp4`. braun renders the frames on the GPU;
+`braun::record` encodes them with `ffmpeg` (libx264) on the CPU and records
+with `parec`, so both have to be on `PATH`. A video taken with the phone on its
+side plays upright: the edge that is up when it starts comes from steinerd,
+and goes into the file as its rotation. A video ends by itself when the disk
+has less than 500 MB left. Its file can be played even when the app or ffmpeg
+is killed.
+
+While `~/Videos/Camera/1080p` exists, videos are 1920x1080. That is for phones
+with a fast CPU: encoding 30 such frames a second takes about one and a half
+cores of a Dimensity 700.
 
 ## Raw frames for tuning
 

@@ -15,6 +15,8 @@ use denial_look::words::{fill, tr, translate};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
+use crate::film::Film;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Facing {
     Back,
@@ -81,6 +83,8 @@ pub enum Command {
     /// Crop the middle `1 / zoom` of the frame, in the preview and the
     /// photos.
     Zoom(f32),
+    /// Record a video, or end the one running.
+    Film(bool),
 }
 
 pub enum Event {
@@ -95,6 +99,12 @@ pub enum Event {
     Saved(PathBuf),
     /// A photo failed; the camera goes on.
     PhotoFailed(String),
+    /// The video runs from now on.
+    Filming,
+    /// The video has ended and is being written.
+    FilmEnded,
+    /// The video is written, or why it is not.
+    Filmed(Result<(), String>),
     /// The camera failed, or braun did.
     Failed(String),
 }
@@ -160,6 +170,7 @@ struct Engine {
     stalled: bool,
     shots: HashMap<u32, Shot>,
     next_shot: u32,
+    film: Option<Film>,
 }
 
 /// Runs the camera until the window goes away.
@@ -180,6 +191,7 @@ pub fn run(
         stalled: false,
         shots: HashMap::new(),
         next_shot: 1,
+        film: None,
     };
     loop {
         engine.catch_up();
@@ -204,6 +216,7 @@ pub fn run(
             match inbox.receiver.try_recv() {
                 Ok(command) => engine.command(command),
                 Err(async_channel::TryRecvError::Empty) => break,
+                // ffmpeg closes a running video's file by itself.
                 Err(async_channel::TryRecvError::Closed) => return,
             }
         }
@@ -268,6 +281,7 @@ impl Engine {
         self.stalled = false;
         match command {
             Command::Open(id) => {
+                self.end_film(None);
                 self.wanted = Some(id);
                 if self.shown && self.session.is_some() {
                     self.open_wanted();
@@ -275,6 +289,7 @@ impl Engine {
             }
             Command::Hide(hidden) => {
                 self.shown = !hidden;
+                self.end_film(None);
                 if hidden && self.open.take().is_some() {
                     self.send(&Request::Close, &[]);
                 }
@@ -286,6 +301,8 @@ impl Engine {
             Command::Focus(x, y) => {
                 self.send(&Request::Focus(x, y), &[]);
             }
+            Command::Film(true) => self.film(),
+            Command::Film(false) => self.end_film(None),
             Command::Shoot => {
                 if let Err(error) = self.shoot() {
                     let _ = self
@@ -294,6 +311,63 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Asks braun for a video of the open camera.
+    fn film(&mut self) {
+        if self.film.is_some() {
+            return;
+        }
+        let front = self
+            .cameras
+            .iter()
+            .any(|camera| Some(&camera.id) == self.open.as_ref() && Facing::of(camera) == Facing::Front);
+        let film = if self.open.is_some() {
+            Film::new(front)
+        } else {
+            Err("no camera is open")
+        };
+        match film {
+            Ok(film) => {
+                let size = film.size;
+                self.film = Some(film);
+                self.send(&Request::Record(Some(size)), &[]);
+            }
+            Err(error) => {
+                let _ = self.events.send_blocking(Event::Filmed(Err(not_filmed(error))));
+            }
+        }
+    }
+
+    /// Ends the video, if one runs, and has the rest written on a thread of
+    /// its own. With an `error`, that is why it ends; what it has is kept.
+    fn end_film(&mut self, error: Option<String>) {
+        let Some(film) = self.film.take() else {
+            return;
+        };
+        if self.session.is_some() {
+            self.send(&Request::Record(None), &[]);
+        }
+        let _ = self.events.send_blocking(Event::FilmEnded);
+        let events = self.events.clone();
+        let finishing = film.stop();
+        std::thread::spawn(move || {
+            let written = finishing.map(|finishing| finishing.wait());
+            let result = match (written, error) {
+                (Some(Ok(video)), None) => {
+                    eprintln!("camera: a video: {video:?}");
+                    Ok(())
+                }
+                // What it has is kept.
+                (Some(Ok(_)), Some(error)) => Err(fill(
+                    "the video ended early: {error}",
+                    &[("error", &worded(&error))],
+                )),
+                (Some(Err(error)), None) | (_, Some(error)) => Err(not_filmed(&error)),
+                (None, None) => Err(not_filmed("the camera sent no video")),
+            };
+            let _ = events.send_blocking(Event::Filmed(result));
+        });
     }
 
     /// Opens the photo's files and asks braun for it. While
@@ -369,6 +443,36 @@ impl Engine {
                     };
                     let _ = self.events.try_send(Event::Preview(Arc::new(RenderImage::new([Frame::new(image)]))));
                 }
+                Reply::Recording {
+                    width,
+                    height,
+                    rotation,
+                    ..
+                } => {
+                    let started = self.film.as_mut().map(|film| film.start(width, height, rotation));
+                    if let Some(Err(error)) = started {
+                        self.end_film(Some(error.to_string()));
+                    }
+                }
+                Reply::Video { slot, time } => {
+                    let mut ends = false;
+                    let mut runs = false;
+                    if let Some(film) = &mut self.film
+                        && let (Some(recorder), Some(nv12)) = (&mut film.recorder, session.video(slot))
+                    {
+                        recorder.frame(time, nv12);
+                        runs = recorder.started() && !std::mem::replace(&mut film.told, true);
+                        ends = film.ends();
+                    }
+                    self.send(&Request::ReleaseVideo(slot), &[]);
+                    if runs {
+                        let _ = self.events.send_blocking(Event::Filming);
+                    }
+                    if ends {
+                        self.end_film(None);
+                    }
+                }
+                Reply::RecordFailed(error) => self.end_film(Some(error)),
                 Reply::Captured(shot) => {
                     if let Some(shot) = self.shots.get_mut(&shot) {
                         shot.captured = true;
@@ -386,6 +490,7 @@ impl Engine {
                     let _ = self.events.send_blocking(event);
                 }
                 Reply::Failed(0, error) => {
+                    self.end_film(None);
                     // The bursts not yet in went with the camera.
                     self.fail_shots(|shot| !shot.captured, &error);
                     self.open = None;
@@ -419,6 +524,7 @@ impl Engine {
     fn lost(&mut self, error: String) {
         self.session = None;
         self.open = None;
+        self.end_film(None);
         self.fail_shots(|_| true, &error);
         self.failed(error);
     }
@@ -438,15 +544,23 @@ fn not_saved(error: &str) -> String {
     fill("saving the photo: {error}", &[("error", &worded(error))])
 }
 
+fn not_filmed(error: &str) -> String {
+    fill("saving the video: {error}", &[("error", &worded(error))])
+}
+
 /// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.
 fn photo_path() -> Option<PathBuf> {
-    let folder = crate::library::folder()?;
+    Some(dated(&crate::library::folder()?, "IMG", "jpg"))
+}
+
+/// A file no one has yet in `folder`: `<kind>_<date>_<time>.<extension>`.
+pub fn dated(folder: &std::path::Path, kind: &str, extension: &str) -> PathBuf {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     // SAFETY: localtime_r fills `tm` from `now`.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&now, &mut tm) };
     let name = format!(
-        "IMG_{:04}{:02}{:02}_{:02}{:02}{:02}",
+        "{kind}_{:04}{:02}{:02}_{:02}{:02}{:02}",
         tm.tm_year + 1900,
         tm.tm_mon + 1,
         tm.tm_mday,
@@ -454,13 +568,13 @@ fn photo_path() -> Option<PathBuf> {
         tm.tm_min,
         tm.tm_sec
     );
-    let mut path = folder.join(format!("{name}.jpg"));
+    let mut path = folder.join(format!("{name}.{extension}"));
     let mut index = 1;
-    while path.exists() || path.with_extension("jpg.partial").exists() {
-        path = folder.join(format!("{name}_{index}.jpg"));
+    while path.exists() || path.with_extension(format!("{extension}.partial")).exists() {
+        path = folder.join(format!("{name}_{index}.{extension}"));
         index += 1;
     }
-    Some(path)
+    path
 }
 
 #[cfg(test)]
@@ -478,6 +592,7 @@ mod tests {
             height: 4000,
             lens: role == "main",
             tuned: true,
+            video: true,
         }
     }
 

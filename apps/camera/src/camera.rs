@@ -4,7 +4,8 @@
 //! controls, glass only over its own picture. The preview is centred, the
 //! top pill holds the timer and the grid, the lenses sit on the preview with
 //! a flower for a macro camera, and the last photo, the shutter and the
-//! camera switch are centred under it.
+//! camera switch are centred under it. For video, the shutter is red, and the
+//! pill says how long it has run.
 //! The gallery (`gallery`) shows the photos one by one and as a grid.
 
 mod gallery;
@@ -41,6 +42,10 @@ const RING: f32 = 4.0;
 const RELEASE: f32 = 64.0;
 const RELEASE_PRESSED: f32 = 56.0;
 const RELEASE_BUSY: f32 = 44.0;
+/// The preview outside what a video shows is this much darker.
+const OUTSIDE: f32 = 0.6;
+/// The dot before a video's time.
+const DOT: f32 = 10.0;
 /// The stop square the shutter shows during the timer.
 const STOP: f32 = 26.0;
 /// The last photo and the camera switch.
@@ -83,6 +88,15 @@ enum Screen {
     Camera,
     Viewer,
     Grid,
+}
+
+/// A video on its way.
+#[derive(Clone, Copy, PartialEq)]
+enum Filming {
+    /// Asked for.
+    Asked,
+    /// It has run since.
+    Since(Instant),
 }
 
 struct Mark {
@@ -129,6 +143,11 @@ pub struct Camera {
     /// When the timer takes the photo.
     countdown: Option<Instant>,
     _countdown: Option<Task<()>>,
+    /// The shutter takes videos.
+    video: bool,
+    filming: Option<Filming>,
+    /// Counts a running video's seconds.
+    _filming: Option<Task<()>>,
     /// The burst is being taken.
     capturing: bool,
     /// Photos being developed.
@@ -222,6 +241,9 @@ impl Camera {
             timer: 0,
             countdown: None,
             _countdown: None,
+            video: false,
+            filming: None,
+            _filming: None,
             capturing: false,
             developing: 0,
             flash: None,
@@ -357,6 +379,30 @@ impl Camera {
                 self.developing = self.developing.saturating_sub(1);
                 self.note(error);
             }
+            Event::Filming => {
+                self.filming = Some(Filming::Since(Instant::now()));
+                self._filming = Some(cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        let running = this.update(cx, |view, cx| {
+                            cx.notify();
+                            view.filming.is_some()
+                        });
+                        if !matches!(running, Ok(true)) {
+                            return;
+                        }
+                    }
+                }));
+            }
+            Event::FilmEnded => {
+                self.filming = None;
+                self._filming = None;
+            }
+            Event::Filmed(Ok(())) => self.note(tr("Saved to Videos")),
+            Event::Filmed(Err(error)) => {
+                self.filming = None;
+                self.note(error);
+            }
             Event::Failed(error) => self.state = State::Failed(error.into()),
         }
         cx.notify();
@@ -416,6 +462,10 @@ impl Camera {
     }
 
     fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        // The camera closes with this screen, and a video would end.
+        if self.filming.is_some() {
+            return;
+        }
         if screen != Screen::Camera {
             self.cancel_countdown();
         }
@@ -431,6 +481,8 @@ impl Camera {
         if self.countdown.is_some() {
             self.cancel_countdown();
             cx.notify();
+        } else if self.filming.is_some() {
+            let _ = self.commands.try_send(Command::Film(false));
         } else if self.timer > 0 {
             if matches!(self.state, State::Live) && !self.capturing {
                 self.start_countdown(cx);
@@ -474,12 +526,31 @@ impl Camera {
         if self.capturing || !matches!(self.state, State::Live) {
             return;
         }
+        if self.films() {
+            if self.commands.try_send(Command::Film(true)).is_ok() {
+                self.filming = Some(Filming::Asked);
+                cx.notify();
+            }
+            return;
+        }
         if self.commands.try_send(Command::Shoot).is_ok() {
             self.capturing = true;
             self.developing += 1;
             self.flash = Some(self.look.tween(motion::OUT));
             cx.notify();
         }
+    }
+
+    /// braun records video from the open camera.
+    fn can_film(&self) -> bool {
+        self.cameras
+            .iter()
+            .any(|camera| Some(&camera.id) == self.camera.as_ref() && camera.video)
+    }
+
+    /// The shutter takes a video now.
+    fn films(&self) -> bool {
+        self.video && self.can_film()
     }
 
     /// Turns to the other way's own camera.
@@ -496,9 +567,10 @@ impl Camera {
         }
     }
 
-    /// Opens camera `id`, unless a burst is being taken; true if asked.
+    /// Opens camera `id`, unless a burst or a video is being taken; true if
+    /// asked.
     fn open(&mut self, id: String) -> bool {
-        if self.capturing || self.commands.try_send(Command::Open(id.clone())).is_err() {
+        if self.capturing || self.filming.is_some() || self.commands.try_send(Command::Open(id.clone())).is_err() {
             return false;
         }
         self.camera = Some(id);
@@ -685,6 +757,38 @@ impl Camera {
                 this.grid = !this.grid;
                 cx.notify();
             }));
+        let video = self.can_film().then(|| {
+            button("video")
+                .child(icon(Icon::Video, px(20.), tint(self.video)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cancel_countdown();
+                    this.video = !this.video;
+                    this.note(tr(if this.video { "Video" } else { "Photo" }));
+                    cx.notify();
+                }))
+        });
+        let time = self.filming.map(|filming| {
+            let seconds = match filming {
+                Filming::Asked => 0,
+                Filming::Since(start) => start.elapsed().as_secs(),
+            };
+            div()
+                .h_full()
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(
+                    div()
+                        .size(px(DOT))
+                        .rounded_full()
+                        .bg(color(look.palette.error, if filming == Filming::Asked { 0.4 } else { 1.0 })),
+                )
+                .child(film_time(seconds))
+        });
+        let pill = island(look).h_full().rounded_full().p(px(2.)).flex().items_center().gap(px(2.));
         div()
             .absolute()
             .top(px(top))
@@ -693,17 +797,10 @@ impl Camera {
             .h(px(BAR))
             .flex()
             .justify_center()
-            .child(
-                island(look)
-                    .h_full()
-                    .rounded_full()
-                    .p(px(2.))
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .child(timer)
-                    .child(grid),
-            )
+            .child(match time {
+                Some(time) => pill.child(time),
+                None => pill.child(timer).child(grid).children(video),
+            })
     }
 
     fn preview(&self, bounds: (f32, f32, f32, f32), now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
@@ -737,6 +834,22 @@ impl Camera {
                         .backdrop_blur(px(floating::BACKDROP_BLUR))
                         .bg(color(look.palette.glass, OPENING_TINT)),
                 );
+            }
+        }
+        if self.films() {
+            // The video is 16 to 9 of the middle, along the frame's long side.
+            let (across, down) = film_window(self.aspect);
+            let (side, end) = (width * (1.0 - across) / 2.0, height * (1.0 - down) / 2.0);
+            let dark = || div().absolute().bg(color(0x000000, OUTSIDE));
+            if side > 0.5 {
+                area = area
+                    .child(dark().left_0().top_0().bottom_0().w(px(side)).rounded_l(radius))
+                    .child(dark().right_0().top_0().bottom_0().w(px(side)).rounded_r(radius));
+            }
+            if end > 0.5 {
+                area = area
+                    .child(dark().top_0().left_0().right_0().h(px(end)).rounded_t(radius))
+                    .child(dark().bottom_0().left_0().right_0().h(px(end)).rounded_b(radius));
             }
         }
         if self.grid {
@@ -886,15 +999,17 @@ impl Camera {
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_viewer(0, false, window, cx)))
         });
-        let disc = if self.countdown.is_some() {
-            div().size(px(STOP)).rounded(px(6.)).bg(solid(foreground))
+        let fill = if self.films() { look.palette.error } else { foreground };
+        let disc = if self.countdown.is_some() || self.filming.is_some() {
+            div().size(px(STOP)).rounded(px(6.)).bg(solid(fill))
         } else {
             let release = if self.capturing { RELEASE_BUSY } else { RELEASE };
             div()
                 .size(px(release))
                 .rounded_full()
-                .bg(color(foreground, if ready { 1.0 } else { 0.4 }))
+                .bg(color(fill, if ready { 1.0 } else { 0.4 }))
         };
+        let still = self.countdown.is_none() && self.filming.is_none();
         let shutter = div()
             .id("shutter")
             .group("shutter")
@@ -907,7 +1022,7 @@ impl Camera {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .child(div().id("release").child(disc).when(ready && self.countdown.is_none(), |disc| {
+            .child(div().id("release").child(disc).when(ready && still, |disc| {
                 disc.group_active("shutter", |disc| disc.size(px(RELEASE_PRESSED)))
             }))
             .on_click(cx.listener(|this, _, _, cx| this.release(cx)));
@@ -929,9 +1044,9 @@ impl Camera {
             .h(px(bottom - top))
             .flex()
             .items_center()
-            .child(side(last))
+            .child(side(last.filter(|_| self.filming.is_none())))
             .child(shutter)
-            .child(side(Some(flip)))
+            .child(side(self.filming.is_none().then_some(flip)))
     }
 
     /// A turning arc over the last photo while photos are developed.
@@ -1003,6 +1118,26 @@ fn zoom_label(zoom: f32, chosen: bool) -> String {
         (false, Language::English | Language::Chinese) => {
             number.trim_start_matches('0').to_string()
         }
+    }
+}
+
+/// How long a video has run: "0:07", "12:30", "1:00:05".
+fn film_time(seconds: u64) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The part of a preview `aspect` times as tall as it is wide that a video
+/// shows, across and down.
+fn film_window(aspect: f32) -> (f32, f32) {
+    if aspect >= 1.0 {
+        ((aspect * 9.0 / 16.0).min(1.0), (16.0 / 9.0 / aspect).min(1.0))
+    } else {
+        ((16.0 / 9.0 * aspect).min(1.0), (9.0 / 16.0 / aspect).min(1.0))
     }
 }
 
@@ -1093,6 +1228,21 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn a_video_says_how_long_it_has_run() {
+        assert_eq!(film_time(7), "0:07");
+        assert_eq!(film_time(750), "12:30");
+        assert_eq!(film_time(3605), "1:00:05");
+    }
+
+    #[test]
+    fn a_video_is_the_middle_along_the_long_side() {
+        assert_eq!(film_window(4.0 / 3.0), (0.75, 1.0));
+        assert_eq!(film_window(0.75), (1.0, 0.75));
+        assert_eq!(film_window(16.0 / 9.0), (1.0, 1.0));
+        assert_eq!(film_window(2.0), (1.0, 8.0 / 9.0));
     }
 
     #[test]
