@@ -12,6 +12,22 @@ const SAMPLE_RATE: u32 = 48_000;
 /// 13 dB unused, and a phone's speaker has none to give away.
 const PEAK: f32 = 0.9;
 
+/// How long `tone` is before it repeats, in seconds.
+const fn phrase_secs(tone: AlarmTone) -> f32 {
+    match tone {
+        AlarmTone::Dawn => 4.0,
+        AlarmTone::Chime => 3.6,
+        AlarmTone::Bells => 4.0,
+        AlarmTone::Pulse => 2.4,
+        AlarmTone::Classic => 2.0,
+    }
+}
+
+/// How long a preview of `tone` is, in seconds.
+pub const fn preview_secs(tone: AlarmTone) -> f32 {
+    phrase_secs(tone).min(2.8)
+}
+
 /// Synthesizes a 48 kHz 16-bit stereo WAV buffer for `tone`.
 ///
 /// When `preview` is true, renders a short ~2.6 s sample at full volume.
@@ -19,16 +35,10 @@ const PEAK: f32 = 0.9;
 /// sequence that smoothly ramps from 15% to 100% amplitude so the first play
 /// eases in before looping at full level.
 pub fn synthesize_wav(tone: AlarmTone, gradual_volume: bool, preview: bool) -> Vec<u8> {
-    let phrase_secs: f32 = match tone {
-        AlarmTone::Dawn => 4.0,
-        AlarmTone::Chime => 3.6,
-        AlarmTone::Bells => 4.0,
-        AlarmTone::Pulse => 2.4,
-        AlarmTone::Classic => 2.0,
-    };
+    let phrase_secs = phrase_secs(tone);
 
     let total_secs = if preview {
-        phrase_secs.min(2.8)
+        preview_secs(tone)
     } else if gradual_volume {
         (phrase_secs * 5.0).clamp(16.0, 22.0)
     } else {

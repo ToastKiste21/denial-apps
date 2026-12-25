@@ -149,7 +149,11 @@ impl Clock {
             .collect();
 
         // Hero summary text.
-        if self.snapshot.next_alarm_epoch > now {
+        if self.service_down {
+            self.next_alarm_headline = tr("The alarm service is not running").to_owned();
+            self.next_alarm_detail =
+                tr("Nothing rings until it does. Clock keeps trying.").to_owned();
+        } else if self.snapshot.next_alarm_epoch > now {
             let delta = self.snapshot.next_alarm_epoch - now;
             let dt = local_datetime(self.snapshot.next_alarm_epoch);
             let at = format_time(dt.hour, dt.minute, twenty_four);
@@ -226,12 +230,14 @@ impl Clock {
 
     fn next_alarm_hero(&self) -> Div {
         let look = self.look.clone();
-        let has_next = self.snapshot.next_alarm_epoch > 0;
+        let has_next = self.service_down || self.snapshot.next_alarm_epoch > 0;
         // A device that never sleeps rings anyway: nothing to say about it.
         let wake = if self.snapshot.s2idle_wake_available {
             Some((solid(look.palette.success), tr("Wakes from sleep")))
         } else {
-            (self.snapshot.sleeps).then(|| (secondary(&look), tr("While awake")))
+            self.snapshot
+                .sleeps
+                .then(|| (secondary(&look), tr("While awake")))
         };
         let wake_badge = wake.map(|(dot_color, text)| {
             div()
