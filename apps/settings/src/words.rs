@@ -2055,6 +2055,7 @@ pub static CHINESE: &[(&str, &str)] = &[
         "For text messages and other notifications from Denial. Android apps bring their own sounds",
         "用于短信和其他 Denial 通知。安卓应用使用自己的声音",
     ),
+    ("App and count only", "仅应用和数量"),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -5118,6 +5119,7 @@ pub static GERMAN: &[(&str, &str)] = &[
         "For text messages and other notifications from Denial. Android apps bring their own sounds",
         "Für SMS und andere Benachrichtigungen von Denial. Android-Apps bringen eigene Töne mit",
     ),
+    ("App and count only", "Nur App und Anzahl"),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),
     ("Change the PIN", "PIN ändern"),

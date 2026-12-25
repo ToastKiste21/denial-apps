@@ -685,11 +685,11 @@ pub static GROUPS: &[Group] = &[
                             item(
                                 "notifications.lock",
                                 "On the lock screen",
-                                Kind::Choice(&["Show all", "Show none"], 0),
+                                Kind::Choice(&["Show all", "App and count only", "Show none"], 0),
                             )
                             .from(Source::Words(
                                 "notifications.lockPreview",
-                                &["full", "hidden"],
+                                &["full", "count", "hidden"],
                             )),
                             item("notifications.wake", "Wake the screen", Kind::Toggle(false))
                                 .detail("When a notification arrives")
@@ -1803,6 +1803,28 @@ mod tests {
                 assert_eq!(words.len(), options.len(), "{}", item.key);
             }
         }
+    }
+
+    #[test]
+    fn words_come_with_the_options_that_name_them() {
+        let kept = |key: &str, option: &str| {
+            let item = find(key).unwrap_or_else(|| panic!("{key}"));
+            let (Source::Words(_, words), Kind::Choice(options, _)) = (item.source, &item.kind)
+            else {
+                panic!("{key}");
+            };
+            let index = options.iter().position(|each| *each == option);
+            words[index.unwrap_or_else(|| panic!("{option}"))]
+        };
+        for (option, word) in [
+            ("Show all", "full"),
+            ("App and count only", "count"),
+            ("Show none", "hidden"),
+        ] {
+            assert_eq!(kept("notifications.lock", option), word);
+        }
+        assert_eq!(kept("notifications.sound", "Silent"), "none");
+        assert_eq!(kept("notifications.quietFrom", "22:00"), "22:00");
     }
 
     #[test]
