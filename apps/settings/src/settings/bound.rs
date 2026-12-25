@@ -189,6 +189,9 @@ impl Settings {
         {
             return false;
         }
+        if item.key.starts_with("display.night") && self.never_tints() {
+            return false;
+        }
         if matches!(item.source, Source::CallVolume) {
             return self.call_volume.level().is_some();
         }

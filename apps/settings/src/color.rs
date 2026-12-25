@@ -344,14 +344,25 @@ pub struct Output {
     pub now: Place,
     #[serde(default)]
     pub reason: Option<String>,
+    /// Where night light tints it; an older Denial does not say.
+    #[serde(default)]
+    pub night_light: Option<Place>,
 }
 
 impl Output {
     /// Whether tinting this display, as night light does, falls to the GPU:
     /// the display engine has neither a matrix nor curves for it.
     pub fn tints_on_gpu(&self) -> bool {
+        if let Some(place) = self.night_light {
+            return place == Place::Gpu;
+        }
         let stages = [self.matrix, self.curves];
         !stages.contains(&Place::Display) && stages.contains(&Place::Gpu)
+    }
+
+    /// Whether night light shows nothing on this display.
+    pub fn never_tints(&self) -> bool {
+        self.night_light == Some(Place::Unavailable)
     }
 }
 
@@ -468,10 +479,30 @@ mod tests {
             table: Place::Gpu,
             now: Place::None,
             reason: None,
+            night_light: None,
         };
         assert!(output(Place::Gpu, Place::Gpu).tints_on_gpu());
         assert!(!output(Place::Display, Place::Gpu).tints_on_gpu());
         assert!(!output(Place::Gpu, Place::Display).tints_on_gpu());
         assert!(!output(Place::Unavailable, Place::Unavailable).tints_on_gpu());
+    }
+
+    #[test]
+    fn denial_says_where_night_light_tints() {
+        let night = |place: &str| -> Output {
+            serde_json::from_str(&format!(
+                r#"{{"output":"DSI-1","matrix":"gpu","curves":"gpu","table":"gpu","now":"none"{place}}}"#
+            ))
+            .unwrap()
+        };
+        let gpu = night(r#","night_light":"gpu""#);
+        assert!(gpu.tints_on_gpu() && !gpu.never_tints());
+        let display = night(r#","night_light":"display""#);
+        assert!(!display.tints_on_gpu() && !display.never_tints());
+        let nowhere = night(r#","night_light":"unavailable""#);
+        assert!(!nowhere.tints_on_gpu() && nowhere.never_tints());
+        // An older Denial: what the display's own stages say.
+        let older = night("");
+        assert!(older.tints_on_gpu() && !older.never_tints());
     }
 }

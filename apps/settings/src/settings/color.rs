@@ -163,6 +163,13 @@ impl Settings {
         self.color.outputs.iter().any(color::Output::tints_on_gpu)
     }
 
+    /// Whether night light can tint no display here: its settings would do
+    /// nothing.
+    pub(super) fn never_tints(&self) -> bool {
+        let outputs = &self.color.outputs;
+        !outputs.is_empty() && outputs.iter().all(color::Output::never_tints)
+    }
+
     pub(super) fn color_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let Some(target) = self.color.target.as_ref() else {
             return vec![if self.color.failed {
