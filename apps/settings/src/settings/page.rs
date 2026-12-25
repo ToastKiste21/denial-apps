@@ -70,6 +70,7 @@ impl Settings {
                     .row(title, None, title, None, (true, !expanded))
                     .role(gpui::Role::Button)
                     .aria_expanded(expanded)
+                    .children(self.disclosed(title).map(|said| self.value(said)))
                     .child(chevron);
                 let header = self.live(header, layer.live(), cx, move |this, _, cx| {
                     if !this.expanded_sections.remove(title) {

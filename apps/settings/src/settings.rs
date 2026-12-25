@@ -38,6 +38,7 @@ mod plugins;
 mod position;
 mod power;
 mod profile;
+mod quiet;
 mod shortcuts;
 mod system;
 mod wallpapers;

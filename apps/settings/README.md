@@ -262,7 +262,9 @@ The other pages are tables in `src/catalog.rs`; each setting there says
 where its value lives (`src/settings/bound.rs`):
 
 - In Denial's settings document, changed with `settings.document.apply`
-  and followed like the display's: Do not disturb, notifications on the
+  and followed like the display's: Do not disturb and its schedule
+  (`notifications.schedule`: from, until and the weekdays it begins on;
+  the shell carries it out, Settings only keeps it), notifications on the
   lock screen (all or none), waking the screen for one, keyboard vibration,
   fingerprint unlock, the lock's delay once the screen goes off
   (`power.screenOffLockDelaySeconds`; Never turns `power.idleLockEnabled`

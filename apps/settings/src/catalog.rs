@@ -313,6 +313,26 @@ const ANCHOR_VALUES: &[&str] = &[
     "bottomCenter",
     "bottomRight",
 ];
+/// The card that holds the weekdays do not disturb begins on, and their
+/// rows, Monday first.
+pub const QUIET_DAYS: &str = "Weekdays";
+pub const QUIET_DAY_KEYS: [&str; 7] = [
+    "notifications.quietMonday",
+    "notifications.quietTuesday",
+    "notifications.quietWednesday",
+    "notifications.quietThursday",
+    "notifications.quietFriday",
+    "notifications.quietSaturday",
+    "notifications.quietSunday",
+];
+
+/// One weekday do not disturb can begin on.
+const fn quiet_day(index: usize, title: &'static str, path: &'static str) -> Item {
+    item(QUIET_DAY_KEYS[index], title, Kind::Toggle(true))
+        .denial(path)
+        .only("notifications.quiet", &[1])
+}
+
 const EDGE_ANCHORS: &[usize] = &[0, 1, 2, 3, 5, 6, 7, 8];
 
 pub static GROUPS: &[Group] = &[
@@ -609,10 +629,34 @@ pub static GROUPS: &[Group] = &[
                 content: Content::Settings(&[
                     lead(&[
                         item("notifications.dnd", "Do not disturb", Kind::Toggle(false))
-                            .detail("No popups, sounds or vibration")
+                            .detail("No popups, sounds or vibration. Alarms still ring")
                             .icon(Icon::Moon)
                             .denial("notifications.doNotDisturb"),
+                        // The shell turns the switch above by it. The hours
+                        // are those of night light.
+                        item("notifications.quiet", "On a schedule", Kind::Toggle(false))
+                            .detail("Turns on and off by itself. Switching by hand holds until the next change")
+                            .denial("notifications.schedule.enabled"),
+                        item("notifications.quietFrom", "From", Kind::Choice(HOURS, 22))
+                            .from(Source::Words("notifications.schedule.from", HOURS))
+                            .only("notifications.quiet", &[1]),
+                        item("notifications.quietUntil", "Until", Kind::Choice(HOURS, 7))
+                            .from(Source::Words("notifications.schedule.to", HOURS))
+                            .only("notifications.quiet", &[1]),
                     ]),
+                    section(
+                        "The day it begins",
+                        &[
+                            quiet_day(0, "Monday", "notifications.schedule.days.mon"),
+                            quiet_day(1, "Tuesday", "notifications.schedule.days.tue"),
+                            quiet_day(2, "Wednesday", "notifications.schedule.days.wed"),
+                            quiet_day(3, "Thursday", "notifications.schedule.days.thu"),
+                            quiet_day(4, "Friday", "notifications.schedule.days.fri"),
+                            quiet_day(5, "Saturday", "notifications.schedule.days.sat"),
+                            quiet_day(6, "Sunday", "notifications.schedule.days.sun"),
+                        ],
+                    )
+                    .under(QUIET_DAYS),
                     section(
                         "Lock screen",
                         &[
@@ -1534,8 +1578,8 @@ pub fn find(key: &str) -> Option<&'static Item> {
         .find(|item| item.key == key)
 }
 
-/// The hours night light's set times can start and end on, as Denial keeps
-/// them.
+/// The hours night light's set times and do not disturb's schedule can start
+/// and end on, as Denial keeps them.
 const HOURS: &[&str] = &[
     "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
