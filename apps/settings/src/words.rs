@@ -2056,6 +2056,27 @@ pub static CHINESE: &[(&str, &str)] = &[
         "用于短信和其他 Denial 通知。安卓应用使用自己的声音",
     ),
     ("App and count only", "仅应用和数量"),
+    // What Android apps may do.
+    ("Android apps, keyboard shortcuts", "安卓应用、键盘快捷键"),
+    ("Permissions of Android apps", "安卓应用的权限"),
+    (
+        "Camera, microphone, location, contacts",
+        "相机、麦克风、位置、联系人",
+    ),
+    ("Android is starting", "安卓正在启动"),
+    (
+        "Pick an app here, then In Android's settings",
+        "在这里选择应用，然后点按“在安卓设置中”",
+    ),
+    (
+        "In Android apps, for a moment each. Denial's own password fields have a button for it",
+        "在安卓应用中短暂显示。Denial 的密码输入框另有“显示”按钮",
+    ),
+    ("Android did not take the change", "安卓未接受更改"),
+    (
+        "Lock screen, passwords, Android apps",
+        "锁屏、密码、安卓应用",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -5120,6 +5141,36 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Für SMS und andere Benachrichtigungen von Denial. Android-Apps bringen eigene Töne mit",
     ),
     ("App and count only", "Nur App und Anzahl"),
+    // What Android apps may do.
+    (
+        "Android apps, keyboard shortcuts",
+        "Android-Apps, Tastenkürzel",
+    ),
+    (
+        "Permissions of Android apps",
+        "Berechtigungen der Android-Apps",
+    ),
+    (
+        "Camera, microphone, location, contacts",
+        "Kamera, Mikrofon, Standort, Kontakte",
+    ),
+    ("Android is starting", "Android startet noch"),
+    (
+        "Pick an app here, then In Android's settings",
+        "Wähle hier eine App, dann „In den Android-Einstellungen“",
+    ),
+    (
+        "In Android apps, for a moment each. Denial's own password fields have a button for it",
+        "In Android-Apps, jeweils kurz. In den Passwortfeldern von Denial gibt es dafür „Anzeigen“",
+    ),
+    (
+        "Android did not take the change",
+        "Android hat die Änderung nicht übernommen",
+    ),
+    (
+        "Lock screen, passwords, Android apps",
+        "Sperrbildschirm, Passwörter, Android-Apps",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),
     ("Change the PIN", "PIN ändern"),

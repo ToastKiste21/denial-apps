@@ -1206,7 +1206,7 @@ pub static GROUPS: &[Group] = &[
                 id: "privacy",
                 title: "Privacy",
                 icon: Icon::Shield,
-                summary: "Camera, microphone",
+                summary: "Lock screen, passwords, Android apps",
                 content: Content::Settings(&[
                     section(
                         "Access",
@@ -1217,6 +1217,13 @@ pub static GROUPS: &[Group] = &[
                             item("privacy.microphone", "Microphone", Kind::Toggle(true))
                                 .detail("For all apps")
                                 .fixed(),
+                            item(
+                                "privacy.android",
+                                "Permissions of Android apps",
+                                Kind::Opens,
+                            )
+                            .icon(Icon::Android)
+                            .from(Source::Own),
                         ],
                     ),
                     section(
@@ -1224,9 +1231,16 @@ pub static GROUPS: &[Group] = &[
                         &[item(
                             "privacy.reveal",
                             "Show letters as you type",
-                            Kind::Toggle(true),
+                            Kind::Toggle(false),
                         )
-                        .fixed()],
+                        .detail("In Android apps, for a moment each. Denial's own password fields have a button for it")
+                        .from(Source::Own)],
+                    ),
+                    section(
+                        "Lock screen",
+                        &[item("privacy.lock", "Notifications", Kind::Opens)
+                            .icon(Icon::Bell)
+                            .from(Source::At("notifications.lock"))],
                     ),
                 ]),
             },
@@ -1253,7 +1267,7 @@ pub static GROUPS: &[Group] = &[
                 id: "permissions",
                 title: "Permissions",
                 icon: Icon::Key,
-                summary: "Keyboard shortcut access",
+                summary: "Android apps, keyboard shortcuts",
                 content: Content::Permissions,
             },
             // The apps' remote-control answers follow the switch.
@@ -1693,6 +1707,15 @@ pub static DISPLAY_SETTINGS: &[Section] = &[
     ),
 ];
 
+/// The Permissions page's first row, over Denial's own permissions.
+pub static PERMISSION_SETTINGS: &[Section] = &[lead(&[item(
+    "permissions.android",
+    "Permissions of Android apps",
+    Kind::Opens,
+)
+.icon(Icon::Android)
+.from(Source::Own)])];
+
 pub static INPUT_DECK_CONTROLS: &[Section] = &[lead(&[
     measured(
         "displays.deck-keyboard",
@@ -1753,6 +1776,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Apps(sections)
             | Content::Android(sections)
             | Content::Monitor(sections) => sections,
+            Content::Permissions => PERMISSION_SETTINGS,
             Content::OutputConfiguration => INPUT_DECK_CONTROLS,
             Content::Display => DISPLAY_SETTINGS,
             Content::Wifi
@@ -1764,7 +1788,6 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Lights
             | Content::Color
             | Content::Input
-            | Content::Permissions
             | Content::Profile
             | Content::Environment
             | Content::Shortcuts

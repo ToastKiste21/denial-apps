@@ -248,6 +248,15 @@ opens and stops it, shows its version, dates and storage, clears its cache or
 its storage, opens Android's App info for permissions and notifications, and
 uninstalls it unless it is part of Android.
 
+Permissions and Privacy lead to what Android apps may do
+(`src/settings/rights.rs`): one row opens Android's own list of permissions
+with the apps that have each (droidloomd's `open_permissions`), or the
+Android page while Android is off or where Droidloom cannot open the list.
+On Privacy, Show letters as you type is Android's setting too
+(`show_password`, `set_show_password`): faint with the reason while Android
+is off, gone where Droidloom does not know it. It does not reach Denial's own
+password fields, which have a button for it, and the row says so.
+
 Monitor is listed only while deniald shows an enabled screen that is not
 built in (`DSI-`, `eDP-`, `LVDS-`), asked every two seconds; it leaves the
 page when the monitor goes. Scale and Refresh rate set that screen's scale
@@ -363,7 +372,7 @@ where its value lives (`src/settings/bound.rs`):
 - In Settings' own code (`src/settings/system.rs`): date and time, the
   language, Android starting.
 - Not on the phone yet: the keyboard, default apps, the ringtone, vibrating for calls, touch sounds,
-  always showing the clock and the privacy switches. They show faint, on
+  always showing the clock and the camera and microphone switches. They show faint, on
   their values, and cannot be changed. "Recently sent" says it is not
   available yet.
 - Made up: the rest. Changing one reaches nothing on the phone; the values

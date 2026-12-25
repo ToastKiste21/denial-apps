@@ -210,7 +210,9 @@ impl Settings {
             let (width, height) = self.window_pixels;
             return denial::phone_shell() && width.min(height) as f32 / self.scale >= 600.0;
         }
-        if self.idle_power_applies(item.key) == Some(false) {
+        if self.idle_power_applies(item.key) == Some(false)
+            || self.rights_apply(item.key) == Some(false)
+        {
             return false;
         }
         item.only.is_none_or(|(key, options)| {
@@ -333,6 +335,11 @@ impl Settings {
         // Accepted, the warning stays in sight.
         if item.key == "style.focusOpacity" && crate::about::opaque_windows() {
             return Some("You allowed transparent windows on a device with little memory. They can make it slow or crash it.".into());
+        }
+        if item.key == "privacy.reveal"
+            && let Some(why) = self.letters_held()
+        {
+            return Some(why);
         }
         item.detail.map(SharedString::from)
     }

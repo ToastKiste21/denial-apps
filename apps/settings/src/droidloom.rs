@@ -635,6 +635,37 @@ pub fn quick_at(socket: &Path, request: &Value, limit: Duration) -> Result<Value
     }
 }
 
+/// How long Android may take over something small it is asked to do.
+const PATIENT: Duration = Duration::from_secs(15);
+
+/// Whether Android shows a password's letters for a moment as they are
+/// typed; it must be running.
+pub fn show_password() -> Result<bool, Silence> {
+    let answer = quick_at(
+        Path::new(SOCKET),
+        &json!({"command": "show_password"}),
+        PATIENT,
+    )?;
+    answer["show_password"]
+        .as_bool()
+        .ok_or_else(|| Silence::Refused("Droidloom did not answer".to_owned()))
+}
+
+pub fn set_show_password(on: bool) -> Result<(), Silence> {
+    let request = json!({"command": "set_show_password", "enabled": on});
+    quick_at(Path::new(SOCKET), &request, PATIENT).map(drop)
+}
+
+/// Opens Android's list of permissions with the apps that have each.
+pub fn open_permissions() -> Result<(), Silence> {
+    quick_at(
+        Path::new(SOCKET),
+        &json!({"command": "open_permissions"}),
+        PATIENT,
+    )
+    .map(drop)
+}
+
 /// Whether Droidloom has a cell set up on this machine.
 pub fn set_up() -> bool {
     static CELL: crate::presence::Presence = crate::presence::Presence::new(SPEC);

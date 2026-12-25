@@ -127,12 +127,14 @@ impl Settings {
             "time.auto" => self.clock.as_ref().is_some_and(|clock| clock.network),
             "android.run" => self.installed.droidloom,
             "notifications.pushEnabled" => self.push.as_ref().is_some_and(|push| push.enabled),
+            "privacy.reveal" => self.letters_on(),
             _ => false,
         }
     }
 
     pub(super) fn own_flip(&mut self, item: &'static Item, cx: &mut Context<Self>) {
         match item.key {
+            "privacy.reveal" => self.flip_letters(cx),
             "notifications.pushEnabled" => {
                 let Some(state) = self.push.as_mut() else {
                     return self.note(tr("No push service installed"), cx);
@@ -360,6 +362,7 @@ impl Settings {
             "notifications.pushStatus" => {
                 Some(crate::push::format_status(self.push.as_ref()).into())
             }
+            "permissions.android" | "privacy.android" => Some(self.rights_shown()),
             "language.layout" => {
                 let names: Vec<_> =
                     language::selected_keyboard_layouts(self.kept("keyboard.layouts"))
@@ -414,6 +417,7 @@ impl Settings {
                 self.open(Screen::SuggestionLanguages, window, cx);
             }
             "style.lockLayout" => self.edit_lock_screen(cx),
+            "permissions.android" | "privacy.android" => self.open_rights(window, cx),
             _ => {}
         }
     }

@@ -1,5 +1,6 @@
 //! Apps' answers to Denial's permissions in the portal permission store:
-//! keyboard-shortcut inhibition on the Permissions page, location on the
+//! keyboard-shortcut inhibition on the Permissions page, under the row that
+//! leads to what Android apps may do (`rights`), location on the
 //! Location page, remote control through the RemoteDesktop portal on the
 //! Remote control page.
 
@@ -14,6 +15,7 @@ use zbus::zvariant::OwnedValue;
 use zbus::{Connection, MatchRule, MessageStream};
 
 use super::{Dialog, Layer, Settings};
+use crate::catalog::PERMISSION_SETTINGS;
 
 const SERVICE: &str = "org.freedesktop.impl.portal.PermissionStore";
 const PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
@@ -190,7 +192,8 @@ impl Settings {
     }
 
     pub(super) fn permissions_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
-        let mut parts = vec![self.chip_row("Keyboard shortcut access")];
+        let mut parts = self.page(PERMISSION_SETTINGS, layer, cx);
+        parts.push(self.chip_row("Keyboard shortcut access"));
         let description = "Allowed apps can receive keys Denial uses for its shortcuts, such as Super, while focused.";
         let label = self.permission_status().unwrap_or("Keyboard shortcuts");
         parts.push(island(&self.look).child(self.row(

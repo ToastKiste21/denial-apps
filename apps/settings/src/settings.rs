@@ -39,6 +39,7 @@ mod position;
 mod power;
 mod profile;
 mod quiet;
+mod rights;
 mod shortcuts;
 mod system;
 mod wallpapers;
@@ -886,6 +887,7 @@ pub struct Settings {
     wallpapers: Wallpapers,
     bluetooth: Bluetooth,
     nfc: nfc::Nfc,
+    rights: rights::Rights,
     android: android::Android,
     app_info: app_info::AppInfo,
     /// The monitor beside the phone, read every few seconds; None without
@@ -1252,6 +1254,7 @@ impl Settings {
             _unlocking: Task::ready(()),
             bluetooth: Bluetooth::default(),
             nfc: nfc::Nfc::default(),
+            rights: rights::Rights::default(),
             android: android::Android::default(),
             app_info: app_info::AppInfo::default(),
             monitor: None,
@@ -1514,6 +1517,7 @@ impl Settings {
         self.follow_push(cx);
         self.follow_traffic(cx);
         self.follow_nfc(cx);
+        self.follow_rights(cx);
         self.follow_android(cx);
         self.follow_app_info(cx);
         if self.screen.is_page("storage") {
