@@ -2,12 +2,14 @@
 //!
 //! Only ticks while actively running (~30 Hz for centiseconds + sweep hand),
 //! emitting zero frames while paused or reset. Recorded laps render in a
-//! virtual `island_list` highlighting fastest and slowest splits.
+//! virtual `island_list` highlighting fastest and slowest splits. Every press
+//! is saved, so that the stopwatch runs on without the window.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use denial_clock::schedule::format_stopwatch_ms;
+use denial_clock::stopwatch::{Moment, Stopwatch, stopwatch_path};
 use denial_look::mobile::{CONTENT_EDGE, ISLAND_GAP, TOUCH};
 use denial_look::words::{fill, tr};
 use denial_look::{Look, Tween, ease_out_cubic, motion as look_motion};
@@ -23,10 +25,20 @@ use crate::haptics::Haptics;
 
 struct LapEntry {
     number: usize,
-    split_ms: u64,
     split_text: String,
     total_text: String,
     appear: Option<Tween>,
+}
+
+impl LapEntry {
+    fn new(number: usize, lap_ms: u64, total_ms: u64, appear: Option<Tween>) -> Self {
+        Self {
+            number,
+            split_text: format_stopwatch_ms(lap_ms),
+            total_text: format_stopwatch_ms(total_ms),
+            appear,
+        }
+    }
 }
 
 pub struct StopwatchView {
@@ -35,89 +47,116 @@ pub struct StopwatchView {
     pub top_pad: f32,
     pub bottom_pad: f32,
     haptics: Haptics,
-    accumulated_ms: u64,
-    started: Option<Instant>,
+    watch: Stopwatch,
+    /// The laps of `watch` as their rows show them.
     laps: Vec<LapEntry>,
     fastest_idx: Option<usize>,
     slowest_idx: Option<usize>,
     lap_list: ListState,
     ticker: Option<Task<()>>,
+    /// Writes the last press; the next waits for it.
+    saving: Option<Task<()>>,
 }
 
 impl StopwatchView {
-    pub fn new(look: Rc<Look>, haptics: Haptics) -> Self {
-        Self {
+    pub fn new(look: Rc<Look>, haptics: Haptics, cx: &mut Context<Self>) -> Self {
+        let watch = Stopwatch::load(&stopwatch_path());
+        // From the oldest on, each shows what the laps up to it add up to.
+        let mut total = 0;
+        let mut laps: Vec<LapEntry> = watch
+            .laps
+            .iter()
+            .rev()
+            .zip(1..)
+            .map(|(&lap, number)| {
+                total += lap;
+                LapEntry::new(number, lap, total, None)
+            })
+            .collect();
+        laps.reverse();
+        let mut view = Self {
             look,
             wide: false,
             top_pad: 0.0,
             bottom_pad: 0.0,
             haptics,
-            accumulated_ms: 0,
-            started: None,
-            laps: Vec::new(),
+            lap_list: list_state(laps.len()),
+            watch,
+            laps,
             fastest_idx: None,
             slowest_idx: None,
-            lap_list: list_state(0),
             ticker: None,
+            saving: None,
+        };
+        view.recompute_extrema();
+        if view.is_running() {
+            view.start_ticker(cx);
         }
+        view
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let watch = self.watch.clone();
+        let before = self.saving.take();
+        self.saving = Some(cx.background_spawn(async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            if let Err(error) = watch.save(&stopwatch_path()) {
+                eprintln!("clock: saving the stopwatch: {error}");
+            }
+        }));
     }
 
     pub fn is_running(&self) -> bool {
-        self.started.is_some()
+        self.watch.started.is_some()
     }
 
     pub fn elapsed_ms(&self) -> u64 {
-        let live = self.started.map_or(0, |s| s.elapsed().as_millis() as u64);
-        self.accumulated_ms.saturating_add(live)
+        if self.is_running() {
+            self.watch.elapsed_ms(&Moment::now())
+        } else {
+            self.watch.counted_ms
+        }
     }
 
     pub fn toggle_run(&mut self, cx: &mut Context<Self>) {
         self.haptics.click();
-        if let Some(started) = self.started.take() {
-            self.accumulated_ms = self
-                .accumulated_ms
-                .saturating_add(started.elapsed().as_millis() as u64);
-            self.ticker = None;
-        } else {
-            self.started = Some(Instant::now());
+        self.watch.start_or_stop(Moment::now());
+        if self.is_running() {
             self.start_ticker(cx);
+        } else {
+            self.ticker = None;
         }
+        self.save(cx);
         cx.notify();
     }
 
     pub fn record_lap(&mut self, cx: &mut Context<Self>) {
-        if self.started.is_none() {
+        if !self.is_running() {
             return;
         }
         self.haptics.tick();
-        let total = self.elapsed_ms();
-        let prev_total: u64 = self.laps.iter().map(|l| l.split_ms).sum();
-        let split = total.saturating_sub(prev_total);
-        let number = self.laps.len() + 1;
+        let (lap, total) = self.watch.lap(&Moment::now());
+        let number = self.watch.laps.len();
+        let appear = Some(self.look.tween(look_motion::NEW_MESSAGE));
         // Newest lap first in display order.
-        self.laps.insert(
-            0,
-            LapEntry {
-                number,
-                split_ms: split,
-                split_text: format_stopwatch_ms(split),
-                total_text: format_stopwatch_ms(total),
-                appear: Some(self.look.tween(look_motion::NEW_MESSAGE)),
-            },
-        );
+        self.laps
+            .insert(0, LapEntry::new(number, lap, total, appear));
+        self.save(cx);
         self.recompute_extrema();
         keep_count(&self.lap_list, self.laps.len());
         cx.notify();
     }
 
     pub fn reset(&mut self, cx: &mut Context<Self>) {
-        if self.accumulated_ms == 0 && self.laps.is_empty() && self.started.is_none() {
+        if self.watch.is_reset() {
             return;
         }
         self.haptics.tick();
-        self.started = None;
+        self.watch = Stopwatch::default();
+        self.save(cx);
         self.ticker = None;
-        self.accumulated_ms = 0;
         self.laps.clear();
         self.fastest_idx = None;
         self.slowest_idx = None;
@@ -133,11 +172,12 @@ impl StopwatchView {
         }
         let mut fast = 0usize;
         let mut slow = 0usize;
-        for (i, lap) in self.laps.iter().enumerate() {
-            if lap.split_ms < self.laps[fast].split_ms {
+        let laps = &self.watch.laps;
+        for (i, lap) in laps.iter().enumerate() {
+            if *lap < laps[fast] {
                 fast = i;
             }
-            if lap.split_ms > self.laps[slow].split_ms {
+            if *lap > laps[slow] {
                 slow = i;
             }
         }
@@ -158,7 +198,7 @@ impl StopwatchView {
                     .await;
                 let keep = this
                     .update(cx, |view, cx| {
-                        if view.started.is_some() {
+                        if view.is_running() {
                             cx.notify();
                             true
                         } else {

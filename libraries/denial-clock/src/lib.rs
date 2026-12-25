@@ -6,6 +6,7 @@ pub mod audio;
 pub mod dbus;
 pub mod model;
 pub mod schedule;
+pub mod stopwatch;
 pub mod tz;
 pub mod words;
 

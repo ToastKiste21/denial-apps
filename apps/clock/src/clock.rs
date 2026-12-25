@@ -204,7 +204,7 @@ impl Clock {
             v.set_timers(initial_snapshot.timers.clone(), cx);
             v
         });
-        let stopwatch = cx.new(|_| StopwatchView::new(look.clone(), haptics.clone()));
+        let stopwatch = cx.new(|cx| StopwatchView::new(look.clone(), haptics.clone(), cx));
         let ringing_view = cx.new(|cx| {
             let mut v = RingingView::new(look.clone(), twenty_four);
             v.set_alerts(initial_snapshot.ringing.clone(), cx);
