@@ -158,7 +158,8 @@ Denial's control socket (`$DENIAL_SOCKET`, else
 docs/protocol/control-v1.md). The page has the panel's brightness, with the
 switch for automatic brightness right under it where steinerd reads a light
 sensor (`display.automaticBrightness`), the dark or light appearance, when the idle screen turns off (from 30 seconds, or
-never), and the refresh rate. Appearance and timeout live in Denial's
+never), the refresh rate, and how large apps and the shell are drawn.
+Appearance and timeout live in Denial's
 settings document: Settings changes them with `settings.document.apply` and
 follows them with `settings.document.subscribe`. Brightness and the refresh
 rate are read again every second while the page shows, since the shade

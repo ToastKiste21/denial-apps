@@ -2080,6 +2080,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Volume, vibration", "音量、振动"),
     ("Do not disturb, sound, lock screen", "勿扰、声音、锁屏"),
     ("Screen timeout, power button", "熄屏时间、电源键"),
+    // The shell's size on the Display page.
+    (
+        "Quick settings, notifications, lock screen",
+        "快捷设置、通知、锁屏",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -5182,6 +5187,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Screen timeout, power button",
         "Bildschirmabschaltung, Ein-/Aus-Taste",
+    ),
+    // The shell's size on the Display page.
+    (
+        "Quick settings, notifications, lock screen",
+        "Schnelleinstellungen, Benachrichtigungen, Sperrbildschirm",
     ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),

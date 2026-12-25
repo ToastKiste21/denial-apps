@@ -245,6 +245,8 @@ pub fn phone_shell() -> bool {
 pub struct Output {
     pub monitor_id: i64,
     pub name: String,
+    /// Device pixels per logical pixel.
+    pub scale: f64,
     /// The current refresh rate, and the ones its resolution offers, in
     /// millihertz.
     pub rate: u32,
@@ -727,6 +729,7 @@ impl Link {
             Output {
                 monitor_id: output["monitor_id"].as_i64().unwrap_or(0),
                 name: output["name"].as_str().unwrap_or_default().to_owned(),
+                scale: output["scale"].as_f64().unwrap_or(1.0),
                 rate,
                 rates,
             }

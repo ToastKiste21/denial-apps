@@ -36,7 +36,8 @@ const SCREEN_OFF: [Option<u32>; 7] = [
 
 impl Settings {
     /// The Display page's islands, top to bottom: brightness, appearance,
-    /// then the screen's timeout, refresh rate and app size.
+    /// then the screen's timeout, refresh rate and the sizes of apps and
+    /// shell.
     pub(super) fn display_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let display = &self.denial;
         if !display.read {
@@ -120,7 +121,7 @@ impl Settings {
                 None,
                 "App size",
                 Some("Apps opened after a change".into()),
-                (false, true),
+                (false, display.output.is_none()),
             )
             .child(self.value(percent(self.app_size())))
             .child(self.chevron());
@@ -128,6 +129,26 @@ impl Settings {
             screen
                 .child(self.separator(0.))
                 .child(self.live(size, live, cx, |this, _, cx| this.choose_app_size(cx)));
+        // What is not an app grows apart from them.
+        if let Some(output) = &display.output {
+            let (name, scale) = (output.name.clone(), output.scale);
+            let size = self
+                .row(
+                    "display.shell",
+                    None,
+                    "Shell size",
+                    Some("Quick settings, notifications, lock screen".into()),
+                    (false, true),
+                )
+                .child(self.value(self.shell_size_label(&output.name, output.scale)))
+                .child(self.chevron());
+            screen = screen.child(self.separator(0.)).child(self.live(
+                size,
+                live,
+                cx,
+                move |this, _, cx| this.choose_shell_size(name.clone(), scale, cx),
+            ));
+        }
         parts.push(screen);
         // Each section shows only where the device has what it needs.
         parts.extend(self.page(crate::catalog::DISPLAY_SETTINGS, layer, cx));

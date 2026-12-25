@@ -25,12 +25,12 @@ const SHELL_SCALES: &str = "appearance.shellScales";
 /// The shell sizes offered beside the default.
 const SHELL_SIZES: [f64; 8] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0];
 
-/// The shell's own scale on `output` until one is set, as the shell takes
-/// it: larger on a built-in panel whose scale came from its density, where
-/// the desktop's sizes come out small. Keep it equal to Denial's
-/// `ShellScale.handheldPanel`.
-fn automatic_shell_size(output: &ConfiguredOutput) -> f64 {
-    if output.name.starts_with("DSI-") && output.scale > 1.0 {
+/// The shell's own scale on the display `name` at `scale` until one is set,
+/// as the shell takes it: larger on a built-in panel whose scale came from
+/// its density, where the desktop's sizes come out small. Keep it equal to
+/// Denial's `ShellScale.handheldPanel`.
+fn automatic_shell_size(name: &str, scale: f64) -> f64 {
+    if name.starts_with("DSI-") && scale > 1.0 {
         1.25
     } else {
         1.0
@@ -310,15 +310,16 @@ impl Settings {
                         |this, _, cx| this.choose_output_scale(cx),
                     ));
             }
+            let (name, scale) = (output.name.clone(), output.scale);
             individual = individual
                 .child(self.separator(0.))
                 .child(self.output_option(
                     "output-shell-size",
                     "Shell size",
-                    self.shell_size_label(output),
+                    self.shell_size_label(&output.name, output.scale),
                     edit,
                     cx,
-                    |this, _, cx| this.choose_shell_size(cx),
+                    move |this, _, cx| this.choose_shell_size(name.clone(), scale, cx),
                 ));
             if capabilities.transform {
                 individual = individual
@@ -650,35 +651,31 @@ impl Settings {
         );
     }
 
-    /// The shell's own scale on `output`, as Denial keeps it: None until one
-    /// is set, and the shell then takes its own default.
-    fn shell_size(&self, output: &ConfiguredOutput) -> Option<f64> {
-        self.kept(&format!("{SHELL_SCALES}.{}", output.name))
+    /// The shell's own scale on the display `name`, as Denial keeps it: None
+    /// until one is set, and the shell then takes its own default.
+    fn shell_size(&self, name: &str) -> Option<f64> {
+        self.kept(&format!("{SHELL_SCALES}.{name}"))
             .and_then(serde_json::Value::as_f64)
     }
 
-    fn shell_size_label(&self, output: &ConfiguredOutput) -> SharedString {
-        match self.shell_size(output) {
-            Some(scale) => percent(scale),
+    pub(super) fn shell_size_label(&self, name: &str, scale: f64) -> SharedString {
+        match self.shell_size(name) {
+            Some(size) => percent(size),
             None => fill(
                 "Default, {size}",
-                &[("size", &percent(automatic_shell_size(output)))],
+                &[("size", &percent(automatic_shell_size(name, scale)))],
             )
             .into(),
         }
     }
 
     /// How large the shell's bar, panels, menus and window frames are on the
-    /// selected display, beside its scale: Denial's
+    /// display `name`, beside its own `scale`: Denial's
     /// `appearance.shellScales`, by output name. It takes effect at once and
     /// is not part of the configuration Apply submits.
-    fn choose_shell_size(&mut self, cx: &mut Context<Self>) {
-        let Some(output) = self.output_modes.selected() else {
-            return;
-        };
-        let name = output.name.clone();
-        let current = self.shell_size(output);
-        let automatic = automatic_shell_size(output);
+    pub(super) fn choose_shell_size(&mut self, name: String, scale: f64, cx: &mut Context<Self>) {
+        let current = self.shell_size(&name);
+        let automatic = automatic_shell_size(&name, scale);
         let choices = std::iter::once((
             None,
             fill("Default, {size}", &[("size", &percent(automatic))]).into(),
