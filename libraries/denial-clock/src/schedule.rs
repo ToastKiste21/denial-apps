@@ -335,6 +335,36 @@ mod tests {
         );
     }
 
+    /// Every day for a year, an alarm rings once and at its time, also in the
+    /// two nights the clocks change.
+    #[test]
+    fn daily_alarm_rings_once_a_day_over_the_clock_changes() {
+        let berlin = |epoch| tz::zone_datetime("Europe/Berlin", epoch);
+        let to_epoch = |y, m, d, h, min, s| tz::civil_to_epoch(berlin, y, m, d, h, min, s);
+        let start = utc_epoch(2026, 6, 1, 0, 0, 0);
+        if berlin(start).utc_offset_secs != 7200 {
+            return; // No timezone data here.
+        }
+        for (hour, minute) in [(2u8, 30u8), (7, 0)] {
+            let mut alarm = Alarm::new("1".into(), hour, minute);
+            alarm.days = WeekdaySet::EVERY_DAY.0;
+            let mut last = start;
+            let mut odd = Vec::new();
+            for day in 1..=365 {
+                let next = next_alarm_fire_with(&alarm, last, berlin, to_epoch).unwrap();
+                let shown = berlin(next);
+                assert_eq!(shown.date_days(), berlin(start).date_days() + day - 1);
+                if (shown.hour, shown.minute) != (hour, minute) {
+                    odd.push(format_time(shown.hour, shown.minute, true));
+                }
+                last = next;
+            }
+            // Only the time the clocks leave out in March moves.
+            let expected: &[&str] = if hour == 2 { &["03:30"] } else { &[] };
+            assert_eq!(odd, expected);
+        }
+    }
+
     #[test]
     fn snoozed_alarm_takes_precedence() {
         let now = utc_epoch(2026, 12, 22, 7, 0, 0);
