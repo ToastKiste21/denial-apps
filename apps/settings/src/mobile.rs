@@ -52,6 +52,56 @@ impl Modem {
     }
 }
 
+/// How starting the modem went, on a phone that starts it with a service of
+/// its own: it says so in a file, `state=…` among its lines, which Denial's
+/// shell reads as well. Before the modem is ready dmail does not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    Starting,
+    Ready,
+    /// It starts in a few minutes, by itself.
+    Waiting,
+    /// Switched off in the system's configuration.
+    Off,
+    /// Kept off after a fault, until someone releases it.
+    Blocked,
+    /// The phone came up to charge, which starts no modem.
+    Charging,
+    /// None since this start of the phone.
+    Failed,
+    Stopped,
+}
+
+impl Start {
+    /// From the file's lines; None when they name no state. A word not
+    /// known counts as failed, as in the shell.
+    fn parse(text: &str) -> Option<Self> {
+        let value = |key: &str| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .map(str::trim)
+        };
+        Some(match value("state")? {
+            "starting" => Start::Starting,
+            "ready" => Start::Ready,
+            "waiting" => Start::Waiting,
+            "off" => Start::Off,
+            "blocked" => Start::Blocked,
+            "stopped" => Start::Stopped,
+            _ if value("reason") == Some("charging") => Start::Charging,
+            _ => Start::Failed,
+        })
+    }
+}
+
+/// How the modem's start went; None where nothing says.
+pub fn start() -> Option<Start> {
+    let folder = std::env::var_os("DENIAL_MODEM_START_DIR")
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "/run/opal-modem-state".into());
+    Start::parse(&std::fs::read_to_string(std::path::Path::new(&folder).join("state")).ok()?)
+}
+
 /// Where mobile data is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Data {
@@ -371,6 +421,24 @@ async fn changes(bus: &Connection, interface: &str) -> zbus::Result<MessageStrea
         .arg(0, interface)?
         .build();
     MessageStream::for_match_rule(rule, bus, Some(64)).await
+}
+
+#[cfg(test)]
+#[test]
+fn the_modems_start_reads_from_its_file() {
+    let file = |state: &str, reason: &str| {
+        Start::parse(&format!(
+            "version=1\nstate={state}\nsince=7\nreason={reason}\n"
+        ))
+    };
+    assert_eq!(file("ready", ""), Some(Start::Ready));
+    assert_eq!(file("blocked", "blocked"), Some(Start::Blocked));
+    assert_eq!(file("off", "disabled"), Some(Start::Off));
+    assert_eq!(file("failed", "died"), Some(Start::Failed));
+    assert_eq!(file("failed", "charging"), Some(Start::Charging));
+    assert_eq!(file("something-new", ""), Some(Start::Failed));
+    assert_eq!(Start::parse(""), None);
+    assert_eq!(Start::parse("version=1\n"), None);
 }
 
 #[cfg(test)]

@@ -5,10 +5,14 @@ use gpui::Context;
 
 use super::Settings;
 use super::hotspot::HotspotPage;
+use crate::mobile;
 
 #[derive(Default)]
 pub(super) struct Links {
     pub hotspot: HotspotPage,
+    /// How the modem's start went, where the phone says; read with each
+    /// change of dmail's, and every two seconds while Mobile network shows.
+    pub modem: Option<mobile::Start>,
 }
 
 impl Settings {

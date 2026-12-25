@@ -111,6 +111,11 @@ shows); how many sessions the network ended and why the last one went. Then
 three ways back, smallest first: reconnect mobile data (`Data1.Reconnect`),
 restart the radio (`Modem1.RestartRadio`) and start the modem over
 (`Modem1.Restart`, also the way out of "The modem stopped").
+A phone that starts its modem with a service of its own may say how that
+went in a file (`state` in `DENIAL_MODEM_START_DIR`, else
+`/run/opal-modem-state`, the one Denial's shell reads): the page then says
+why there is no modem, which dmail cannot, and whether the modem is locked
+after a fault. It offers no way to release it.
 The bus is open to root and the `dmail` group only. dmail has no roaming,
 network type, APN or airplane mode settings yet, so the page has none.
 

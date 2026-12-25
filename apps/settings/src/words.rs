@@ -1543,6 +1543,40 @@ pub static CHINESE: &[(&str, &str)] = &[
         "还没有人用这部手机试过紧急呼叫。如果有别的电话，请使用那部电话",
     ),
     ("For messages and data", "用于信息和数据"),
+    // The modem's start and its lock.
+    ("Modem lock", "调制解调器锁"),
+    ("Not locked", "未锁定"),
+    ("Active", "已启用"),
+    ("Modem locked", "调制解调器已锁定"),
+    (
+        "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+        "调制解调器出现故障，或手机连续两次未正常关机。为避免再次崩溃，调制解调器会保持关闭，重启后也一样。请先查看日志，再用电脑解除锁定",
+    ),
+    (
+        "After a fault the modem would stay off, so that it does not crash the phone again and again",
+        "出现故障后，调制解调器会保持关闭，以免手机反复崩溃",
+    ),
+    (
+        "The modem starts by itself in a few minutes",
+        "调制解调器将在几分钟后自动启动",
+    ),
+    (
+        "The modem is switched off in the system",
+        "调制解调器已在系统中关闭",
+    ),
+    (
+        "The modem is locked after a fault",
+        "调制解调器因故障被锁定",
+    ),
+    (
+        "The phone came up to charge, without the modem. Restart it",
+        "手机以充电模式启动，未启动调制解调器。请重新启动",
+    ),
+    (
+        "The modem did not start. Restarting the phone can help",
+        "调制解调器未能启动。重启手机可能有帮助",
+    ),
+    ("The modem was stopped", "调制解调器已停止"),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4560,6 +4594,40 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Mit diesem Handy hat noch nie jemand einen Notruf ausprobiert. Ist ein anderes Telefon da, nimm das",
     ),
     ("For messages and data", "Für Nachrichten und Daten"),
+    // The modem's start and its lock.
+    ("Modem lock", "Schutzsperre"),
+    ("Not locked", "Keine"),
+    ("Active", "Aktiv"),
+    ("Modem locked", "Modem gesperrt"),
+    (
+        "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+        "Das Modem hatte einen Fehler, oder das Handy ging zweimal ohne Herunterfahren aus. Damit es nicht wieder abstürzt, bleibt das Modem aus, auch nach einem Neustart. Erst ins Protokoll sehen, dann am Computer freigeben",
+    ),
+    (
+        "After a fault the modem would stay off, so that it does not crash the phone again and again",
+        "Nach einem Fehler bliebe das Modem aus, damit es das Handy nicht immer wieder abstürzen lässt",
+    ),
+    (
+        "The modem starts by itself in a few minutes",
+        "Das Modem startet in ein paar Minuten von selbst",
+    ),
+    (
+        "The modem is switched off in the system",
+        "Das Modem ist im System abgeschaltet",
+    ),
+    (
+        "The modem is locked after a fault",
+        "Das Modem ist nach einem Fehler gesperrt",
+    ),
+    (
+        "The phone came up to charge, without the modem. Restart it",
+        "Das Handy ist im Lademodus gestartet, ohne Modem. Starte es neu",
+    ),
+    (
+        "The modem did not start. Restarting the phone can help",
+        "Das Modem ist nicht gestartet. Ein Neustart des Handys kann helfen",
+    ),
+    ("The modem was stopped", "Das Modem wurde angehalten"),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),
     ("Needed by {plugins}", "Benötigt von {plugins}"),

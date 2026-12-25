@@ -11,11 +11,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look_gpui::{Icon, island};
-use gpui::{Context, Div, SharedString, Window, prelude::*, px};
+use gpui::{Context, Div, SharedString, Stateful, Window, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Settings};
-use crate::mobile::{self, Calls, Data, Link, Modem, Refusal};
+use crate::mobile::{self, Calls, Data, Link, Modem, Refusal, Start};
 use crate::{about, catalog, clock, wifi};
 
 /// How often the page reads the data link's traffic while it shows.
@@ -76,11 +76,14 @@ impl Settings {
             return Vec::new();
         }
         if mobile.link.is_none() {
-            return vec![self.missing(
-                Icon::Network,
-                "Mobile network is not available",
+            let why = self.links.modem.map_or(
                 "dmail, the modem service, does not run on this phone",
-            )];
+                standing,
+            );
+            let mut parts =
+                vec![self.missing(Icon::Network, "Mobile network is not available", why)];
+            parts.extend(self.modem_lock().map(|lock| island(&self.look).child(lock)));
+            return parts;
         }
         let live = layer.live();
         let state = &mobile.state;
@@ -311,7 +314,36 @@ impl Settings {
 
         parts.push(self.chip_row("If the network goes away"));
         parts.push(self.recovery_island(live, cx));
+        parts.extend(self.modem_lock().map(|lock| island(&self.look).child(lock)));
         parts
+    }
+
+    /// Whether the modem is kept off after a fault, why and what to do,
+    /// where the phone says. Releasing it is not offered: a sick modem
+    /// would only be started again and again.
+    fn modem_lock(&self) -> Option<Stateful<Div>> {
+        let locked = self.links.modem? == Start::Blocked;
+        let (state, detail) = if locked {
+            (
+                "Active",
+                "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+            )
+        } else {
+            (
+                "Not locked",
+                "After a fault the modem would stay off, so that it does not crash the phone again and again",
+            )
+        };
+        Some(
+            self.row(
+                "modem-lock",
+                Some(Icon::Shield),
+                "Modem lock",
+                Some(detail.into()),
+                (true, true),
+            )
+            .child(self.value(state)),
+        )
     }
 
     /// Whether calls work, and that nobody has tried an emergency call,
@@ -432,6 +464,7 @@ impl Settings {
                 let taken = this.update(cx, |view, cx| {
                     let mobile = &mut view.mobile;
                     mobile.traffic = mobile::traffic(&mobile.state.interface);
+                    view.links.modem = mobile::start();
                     cx.notify();
                 });
                 if taken.is_err() {
@@ -449,7 +482,11 @@ impl Settings {
             return None;
         }
         if mobile.link.is_none() {
-            return Some("Not available".into());
+            return Some(match self.links.modem {
+                Some(Start::Blocked) => "Modem locked".into(),
+                Some(Start::Starting) => "Starting…".into(),
+                _ => "Not available".into(),
+            });
         }
         Some(match state.modem {
             Modem::Off | Modem::Starting => "Starting…".into(),
@@ -533,6 +570,19 @@ impl Settings {
                 ),
             });
         });
+    }
+}
+
+/// Why there is no dmail, by how the modem's start went.
+fn standing(start: Start) -> &'static str {
+    match start {
+        Start::Starting | Start::Ready => "Starting the modem…",
+        Start::Waiting => "The modem starts by itself in a few minutes",
+        Start::Off => "The modem is switched off in the system",
+        Start::Blocked => "The modem is locked after a fault",
+        Start::Charging => "The phone came up to charge, without the modem. Restart it",
+        Start::Failed => "The modem did not start. Restarting the phone can help",
+        Start::Stopped => "The modem was stopped",
     }
 }
 

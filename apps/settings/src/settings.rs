@@ -1366,7 +1366,10 @@ impl Settings {
                 mobile.traffic = mobile::traffic(&mobile.state.interface);
                 mobile.link = link;
                 mobile.read = true;
-                catalog::set_mobile(mobile.link.is_some());
+                // A modem that did not start has no dmail, and the page
+                // says why.
+                view.links.modem = mobile::start();
+                catalog::set_mobile(view.mobile.link.is_some() || view.links.modem.is_some());
                 cx.notify();
             });
             if taken.is_err() {
