@@ -213,6 +213,8 @@ impl Settings {
             })),
         );
 
+        parts.extend(self.data_use_island(live, cx));
+
         let mut network: Vec<Info> = Vec::new();
         if state.modem == Modem::Registered {
             if let Some(technology) = state.technology() {

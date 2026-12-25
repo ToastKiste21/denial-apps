@@ -1594,6 +1594,34 @@ pub static CHINESE: &[(&str, &str)] = &[
         "As the charging chip takes it. On some phones a charger shows as a computer too",
         "由充电芯片识别。在某些手机上，充电器也会显示为电脑",
     ),
+    // Mobile data used.
+    ("Data used", "已用流量"),
+    ("Used since {day}", "自 {day} 起已使用"),
+    (
+        "Received {received}, sent {sent}. Your provider may count a little differently",
+        "接收 {received}，发送 {sent}。运营商的统计可能略有不同",
+    ),
+    ("Data is not being counted", "未在统计流量"),
+    (
+        "The service denial-data-use does not run",
+        "服务 denial-data-use 未运行",
+    ),
+    ("First day of the month", "每月起始日"),
+    (
+        "When your plan's data starts afresh",
+        "套餐流量重新计算的日子",
+    ),
+    ("Warn at", "达到时提醒"),
+    ("A notification, once a month", "每月一次通知"),
+    ("Switch off at", "达到时关闭"),
+    (
+        "Mobile data goes off by itself. You can turn it on again",
+        "移动数据会自动关闭。你可以重新打开",
+    ),
+    (
+        "In GB, such as 5 or 7.5. Leave it empty to switch this off",
+        "以 GB 为单位，例如 5 或 7.5。留空即关闭",
+    ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4664,6 +4692,40 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "As the charging chip takes it. On some phones a charger shows as a computer too",
         "So meldet es der Ladechip. Auf manchen Handys erscheint auch ein Netzteil als Computer",
+    ),
+    // Mobile data used.
+    ("Data used", "Datenverbrauch"),
+    ("Used since {day}", "Verbraucht seit {day}"),
+    (
+        "Received {received}, sent {sent}. Your provider may count a little differently",
+        "Empfangen {received}, gesendet {sent}. Dein Anbieter zählt vielleicht etwas anders",
+    ),
+    (
+        "Data is not being counted",
+        "Der Verbrauch wird nicht gezählt",
+    ),
+    (
+        "The service denial-data-use does not run",
+        "Der Dienst denial-data-use läuft nicht",
+    ),
+    ("First day of the month", "Starttag im Monat"),
+    (
+        "When your plan's data starts afresh",
+        "Wenn dein Tarif neu anfängt",
+    ),
+    ("Warn at", "Warnen ab"),
+    (
+        "A notification, once a month",
+        "Eine Benachrichtigung, einmal im Monat",
+    ),
+    ("Switch off at", "Abschalten bei"),
+    (
+        "Mobile data goes off by itself. You can turn it on again",
+        "Mobile Daten gehen dann von selbst aus. Du kannst sie wieder einschalten",
+    ),
+    (
+        "In GB, such as 5 or 7.5. Leave it empty to switch this off",
+        "In GB, zum Beispiel 5 oder 7,5. Leer lassen zum Ausschalten",
     ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),

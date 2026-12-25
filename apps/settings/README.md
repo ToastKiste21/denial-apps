@@ -111,6 +111,11 @@ shows); how many sessions the network ended and why the last one went. Then
 three ways back, smallest first: reconnect mobile data (`Data1.Reconnect`),
 restart the radio (`Modem1.RestartRadio`) and start the modem over
 (`Modem1.Restart`, also the way out of "The modem stopped").
+Under the SIM stands the data used this month (`src/settings/data_use.rs`),
+as `denial-data-use` counts it (`libraries/denial-data-use`), with the day
+the month begins, an amount to be told at and one to switch mobile data off
+at, both off until set. While that service does not run the page says that
+nothing is counted, and offers none of them.
 A phone that starts its modem with a service of its own may say how that
 went in a file (`state` in `DENIAL_MODEM_START_DIR`, else
 `/run/opal-modem-state`, the one Denial's shell reads): the page then says

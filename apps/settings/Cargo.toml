@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 async-channel = "2.5"
 async-io = "2.6"
+# What denial-data-use counted, and what it warns of.
+denial-data-use = { path = "../../libraries/denial-data-use" }
 denial-look = { path = "../../libraries/denial-look" }
 # The plugin manager, run here: Settings starts no program for it.
 denial-plugins = { path = "../../libraries/denial-plugins" }
@@ -33,7 +35,12 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # needs Phonewave. What follows is that workspace's, kept the same as the
 # repository root's.
 [workspace]
-members = [".", "../polkit", "../../libraries/denial-plugins"]
+members = [
+    ".",
+    "../polkit",
+    "../../libraries/denial-data-use",
+    "../../libraries/denial-plugins",
+]
 
 [profile.release]
 lto = "thin"

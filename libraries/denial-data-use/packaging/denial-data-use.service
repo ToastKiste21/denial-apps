@@ -1,0 +1,14 @@
+[Unit]
+Description=Denial: counts mobile data for Settings
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.denialwm.DataUse
+ExecStart=/usr/lib/denial-apps/denial-data-use
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

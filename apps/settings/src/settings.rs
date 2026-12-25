@@ -12,6 +12,7 @@ mod call_volume;
 mod cellular;
 mod color;
 mod cursor;
+mod data_use;
 mod default_apps;
 mod developer;
 mod devices;
