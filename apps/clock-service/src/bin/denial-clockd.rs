@@ -1249,17 +1249,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Reconcile ringing side effects (audio, haptics, screen wake, inhibitors, notification).
-        reconcile_ringing(
-            &mut daemon,
-            wake_proxy.as_ref(),
-            screensaver.as_ref(),
-            haptics.as_ref(),
-            notifications.as_ref(),
-            &session,
-            system.as_ref(),
-            launch_ringing_ui,
-        )
-        .await;
+        let services = Services {
+            wake: wake_proxy.as_ref(),
+            screensaver: screensaver.as_ref(),
+            haptics: haptics.as_ref(),
+            notifications: notifications.as_ref(),
+            session: &session,
+            system: system.as_ref(),
+        };
+        reconcile_ringing(&mut daemon, &services, launch_ringing_ui).await;
 
         if broadcast {
             sync_wake(&mut daemon, wake_proxy.as_ref()).await;
@@ -1371,16 +1369,25 @@ async fn sync_wake(daemon: &mut Daemon, wake: Option<&ClockWake1Proxy<'_>>) {
     }
 }
 
-async fn reconcile_ringing(
-    daemon: &mut Daemon,
-    wake: Option<&ClockWake1Proxy<'_>>,
-    screensaver: Option<&ScreenSaverProxy<'_>>,
-    haptics: Option<&Haptics1Proxy<'_>>,
-    notifications: Option<&NotificationsProxy<'_>>,
-    session: &Connection,
-    system: Option<&Connection>,
-    newly_ringing: bool,
-) {
+/// What an alarm needs of others. Each may be missing.
+struct Services<'a> {
+    wake: Option<&'a ClockWake1Proxy<'static>>,
+    screensaver: Option<&'a ScreenSaverProxy<'static>>,
+    haptics: Option<&'a Haptics1Proxy<'static>>,
+    notifications: Option<&'a NotificationsProxy<'static>>,
+    session: &'a Connection,
+    system: Option<&'a Connection>,
+}
+
+async fn reconcile_ringing(daemon: &mut Daemon, services: &Services<'_>, newly_ringing: bool) {
+    let &Services {
+        wake,
+        screensaver,
+        haptics,
+        notifications,
+        session,
+        system,
+    } = services;
     if let Some(alert) = daemon.state.ringing.first().cloned() {
         // The sound first, whatever the services after it do. The volume
         // goes up with it, so music stops before.
