@@ -205,9 +205,10 @@ timeout: a dialog asks to keep it, and Denial goes back by itself after 15 s
 if nobody answers, so a rate the panel cannot show does not leave the
 screen dark.
 
-Night light says that it costs battery where the displays have neither a
-matrix nor curves for it in their hardware (`color.outputs.get`), since the
-GPU then tints every frame.
+Night light says that it costs battery where the GPU tints every frame for
+it: where `color.outputs.get` says so (`night_light`), or, from an older
+Denial, where the displays have neither a matrix nor curves in their
+hardware. Where no display can be tinted at all its settings stay away.
 
 Battery is real (`src/battery.rs`, `src/settings/power.rs`), through UPower
 (`org.freedesktop.UPower`), which starts when first asked. Only batteries
