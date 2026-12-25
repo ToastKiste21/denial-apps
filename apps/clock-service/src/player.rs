@@ -18,15 +18,21 @@ const STEP: Duration = Duration::from_millis(60);
 const OUTPUTS: Duration = Duration::from_secs(2);
 /// The pause after a player that failed, as while PipeWire starts.
 const RETRY: Duration = Duration::from_millis(500);
+/// How long the daemon waits for silence.
+const STOPPED: Duration = Duration::from_secs(1);
 /// The pause between tries to put back the volume a crash left raised, and
 /// how many there are: after a boot the outputs take a while to appear.
 const PUT_BACK: Duration = Duration::from_secs(5);
 const PUT_BACK_TRIES: u32 = 24;
 
 enum Job {
-    Ring { tone: AlarmTone, gradual: bool },
+    Ring {
+        tone: AlarmTone,
+        gradual: bool,
+    },
     Preview(AlarmTone),
-    Stop,
+    /// Falls silent, puts the volume back and says so.
+    Stop(Sender<()>),
 }
 
 /// The thread that plays.
@@ -73,8 +79,12 @@ impl Player {
         self.give(Job::Preview(tone));
     }
 
+    /// Returns once the volume is back, so that music that plays on does not
+    /// start at the alarm's, or after `STOPPED` at the latest.
     pub fn stop(&self) {
-        self.give(Job::Stop);
+        let (stopped, waits) = mpsc::channel();
+        self.give(Job::Stop(stopped));
+        let _ = waits.recv_timeout(STOPPED);
     }
 
     fn give(&self, job: Job) {
@@ -158,7 +168,10 @@ impl<M: Mixer> Desk<M> {
                     Some(tone) => self.begin(tone, None),
                     None => (self.preview_over)(),
                 },
-                Ok(Job::Stop) => self.end(),
+                Ok(Job::Stop(stopped)) => {
+                    self.end();
+                    let _ = stopped.send(());
+                }
                 Err(RecvTimeoutError::Timeout) if self.playing.is_some() => self.step(),
                 Err(RecvTimeoutError::Timeout) => {
                     self.put_back_tries -= 1;
