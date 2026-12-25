@@ -14,10 +14,11 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use denial_clock::audio::preview_secs;
 use denial_clock::dbus::{Clock1Proxy, load_state, state_path};
-use denial_clock::model::{AlarmTone, ClockSnapshot, WorldCity};
+use denial_clock::model::{Alarm, AlarmTone, ClockSnapshot, WorldCity};
 use denial_clock::schedule::{
-    now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
+    RING_SECS, now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
 };
 use denial_look::mobile::{GESTURE_INSET, GROUP_HEIGHT, TAB_BAR, content_bottom, content_top};
 use denial_look::words::tr;
@@ -129,6 +130,12 @@ pub struct Clock {
     opened_for_ringing: bool,
     haptics: Haptics,
     proxy: Option<Clock1Proxy<'static>>,
+    /// denial-clockd does not come up: nothing rings, and the page says so.
+    pub(super) service_down: bool,
+    /// Alarms saved before denial-clockd answered.
+    unsent: Vec<Alarm>,
+    /// Counts the previews, so that only the last one's end is one.
+    previews: u64,
     pub(super) snapshot: ClockSnapshot,
     pub(super) tab: Tab,
     tab_slide: Option<TabSlide>,
@@ -168,13 +175,20 @@ impl Clock {
         cx.background_spawn(haptics_fut).detach();
 
         // Load initial persisted state immediately so first paint has zero blank flicker.
+        // What rings is part of it: over the lock screen Clock shows nothing else.
         let disk = load_state(&state_path());
+        let now = now_epoch_secs();
         let initial_snapshot = ClockSnapshot {
             alarms: disk.alarms,
             timers: disk.timers,
-            ringing: Vec::new(),
+            ringing: disk
+                .ringing
+                .into_iter()
+                .filter(|alert| now - alert.fired_at < RING_SECS)
+                .collect(),
             cities: disk.cities,
             s2idle_wake_available: false,
+            sleeps: false,
             next_wake_epoch: 0,
             next_alarm_id: None,
             next_alarm_epoch: 0,
@@ -190,8 +204,12 @@ impl Clock {
             v.set_timers(initial_snapshot.timers.clone(), cx);
             v
         });
-        let stopwatch = cx.new(|_| StopwatchView::new(look.clone(), haptics.clone()));
-        let ringing_view = cx.new(|_| RingingView::new(look.clone(), twenty_four));
+        let stopwatch = cx.new(|cx| StopwatchView::new(look.clone(), haptics.clone(), cx));
+        let ringing_view = cx.new(|cx| {
+            let mut v = RingingView::new(look.clone(), twenty_four);
+            v.set_alerts(initial_snapshot.ringing.clone(), cx);
+            v
+        });
 
         let mut subs = Vec::new();
         let (status_top, status_sub) = under_status_bar(window, cx, |view| &mut view.status_top);
@@ -264,6 +282,9 @@ impl Clock {
             opened_for_ringing: ringing_arg,
             haptics,
             proxy: None,
+            service_down: false,
+            unsent: Vec::new(),
+            previews: 0,
             snapshot: initial_snapshot,
             tab: Tab::Alarms,
             tab_slide: None,
@@ -410,6 +431,22 @@ impl Clock {
                 .background_spawn(async { connect_or_spawn_daemon().await })
                 .await;
             let Some(proxy) = connected else {
+                let ok = this.update(cx, |view, cx| {
+                    if !view.service_down {
+                        view.service_down = true;
+                        // What rang by the saved state has nobody to stop it.
+                        view.apply_snapshot(
+                            ClockSnapshot {
+                                ringing: Vec::new(),
+                                ..view.snapshot.clone()
+                            },
+                            cx,
+                        );
+                    }
+                });
+                if ok.is_err() {
+                    return;
+                }
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 continue;
             };
@@ -419,8 +456,12 @@ impl Clock {
                 let p = proxy.clone();
                 if this
                     .update(cx, |view, cx| {
+                        view.service_down = false;
                         view.proxy = Some(p);
                         view.apply_snapshot(snap, cx);
+                        for alarm in std::mem::take(&mut view.unsent) {
+                            view.send_alarm(&alarm, cx);
+                        }
                     })
                     .is_err()
                 {
@@ -724,12 +765,14 @@ impl Clock {
         self.haptics.click();
         self.stop_preview(cx);
         self.sync_fab(cx);
-        // Optimistic update if daemon not yet connected.
+        // Until the daemon answers the alarm waits here, listed as it will be.
         if self.proxy.is_none() {
             let mut local_alarm = alarm.clone();
             if local_alarm.id.is_empty() {
                 local_alarm.id = format!("local-{}", now_epoch_secs());
             }
+            self.unsent.retain(|waiting| waiting.id != local_alarm.id);
+            self.unsent.push(local_alarm.clone());
             if let Some(existing) = self
                 .snapshot
                 .alarms
@@ -742,13 +785,18 @@ impl Clock {
             }
             self.restock_alarms();
         }
+        self.send_alarm(&alarm, cx);
         cx.notify();
-        let Some(proxy) = self.proxy.clone() else {
-            return;
-        };
-        if let Ok(json) = serde_json::to_string(&alarm) {
+    }
+
+    fn send_alarm(&self, alarm: &Alarm, cx: &mut Context<Self>) {
+        if let Some(proxy) = self.proxy.clone()
+            && let Ok(json) = serde_json::to_string(alarm)
+        {
             cx.background_spawn(async move {
-                let _ = proxy.upsert_alarm(&json).await;
+                if let Err(error) = proxy.upsert_alarm(&json).await {
+                    eprintln!("clock: setting an alarm: {error}");
+                }
             })
             .detach();
         }
@@ -769,6 +817,7 @@ impl Clock {
                 })
                 .detach();
             } else {
+                self.unsent.retain(|a| a.id != id);
                 self.snapshot.alarms.retain(|a| a.id != id);
                 self.restock_alarms();
             }
@@ -777,6 +826,10 @@ impl Clock {
     }
 
     pub(super) fn toggle_alarm(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
+        // Without the daemon a switch would only look as if it did something.
+        if self.proxy.is_none() {
+            return;
+        }
         self.haptics.tick();
         if let Some(a) = self.snapshot.alarms.iter_mut().find(|a| a.id == id) {
             a.enabled = enabled;
@@ -870,7 +923,23 @@ impl Clock {
         }
     }
 
-    fn play_preview(&self, tone: AlarmTone, cx: &mut Context<Self>) {
+    fn play_preview(&mut self, tone: AlarmTone, cx: &mut Context<Self>) {
+        self.previews += 1;
+        let preview = self.previews;
+        // The button says Stop for as long as there is something to stop.
+        cx.spawn(async move |this, cx| {
+            let length = Duration::from_secs_f32(preview_secs(tone) + 0.3);
+            cx.background_executor().timer(length).await;
+            let _ = this.update(cx, |view, cx| {
+                if view.previews == preview
+                    && let Some(editor) = view.editor.active_mut()
+                {
+                    editor.previewing = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         if let Some(proxy) = self.proxy.clone() {
             cx.background_spawn(async move {
                 let _ = proxy.preview_tone(tone.id()).await;

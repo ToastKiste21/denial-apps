@@ -3,8 +3,18 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use denial_look::words::{fill, numeral, tr};
+
 use crate::model::{Alarm, TimerEntry, WeekdaySet};
 use crate::tz::{self, LocalDateTime};
+
+/// How long an alarm or timer rings before it counts as missed. One that
+/// comes to light this late, after a restart or a change of the clock, still
+/// rings: it would be ringing had nothing come between.
+pub const RING_SECS: i64 = 15 * 60;
+/// How far back a missed alarm is worth a word: a little over a week, for
+/// the alarms of one weekday.
+pub const MISSED_SECS: i64 = 8 * 24 * 3600;
 
 /// Current UTC Unix timestamp in seconds.
 pub fn now_epoch_secs() -> i64 {
@@ -91,6 +101,57 @@ where
     None
 }
 
+/// What an alarm is to do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// Nothing, until its next time.
+    No,
+    /// Ring, for this time.
+    Ring(i64),
+    /// This time passed while nothing could ring.
+    Missed(i64),
+    /// It was last dealt with too long ago to say what became of it.
+    Forgotten,
+}
+
+/// What `alarm` is to do at `now`, by the times that passed since it was
+/// last dealt with, using the system's local timezone.
+pub fn alarm_due(alarm: &Alarm, now: i64) -> Due {
+    alarm_due_with(alarm, now, tz::local_datetime, tz::local_to_epoch)
+}
+
+/// `alarm_due` in any timezone, for the tests.
+pub fn alarm_due_with<FNow, FToEpoch>(
+    alarm: &Alarm,
+    now: i64,
+    to_local: FNow,
+    to_epoch: FToEpoch,
+) -> Due
+where
+    FNow: Fn(i64) -> LocalDateTime,
+    FToEpoch: Fn(i32, u8, u8, u8, u8, u8) -> i64,
+{
+    let snooze = alarm.snoozed_until.filter(|&snooze| snooze <= now);
+    if let Some(snooze) = snooze.filter(|snooze| now - snooze < RING_SECS) {
+        return Due::Ring(snooze);
+    }
+    let passed_since = |from: i64| {
+        next_regular_fire_with(alarm, from, &to_local, &to_epoch)
+            .filter(|&time| alarm.enabled && time <= now)
+    };
+    let since = alarm.handled_until.min(now);
+    if let Some(time) = passed_since(since.max(now - RING_SECS)) {
+        return Due::Ring(time);
+    }
+    if let Some(snooze) = snooze {
+        return Due::Missed(snooze);
+    }
+    if alarm.enabled && now - since > MISSED_SECS {
+        return Due::Forgotten;
+    }
+    passed_since(since).map_or(Due::No, Due::Missed)
+}
+
 /// Finds the soonest upcoming alarm `(alarm_id, epoch_secs)` across `alarms`.
 pub fn next_upcoming_alarm(alarms: &[Alarm], now_epoch: i64) -> Option<(String, i64)> {
     alarms
@@ -157,35 +218,41 @@ pub fn format_time_with_seconds(hour: u8, minute: u8, second: u8, twenty_four: b
     }
 }
 
-/// Formats remaining time until an alarm (e.g. `"in 7h 14m"`, `"in 42 min"`).
+/// Formats remaining time until an alarm (e.g. `"in 7h 14m"`, `"in 42 min"`),
+/// as the app's language writes it.
 pub fn format_countdown(delta_secs: i64) -> String {
     if delta_secs <= 0 {
-        return "now".to_owned();
+        return tr("now").to_owned();
     }
     if delta_secs < 60 {
-        return "in less than a minute".to_owned();
+        return tr("in less than a minute").to_owned();
     }
-    // Round up partial minutes past the first minute only when >= 30s so
-    // an alarm set 1 min from now reads "in 1 min" cleanly.
+    // A started minute counts whole, so an alarm set 1 min from now reads
+    // "in 1 min" until it is less than that.
     let total_mins = (delta_secs + 59) / 60;
     let days = total_mins / (24 * 60);
     let hours = (total_mins % (24 * 60)) / 60;
-    let mins = total_mins % 60;
-    if days > 0 {
-        if hours > 0 {
-            format!("in {days}d {hours}h")
-        } else {
-            format!("in {days}d")
-        }
-    } else if hours > 0 {
-        if mins > 0 {
-            format!("in {hours}h {mins}m")
-        } else {
-            format!("in {hours}h")
-        }
-    } else {
-        format!("in {mins} min")
-    }
+    let (days_text, hours_text, min_text) = (
+        days.to_string(),
+        hours.to_string(),
+        (total_mins % 60).to_string(),
+    );
+    let values = [
+        ("days", days_text.as_str()),
+        ("hours", hours_text.as_str()),
+        ("min", min_text.as_str()),
+    ];
+    // One day has a sentence of its own: `fill`'s form for one could not
+    // tell it from one hour.
+    let sentence = match (days, hours, total_mins % 60) {
+        (0, 0, _) => "in {min} min",
+        (0, _, 0) => "in {hours}h",
+        (0, _, _) => "in {hours}h {min}m",
+        (1, 1.., _) => "in 1d {hours}h",
+        (_, 0, _) => return fill("in {days}d", &values[..1]),
+        _ => "in {days}d {hours}h",
+    };
+    fill(sentence, &values)
 }
 
 /// Formats a timer duration in milliseconds (`"05:00"` or `"1:05:30"`).
@@ -201,18 +268,19 @@ pub fn format_duration_ms(ms: u64) -> String {
     }
 }
 
-/// Formats a stopwatch elapsed duration in milliseconds (`"01:23.45"` or `"1:01:23.45"`).
+/// Formats a stopwatch elapsed duration in milliseconds (`"01:23.45"` or
+/// `"1:01:23.45"`), in German with a comma.
 pub fn format_stopwatch_ms(ms: u64) -> String {
     let centis = (ms / 10) % 100;
     let total_secs = ms / 1000;
     let hours = total_secs / 3600;
     let mins = (total_secs % 3600) / 60;
     let secs = total_secs % 60;
-    if hours > 0 {
+    numeral(if hours > 0 {
         format!("{hours}:{mins:02}:{secs:02}.{centis:02}")
     } else {
         format!("{mins:02}:{secs:02}.{centis:02}")
-    }
+    })
 }
 
 /// Reads Denial's `localization.twentyFourHourClock` setting (defaults to true).
@@ -327,6 +395,36 @@ mod tests {
         );
     }
 
+    /// Every day for a year, an alarm rings once and at its time, also in the
+    /// two nights the clocks change.
+    #[test]
+    fn daily_alarm_rings_once_a_day_over_the_clock_changes() {
+        let berlin = |epoch| tz::zone_datetime("Europe/Berlin", epoch);
+        let to_epoch = |y, m, d, h, min, s| tz::civil_to_epoch(berlin, y, m, d, h, min, s);
+        let start = utc_epoch(2026, 6, 1, 0, 0, 0);
+        if berlin(start).utc_offset_secs != 7200 {
+            return; // No timezone data here.
+        }
+        for (hour, minute) in [(2u8, 30u8), (7, 0)] {
+            let mut alarm = Alarm::new("1".into(), hour, minute);
+            alarm.days = WeekdaySet::EVERY_DAY.0;
+            let mut last = start;
+            let mut odd = Vec::new();
+            for day in 1..=365 {
+                let next = next_alarm_fire_with(&alarm, last, berlin, to_epoch).unwrap();
+                let shown = berlin(next);
+                assert_eq!(shown.date_days(), berlin(start).date_days() + day - 1);
+                if (shown.hour, shown.minute) != (hour, minute) {
+                    odd.push(format_time(shown.hour, shown.minute, true));
+                }
+                last = next;
+            }
+            // Only the time the clocks leave out in March moves.
+            let expected: &[&str] = if hour == 2 { &["03:30"] } else { &[] };
+            assert_eq!(odd, expected);
+        }
+    }
+
     #[test]
     fn snoozed_alarm_takes_precedence() {
         let now = utc_epoch(2026, 12, 22, 7, 0, 0);
@@ -343,6 +441,91 @@ mod tests {
             next_alarm_fire_with(&alarm, now, utc_local, utc_epoch),
             Some(now + 540)
         );
+    }
+
+    #[test]
+    fn alarm_that_came_while_nothing_ran_rings_or_is_missed() {
+        let due = |alarm: &Alarm, now| alarm_due_with(alarm, now, utc_local, utc_epoch);
+        let set = utc_epoch(2026, 12, 21, 22, 0, 0);
+        let seven = utc_epoch(2026, 12, 22, 7, 0, 0);
+        let mut alarm = Alarm::new("1".into(), 7, 0);
+        alarm.handled_until = set;
+        assert_eq!(due(&alarm, seven - 1), Due::No);
+        assert_eq!(due(&alarm, seven), Due::Ring(seven));
+        // The phone was off at seven and came up within the quarter hour.
+        assert_eq!(due(&alarm, seven + 600), Due::Ring(seven));
+        assert_eq!(due(&alarm, seven + 2 * 3600), Due::Missed(seven));
+        // It rang: not again before tomorrow, whatever restarts.
+        alarm.handled_until = seven;
+        assert_eq!(due(&alarm, seven + 60), Due::No);
+        assert_eq!(due(&alarm, seven + 86_400), Due::Ring(seven + 86_400));
+        // Set at three past seven, for tomorrow.
+        alarm.handled_until = seven + 180;
+        assert_eq!(due(&alarm, seven + 181), Due::No);
+        // An older one, missed and never dealt with, still rings today.
+        alarm.handled_until = set - 86_400;
+        assert_eq!(due(&alarm, seven), Due::Ring(seven));
+        // Off for weeks: nobody waits for that alarm any more.
+        assert_eq!(due(&alarm, seven + 30 * 86_400 + 3600), Due::Forgotten);
+        // Handled in a future the clock has left again: no alarm of the past.
+        alarm.handled_until = seven + 86_400;
+        assert_eq!(due(&alarm, seven - 3600), Due::No);
+        alarm.enabled = false;
+        assert_eq!(due(&alarm, seven + 86_400), Due::No);
+    }
+
+    #[test]
+    fn alarm_of_one_weekday_rings_every_week() {
+        let mut alarm = Alarm::new("1".into(), 7, 0);
+        alarm.days = 1 << 1; // Tuesday
+        let first = utc_epoch(2026, 12, 22, 7, 0, 0);
+        for week in 0..4 {
+            let time = first + week * 7 * 86_400;
+            alarm.handled_until = time - 7 * 86_400;
+            assert_eq!(
+                alarm_due_with(&alarm, time, utc_local, utc_epoch),
+                Due::Ring(time)
+            );
+        }
+    }
+
+    #[test]
+    fn snooze_rings_late_or_is_missed() {
+        let due = |alarm: &Alarm, now| alarm_due_with(alarm, now, utc_local, utc_epoch);
+        let seven = utc_epoch(2026, 12, 22, 7, 0, 0);
+        let mut alarm = Alarm::new("1".into(), 7, 0);
+        alarm.handled_until = seven;
+        alarm.snoozed_until = Some(seven + 540);
+        assert_eq!(due(&alarm, seven + 539), Due::No);
+        assert_eq!(due(&alarm, seven + 540), Due::Ring(seven + 540));
+        assert_eq!(due(&alarm, seven + 1200), Due::Ring(seven + 540));
+        assert_eq!(due(&alarm, seven + 3600), Due::Missed(seven + 540));
+        // A missed snooze does not hold up the next morning.
+        let next = seven + 86_400;
+        assert_eq!(due(&alarm, next), Due::Ring(next));
+    }
+
+    /// The phone flies: an alarm rings at its time on the new clock, and one
+    /// that time skips is missed, not silent.
+    #[test]
+    fn timezone_change_moves_the_alarm() {
+        let zone = |hours: i32| move |epoch| datetime_with_offset(epoch, hours * 3600, false);
+        let to_epoch = |hours: i32| {
+            move |y, m, d, h, min, s| tz::civil_to_epoch(zone(hours), y, m, d, h, min, s)
+        };
+        let set = utc_epoch(2026, 12, 21, 21, 0, 0);
+        let mut alarm = Alarm::new("1".into(), 7, 0);
+        alarm.handled_until = set;
+        // In Berlin at 06:00 UTC, in London an hour later.
+        let berlin = utc_epoch(2026, 12, 22, 6, 0, 0);
+        let due =
+            |alarm: &Alarm, now, hours| alarm_due_with(alarm, now, zone(hours), to_epoch(hours));
+        assert_eq!(due(&alarm, berlin, 1), Due::Ring(berlin));
+        assert_eq!(due(&alarm, berlin, 0), Due::No);
+        assert_eq!(due(&alarm, berlin + 3600, 0), Due::Ring(berlin + 3600));
+        // At 05:30 UTC on to Helsinki, where it is 07:30.
+        assert_eq!(due(&alarm, berlin - 1800, 2), Due::Missed(berlin - 3600));
+        assert_eq!(due(&alarm, berlin - 3000, 2), Due::Ring(berlin - 3600));
     }
 
     #[test]

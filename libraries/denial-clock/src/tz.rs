@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
+use denial_look::words::{fill, tr};
+
 use crate::model::WeekdaySet;
 
 /// Broken-down civil date and time in a timezone.
@@ -44,18 +46,39 @@ impl LocalDateTime {
             "Saturday",
             "Sunday",
         ];
-        NAMES[self.weekday_mon0 as usize % 7]
-    }
-
-    pub fn weekday_short(&self) -> &'static str {
-        WeekdaySet::SHORT_NAMES[self.weekday_mon0 as usize % 7]
+        tr(NAMES[self.weekday_mon0 as usize % 7])
     }
 
     pub fn month_short(&self) -> &'static str {
         const MONTHS: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
-        MONTHS[(self.month.saturating_sub(1) as usize) % 12]
+        tr(MONTHS[(self.month.saturating_sub(1) as usize) % 12])
+    }
+
+    /// "Friday, Dec 25", as the app's language writes it.
+    pub fn date_text(&self) -> String {
+        fill(
+            "{weekday}, {month} {day}",
+            &[
+                ("weekday", self.weekday_name()),
+                ("month", self.month_short()),
+                ("day", &self.day.to_string()),
+            ],
+        )
+    }
+
+    /// "Friday, Dec 25 2026", as the app's language writes it.
+    pub fn date_text_with_year(&self) -> String {
+        fill(
+            "{weekday}, {month} {day} {year}",
+            &[
+                ("weekday", self.weekday_name()),
+                ("month", self.month_short()),
+                ("day", &self.day.to_string()),
+                ("year", &self.year.to_string()),
+            ],
+        )
     }
 
     pub fn date_days(&self) -> i64 {
@@ -178,21 +201,39 @@ pub fn local_datetime(epoch_secs: i64) -> LocalDateTime {
     }
 }
 
-/// Converts a local calendar date and time into UTC Unix seconds using `mktime`.
-/// `tm_isdst = -1` lets glibc resolve DST transitions cleanly.
+/// Converts a local calendar date and time into UTC Unix seconds.
 pub fn local_to_epoch(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> i64 {
-    // SAFETY: tzset refreshes local timezone; mktime normalizes our stack `tm`.
-    unsafe {
-        tzset();
-        let mut tm: libc::tm = std::mem::zeroed();
-        tm.tm_year = year - 1900;
-        tm.tm_mon = month as i32 - 1;
-        tm.tm_mday = day as i32;
-        tm.tm_hour = hour as i32;
-        tm.tm_min = minute as i32;
-        tm.tm_sec = second as i32;
-        tm.tm_isdst = -1;
-        libc::mktime(&mut tm) as i64
+    civil_to_epoch(local_datetime, year, month, day, hour, minute, second)
+}
+
+/// The UTC Unix second at which the clocks of the timezone `to_local` speaks
+/// for show this date and time. When the clocks go back they show some times
+/// twice: the first counts. When they go forward they leave some out: such a
+/// time counts as if they had not yet, so 02:30 comes at 03:30. `mktime`
+/// picks one of the two by what it was last asked, and an alarm would ring
+/// twice in that night.
+pub fn civil_to_epoch(
+    to_local: impl Fn(i64) -> LocalDateTime,
+    year: i32,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    second: u8,
+) -> i64 {
+    const DAY: i64 = 86_400;
+    let wall = days_from_civil(year, u32::from(month), u32::from(day)) * DAY
+        + i64::from(hour) * 3600
+        + i64::from(minute) * 60
+        + i64::from(second);
+    // No offset is as large as a day, so these lie on either side of `wall`.
+    let before = wall - i64::from(to_local(wall - DAY).utc_offset_secs);
+    let after = wall - i64::from(to_local(wall + DAY).utc_offset_secs);
+    let shown = |epoch: i64| epoch + i64::from(to_local(epoch).utc_offset_secs) == wall;
+    match (shown(before), shown(after)) {
+        (true, true) => before.min(after),
+        (false, true) => after,
+        (true, false) | (false, false) => before,
     }
 }
 
@@ -716,6 +757,36 @@ mod tests {
         let jst = parse_posix_tz("JST-9").unwrap();
         assert_eq!(jst.offset_at(winter), (9 * 3600, false));
         assert_eq!(jst.offset_at(summer), (9 * 3600, false));
+    }
+
+    #[test]
+    fn clock_changes_give_every_time_one_moment() {
+        let cet = parse_posix_tz("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let to_local = |epoch: i64| {
+            let (offset, dst) = cet.offset_at(epoch);
+            datetime_with_offset(epoch, offset, dst)
+        };
+        let at = |y, m, d, h, min| civil_to_epoch(to_local, y, m, d, h, min, 0);
+        let utc = |y, m, d, h, min| {
+            days_from_civil(y, m, d) * 86_400 + i64::from(h) * 3600 + i64::from(min) * 60
+        };
+        // Winter and summer, and right beside the changes.
+        assert_eq!(at(2026, 1, 15, 7, 0), utc(2026, 1, 15, 6, 0));
+        assert_eq!(at(2026, 7, 15, 7, 0), utc(2026, 7, 15, 5, 0));
+        assert_eq!(at(2027, 3, 28, 1, 59), utc(2027, 3, 28, 0, 59));
+        assert_eq!(at(2027, 3, 28, 3, 0), utc(2027, 3, 28, 1, 0));
+        // 02:30 is left out on 28 March 2027: it comes at 03:30.
+        assert_eq!(at(2027, 3, 28, 2, 30), utc(2027, 3, 28, 1, 30));
+        // 02:30 comes twice on 25 October 2026: the first counts.
+        assert_eq!(at(2026, 10, 25, 2, 30), utc(2026, 10, 25, 0, 30));
+        assert_eq!(at(2026, 10, 25, 1, 59), utc(2026, 10, 24, 23, 59));
+        assert_eq!(at(2026, 10, 25, 3, 0), utc(2026, 10, 25, 2, 0));
+        // A zone that never changes.
+        let tokyo = |epoch| datetime_with_offset(epoch, 9 * 3600, false);
+        assert_eq!(
+            civil_to_epoch(tokyo, 2026, 12, 25, 7, 0, 0),
+            utc(2026, 12, 24, 22, 0)
+        );
     }
 
     #[test]

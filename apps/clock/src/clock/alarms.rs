@@ -103,6 +103,8 @@ impl AlarmEditor {
             snooze_minutes: self.snooze_minutes,
             gradual_volume: self.gradual_volume,
             snoozed_until: None,
+            // denial-clockd says when it took the alarm.
+            handled_until: 0,
         };
         alarm.normalize();
         alarm
@@ -147,7 +149,11 @@ impl Clock {
             .collect();
 
         // Hero summary text.
-        if self.snapshot.next_alarm_epoch > now {
+        if self.service_down {
+            self.next_alarm_headline = tr("The alarm service is not running").to_owned();
+            self.next_alarm_detail =
+                tr("Nothing rings until it does. Clock keeps trying.").to_owned();
+        } else if self.snapshot.next_alarm_epoch > now {
             let delta = self.snapshot.next_alarm_epoch - now;
             let dt = local_datetime(self.snapshot.next_alarm_epoch);
             let at = format_time(dt.hour, dt.minute, twenty_four);
@@ -224,13 +230,16 @@ impl Clock {
 
     fn next_alarm_hero(&self) -> Div {
         let look = self.look.clone();
-        let has_next = self.snapshot.next_alarm_epoch > 0;
-        let wake_badge = {
-            let (dot_color, text) = if self.snapshot.s2idle_wake_available {
-                (solid(look.palette.success), tr("Wakes from sleep"))
-            } else {
-                (secondary(&look), tr("While awake"))
-            };
+        let has_next = self.service_down || self.snapshot.next_alarm_epoch > 0;
+        // A device that never sleeps rings anyway: nothing to say about it.
+        let wake = if self.snapshot.s2idle_wake_available {
+            Some((solid(look.palette.success), tr("Wakes from sleep")))
+        } else {
+            self.snapshot
+                .sleeps
+                .then(|| (secondary(&look), tr("While awake")))
+        };
+        let wake_badge = wake.map(|(dot_color, text)| {
             div()
                 .flex_none()
                 .px(px(10.))
@@ -248,7 +257,7 @@ impl Clock {
                         .text_color(solid(look.palette.foreground))
                         .child(text),
                 )
-        };
+        });
 
         island(&look)
             .p(px(18.))
@@ -281,7 +290,7 @@ impl Clock {
                             .child(self.next_alarm_detail.clone())
                     })),
             )
-            .child(wake_badge)
+            .children(wake_badge)
     }
 
     fn empty_alarms_card(&self) -> Div {
@@ -702,7 +711,7 @@ impl Clock {
         for day in 0..7u8 {
             let on = weekdays.contains(day);
             let pill_size = if self.wide { 38.0 } else { 42.0 };
-            let glyph = WeekdaySet::INITIALS[day as usize];
+            let glyph = WeekdaySet::initial(day);
             day_row = day_row.child(
                 div()
                     .id(("ed-day", day as u32))
@@ -726,7 +735,7 @@ impl Clock {
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(solid(lerp_rgb(fg, on_accent, t)))
-                                .child(glyph)
+                                .child(glyph.clone())
                         },
                     )),
             );
@@ -846,7 +855,7 @@ impl Clock {
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(solid(lerp_rgb(fg, on_accent, t)))
-                                .child(format!("{mins} min"))
+                                .child(fill("{min} min", &[("min", &mins.to_string())]))
                         },
                     )),
             );

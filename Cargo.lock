@@ -810,6 +810,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "denial-clock",
+ "denial-look",
  "futures-lite",
  "libc",
  "serde",
@@ -1052,6 +1053,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 name = "denial-clock"
 version = "0.1.0"
 dependencies = [
+ "denial-look",
  "libc",
  "serde",
  "serde_json",

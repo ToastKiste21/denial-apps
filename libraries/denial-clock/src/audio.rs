@@ -8,6 +8,25 @@ use std::f32::consts::TAU;
 use crate::model::AlarmTone;
 
 const SAMPLE_RATE: u32 = 48_000;
+/// The peak every tone is brought to: the notes alone leave between 6 and
+/// 13 dB unused, and a phone's speaker has none to give away.
+const PEAK: f32 = 0.9;
+
+/// How long `tone` is before it repeats, in seconds.
+const fn phrase_secs(tone: AlarmTone) -> f32 {
+    match tone {
+        AlarmTone::Dawn => 4.0,
+        AlarmTone::Chime => 3.6,
+        AlarmTone::Bells => 4.0,
+        AlarmTone::Pulse => 2.4,
+        AlarmTone::Classic => 2.0,
+    }
+}
+
+/// How long a preview of `tone` is, in seconds.
+pub const fn preview_secs(tone: AlarmTone) -> f32 {
+    phrase_secs(tone).min(2.8)
+}
 
 /// Synthesizes a 48 kHz 16-bit stereo WAV buffer for `tone`.
 ///
@@ -16,16 +35,10 @@ const SAMPLE_RATE: u32 = 48_000;
 /// sequence that smoothly ramps from 15% to 100% amplitude so the first play
 /// eases in before looping at full level.
 pub fn synthesize_wav(tone: AlarmTone, gradual_volume: bool, preview: bool) -> Vec<u8> {
-    let phrase_secs: f32 = match tone {
-        AlarmTone::Dawn => 4.0,
-        AlarmTone::Chime => 3.6,
-        AlarmTone::Bells => 4.0,
-        AlarmTone::Pulse => 2.4,
-        AlarmTone::Classic => 2.0,
-    };
+    let phrase_secs = phrase_secs(tone);
 
     let total_secs = if preview {
-        phrase_secs.min(2.8)
+        preview_secs(tone)
     } else if gradual_volume {
         (phrase_secs * 5.0).clamp(16.0, 22.0)
     } else {
@@ -48,6 +61,12 @@ pub fn synthesize_wav(tone: AlarmTone, gradual_volume: bool, preview: bool) -> V
         }
     }
 
+    let highest = left
+        .iter()
+        .chain(&right)
+        .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+    let full = if highest > 0.0 { PEAK / highest } else { 1.0 };
+
     // Apply gradual volume ramp or soft fade-out for preview.
     for i in 0..frames {
         let t = i as f32 / SAMPLE_RATE as f32;
@@ -60,8 +79,8 @@ pub fn synthesize_wav(tone: AlarmTone, gradual_volume: bool, preview: bool) -> V
         } else {
             1.0
         };
-        left[i] = (left[i] * gain).clamp(-0.95, 0.95);
-        right[i] = (right[i] * gain).clamp(-0.95, 0.95);
+        left[i] *= full * gain;
+        right[i] *= full * gain;
     }
 
     encode_wav_stereo_i16(&left, &right)
@@ -278,6 +297,30 @@ mod tests {
             assert_eq!(&wav[0..4], b"RIFF");
             assert_eq!(&wav[8..12], b"WAVE");
             assert_eq!(&wav[36..40], b"data");
+        }
+    }
+
+    #[test]
+    fn every_tone_uses_the_full_range() {
+        let peak = |wav: &[u8], from: usize| {
+            wav[44 + from..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|sample| f32::from(i16::from_le_bytes(*sample)).abs() / 32767.0)
+                .fold(0.0, f32::max)
+        };
+        for tone in AlarmTone::ALL {
+            let steady = synthesize_wav(tone, false, false);
+            assert!((peak(&steady, 0) - PEAK).abs() < 0.01, "{tone:?}");
+            // It starts soft and ends as loud as the loop that follows.
+            let rising = synthesize_wav(tone, true, false);
+            let second = SAMPLE_RATE as usize * 4;
+            assert!(peak(&rising[..44 + second], 0) < 0.2, "{tone:?}");
+            assert!(
+                peak(&rising, rising.len() - 44 - 4 * second) > 0.6,
+                "{tone:?}"
+            );
         }
     }
 }

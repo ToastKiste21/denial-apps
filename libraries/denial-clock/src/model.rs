@@ -1,6 +1,7 @@
 //! Data types shared by the Clock UI, the session alarm daemon, and persisted
 //! state on disk.
 
+use denial_look::words::{Language, language, tr};
 use serde::{Deserialize, Serialize};
 
 /// Built-in synthesized alarm tones.
@@ -66,7 +67,7 @@ impl WeekdaySet {
     pub const EVERY_DAY: Self = Self(0b111_1111);
 
     pub const SHORT_NAMES: [&'static str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    pub const INITIALS: [&'static str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
+    const INITIALS: [&'static str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 
     pub const fn new(mask: u8) -> Self {
         Self(mask & 0x7F)
@@ -100,16 +101,28 @@ impl WeekdaySet {
         }
     }
 
+    /// The day, 0 = Monday .. 6 = Sunday, as short as the app's language
+    /// writes it on a round button: "M", "Mo", "一".
+    pub fn initial(weekday_mon0: u8) -> String {
+        let day = weekday_mon0 as usize % 7;
+        let short = tr(Self::SHORT_NAMES[day]);
+        match language() {
+            Language::English => Self::INITIALS[day].to_owned(),
+            Language::German => short.to_owned(),
+            Language::Chinese => short.chars().last().map(String::from).unwrap_or_default(),
+        }
+    }
+
     pub fn summary(self) -> String {
         let mask = self.0 & 0x7F;
         match mask {
-            0 => "Once".to_owned(),
-            0b111_1111 => "Every day".to_owned(),
-            0b001_1111 => "Weekdays".to_owned(),
-            0b110_0000 => "Weekends".to_owned(),
+            0 => tr("Once").to_owned(),
+            0b111_1111 => tr("Every day").to_owned(),
+            0b001_1111 => tr("Weekdays").to_owned(),
+            0b110_0000 => tr("Weekends").to_owned(),
             _ => (0..7u8)
                 .filter(|&day| self.contains(day))
-                .map(|day| Self::SHORT_NAMES[day as usize])
+                .map(|day| tr(Self::SHORT_NAMES[day as usize]))
                 .collect::<Vec<_>>()
                 .join(", "),
         }
@@ -147,6 +160,10 @@ pub struct Alarm {
     /// UTC Unix timestamp (seconds) when a snoozed occurrence is scheduled to ring again.
     #[serde(default)]
     pub snoozed_until: Option<i64>,
+    /// UTC Unix timestamp (seconds) up to which `denial-clockd` has dealt
+    /// with this alarm: it was set then, rang then, or was reported missed.
+    #[serde(default)]
+    pub handled_until: i64,
 }
 
 impl Alarm {
@@ -163,6 +180,7 @@ impl Alarm {
             snooze_minutes: 9,
             gradual_volume: true,
             snoozed_until: None,
+            handled_until: 0,
         }
     }
 
@@ -263,6 +281,9 @@ pub struct ClockState {
     pub timers: Vec<TimerEntry>,
     #[serde(default)]
     pub cities: Vec<WorldCity>,
+    /// What rings now: a service that starts again goes on ringing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ringing: Vec<RingingAlert>,
 }
 
 impl Default for ClockState {
@@ -272,6 +293,7 @@ impl Default for ClockState {
             alarms: Vec::new(),
             timers: Vec::new(),
             cities: default_cities(),
+            ringing: Vec::new(),
         }
     }
 }
@@ -303,6 +325,10 @@ pub struct ClockSnapshot {
     /// True when `denial-clock-wake` (`CLOCK_REALTIME_ALARM`) is connected and
     /// supports waking the device from `s2idle`.
     pub s2idle_wake_available: bool,
+    /// Whether the device sleeps at all. One that never does rings without
+    /// `denial-clock-wake`.
+    #[serde(default)]
+    pub sleeps: bool,
     /// Earliest UTC Unix timestamp armed with `denial-clock-wake` (0 if none).
     pub next_wake_epoch: i64,
     /// ID of the soonest active or snoozed alarm, if any.
