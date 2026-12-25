@@ -319,7 +319,9 @@ impl Settings {
                 )
                 .when(!changes, |row| row.opacity(FAINT)),
             Kind::Choice(..) | Kind::Opens => {
-                let row = row.child(line(item.title.into(), Some(self.shown(item))).child(icon(
+                // One with nothing to say is as high as its title.
+                let shown = Some(self.shown(item)).filter(|shown| !shown.is_empty());
+                let row = row.child(line(item.title.into(), shown).child(icon(
                     Icon::Chevron,
                     px(20.),
                     solid(palette.secondary),
