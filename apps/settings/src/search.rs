@@ -685,6 +685,14 @@ static PLACES: &[Place] = &[
         needs: Needs::Phone,
     },
     Place {
+        title: "Where sound plays",
+        icon: Icon::Speaker,
+        place: "Hold the volume slider in quick settings",
+        opens: None,
+        words: "ausgabegerät, tonausgabe, ton über kopfhörer, lautsprecher auswählen, sound output, output device",
+        needs: Needs::Phone,
+    },
+    Place {
         title: "Arrange quick settings",
         icon: Icon::Apps,
         place: "The pencil at the top of quick settings",
@@ -1082,6 +1090,7 @@ mod tests {
         ("eduroam", "Enterprise sign-in"),
         ("Flugmodus", "Airplane mode"),
         ("Taschenlampe", "Flashlight"),
+        ("Tonausgabe", "Where sound plays"),
         ("Bildschirmfoto", "Screenshot"),
         ("Wecker", "Alarm and timer"),
         ("Notruf", "Emergency call"),

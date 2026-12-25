@@ -2305,6 +2305,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Auto-rotate", "自动旋转"),
     ("Screen recording", "屏幕录制"),
     ("Desktop view", "桌面视图"),
+    ("Where sound plays", "声音播放位置"),
+    (
+        "Hold the volume slider in quick settings",
+        "在快捷设置中长按音量滑块",
+    ),
     ("Arrange quick settings", "排列快捷设置"),
     (
         "The pencil at the top of quick settings",
@@ -5697,6 +5702,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Auto-rotate", "Autom. drehen"),
     ("Screen recording", "Bildschirmvideo"),
     ("Desktop view", "Desktopansicht"),
+    ("Where sound plays", "Wo der Ton läuft"),
+    (
+        "Hold the volume slider in quick settings",
+        "In den Schnelleinstellungen den Lautstärkebalken gedrückt halten",
+    ),
     ("Arrange quick settings", "Kacheln anordnen"),
     (
         "The pencil at the top of quick settings",
