@@ -28,6 +28,7 @@ use denial_clock::schedule::{
     next_alarm_fire, next_upcoming_alarm, now_epoch_ms, now_epoch_secs,
     read_twenty_four_hour_clock, read_vibration_strength,
 };
+use denial_look::words::{self, fill, tr};
 use futures_lite::{StreamExt, future};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, Value};
@@ -269,6 +270,8 @@ enum LoopEvent {
     ClockJumped,
     WakeServiceEvent,
     WakeWoke,
+    /// The session was locked.
+    Locked,
     /// A tone somebody tried has played.
     PreviewOver,
     NotifAction(u32, String),
@@ -637,6 +640,7 @@ fn finish_alarm(alarm: &mut Alarm, now: i64) {
 }
 
 fn main() -> ExitCode {
+    denial_clock::words::register();
     match future::block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -769,6 +773,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let mut changes = proxy.receive_property_changed::<String>("Timezone").await;
                 while changes.next().await.is_some() {
                     let _ = tx.send(LoopEvent::ClockJumped).await;
+                }
+            });
+        });
+    }
+
+    // Locked while something rings, the phone shows Clock over its lock
+    // screen, as when it was locked before.
+    if let Some(sys) = system.clone() {
+        let tx = ext_tx.clone();
+        std::thread::spawn(move || {
+            future::block_on(async move {
+                let Ok(session) = login_session(&sys).await else {
+                    return;
+                };
+                let mut changes = session.receive_property_changed::<bool>("LockedHint").await;
+                while let Some(change) = changes.next().await {
+                    if change.get().await == Ok(true) {
+                        let _ = tx.send(LoopEvent::Locked).await;
+                    }
                 }
             });
         });
@@ -1051,6 +1074,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             LoopEvent::WakeServiceEvent => {
                 broadcast = true;
+            }
+            LoopEvent::Locked => {
+                // What starts to ring in this very turn does it below.
+                if !daemon.state.ringing.is_empty() && !launch_ringing_ui {
+                    launch_clock_app(true, None);
+                }
             }
             LoopEvent::PreviewOver => {
                 if daemon.state.ringing.is_empty() {
@@ -1357,11 +1386,12 @@ async fn post_ringing_notif(
     let Some(notifs) = notifications else {
         return;
     };
+    words::load();
     let twenty_four = read_twenty_four_hour_clock();
     let (summary, body, actions): (String, String, Vec<&str>) = match alert.kind {
         AlertKind::Alarm => {
             let title = if alert.label.is_empty() {
-                "Alarm".to_owned()
+                tr("Alarm").to_owned()
             } else {
                 alert.label.clone()
             };
@@ -1369,19 +1399,26 @@ async fn post_ringing_notif(
             (
                 title,
                 body,
-                vec!["snooze", "Snooze", "dismiss", "Dismiss", "default", "Open"],
+                vec![
+                    "snooze",
+                    tr("Snooze"),
+                    "dismiss",
+                    tr("Dismiss"),
+                    "default",
+                    tr("Open"),
+                ],
             )
         }
         AlertKind::Timer => (
-            "Timer finished".to_owned(),
+            tr("Timer finished").to_owned(),
             alert.label.clone(),
             vec![
                 "add_minute",
-                "+1 min",
+                tr("+1 min"),
                 "dismiss",
-                "Dismiss",
+                tr("Dismiss"),
                 "default",
-                "Open",
+                tr("Open"),
             ],
         ),
     };
@@ -1392,17 +1429,21 @@ async fn post_ringing_notif(
         ("urgency", Value::from(2u8)),
         ("x-denial-alert", Value::from(true)),
         ("x-denial-clearable", Value::from(false)),
+        // The daemon plays the alarm itself.
+        ("suppress-sound", Value::from(true)),
     ]);
     if let Ok(nid) = notifs
         .notify(
-            "Clock",
+            tr("Clock"),
             replaces,
             CLOCK_APP_ID,
             &summary,
             &body,
             &actions,
             hints,
-            0,
+            // Urgent, so its banner stays until it is answered. Zero would
+            // mean the same, but Denial shows no banner for that.
+            -1,
         )
         .await
     {
@@ -1420,12 +1461,14 @@ async fn post_snooze_notif(
     let Some(notifs) = notifications else {
         return;
     };
+    words::load();
     let dt = denial_clock::tz::local_datetime(until_epoch);
-    let until_str = format_time(dt.hour, dt.minute, read_twenty_four_hour_clock());
+    let until = format_time(dt.hour, dt.minute, read_twenty_four_hour_clock());
+    let snoozed = fill("Snoozed until {time}", &[("time", &until)]);
     let summary = if label.is_empty() {
-        format!("Snoozed until {until_str}")
+        snoozed
     } else {
-        format!("{label} · Snoozed until {until_str}")
+        format!("{label} · {snoozed}")
     };
     let replaces = daemon.snooze_notifs.get(&alarm_id).copied().unwrap_or(0);
     let hints = HashMap::from([
@@ -1436,12 +1479,12 @@ async fn post_snooze_notif(
     ]);
     if let Ok(nid) = notifs
         .notify(
-            "Clock",
+            tr("Clock"),
             replaces,
             CLOCK_APP_ID,
             &summary,
-            "Alarm snoozed",
-            &["dismiss", "Dismiss", "default", "Open"],
+            tr("Alarm snoozed"),
+            &["dismiss", tr("Dismiss"), "default", tr("Open")],
             hints,
             -1,
         )
@@ -1467,79 +1510,58 @@ async fn post_missed_notif(missed: &Missed, notifications: Option<&Notifications
     let Some(notifs) = notifications else {
         return;
     };
+    words::load();
     let hints = HashMap::from([
         ("desktop-entry", Value::from(CLOCK_APP_ID)),
         ("category", Value::from("alarm")),
     ]);
     let _ = notifs
         .notify(
-            "Clock",
+            tr("Clock"),
             0,
             CLOCK_APP_ID,
             match missed.kind {
-                AlertKind::Alarm => "Missed alarm",
-                AlertKind::Timer => "Missed timer",
+                AlertKind::Alarm => tr("Missed alarm"),
+                AlertKind::Timer => tr("Missed timer"),
             },
             &missed.text,
-            &["default", "Open"],
+            &["default", tr("Open")],
             hints,
             -1,
         )
         .await;
 }
 
-async fn session_locked(system: Option<&Connection>) -> bool {
-    let Some(bus) = system else {
-        return false;
-    };
+/// The user's graphical session at logind, whose `LockedHint` Denial keeps.
+async fn login_session(bus: &Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    const LOGIND: &str = "org.freedesktop.login1";
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
-    let Ok(manager) = zbus::Proxy::new(
+    let manager = zbus::Proxy::new(
         bus,
-        "org.freedesktop.login1",
+        LOGIND,
         "/org/freedesktop/login1",
         "org.freedesktop.login1.Manager",
     )
-    .await
-    else {
-        return false;
-    };
-    let Ok(user_path) = manager
-        .call::<_, _, OwnedObjectPath>("GetUser", &(uid,))
-        .await
-    else {
-        return false;
-    };
-    let Ok(user) = zbus::Proxy::new(
-        bus,
-        "org.freedesktop.login1",
-        user_path,
-        "org.freedesktop.login1.User",
-    )
-    .await
-    else {
-        return false;
-    };
-    let Ok((_, session_path)) = user
+    .await?;
+    let user: OwnedObjectPath = manager.call("GetUser", &(uid,)).await?;
+    let user = zbus::Proxy::new(bus, LOGIND, user, "org.freedesktop.login1.User").await?;
+    let (_, session) = user
         .get_property::<(String, OwnedObjectPath)>("Display")
-        .await
-    else {
-        return false;
+        .await?;
+    zbus::Proxy::new(bus, LOGIND, session, "org.freedesktop.login1.Session").await
+}
+
+async fn session_locked(system: Option<&Connection>) -> bool {
+    let locked = async {
+        login_session(system?)
+            .await
+            .ok()?
+            .get_property("LockedHint")
+            .await
+            .ok()
     };
-    let Ok(session) = zbus::Proxy::new(
-        bus,
-        "org.freedesktop.login1",
-        session_path,
-        "org.freedesktop.login1.Session",
-    )
-    .await
-    else {
-        return false;
-    };
-    session
-        .get_property::<bool>("LockedHint")
-        .await
-        .unwrap_or(false)
+    locked.await.unwrap_or(false)
 }
 
 fn launch_clock_app(ringing: bool, token: Option<String>) {

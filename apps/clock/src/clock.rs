@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use denial_clock::dbus::{Clock1Proxy, load_state, state_path};
 use denial_clock::model::{AlarmTone, ClockSnapshot, WorldCity};
 use denial_clock::schedule::{
-    now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
+    RING_SECS, now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
 };
 use denial_look::mobile::{GESTURE_INSET, GROUP_HEIGHT, TAB_BAR, content_bottom, content_top};
 use denial_look::words::tr;
@@ -168,11 +168,17 @@ impl Clock {
         cx.background_spawn(haptics_fut).detach();
 
         // Load initial persisted state immediately so first paint has zero blank flicker.
+        // What rings is part of it: over the lock screen Clock shows nothing else.
         let disk = load_state(&state_path());
+        let now = now_epoch_secs();
         let initial_snapshot = ClockSnapshot {
             alarms: disk.alarms,
             timers: disk.timers,
-            ringing: Vec::new(),
+            ringing: disk
+                .ringing
+                .into_iter()
+                .filter(|alert| now - alert.fired_at < RING_SECS)
+                .collect(),
             cities: disk.cities,
             s2idle_wake_available: false,
             next_wake_epoch: 0,
@@ -191,7 +197,11 @@ impl Clock {
             v
         });
         let stopwatch = cx.new(|_| StopwatchView::new(look.clone(), haptics.clone()));
-        let ringing_view = cx.new(|_| RingingView::new(look.clone(), twenty_four));
+        let ringing_view = cx.new(|cx| {
+            let mut v = RingingView::new(look.clone(), twenty_four);
+            v.set_alerts(initial_snapshot.ringing.clone(), cx);
+            v
+        });
 
         let mut subs = Vec::new();
         let (status_top, status_sub) = under_status_bar(window, cx, |view| &mut view.status_top);
