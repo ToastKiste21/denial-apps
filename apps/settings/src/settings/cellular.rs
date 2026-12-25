@@ -99,7 +99,7 @@ impl Settings {
                 Some(
                     fill(
                         "Nothing in {slot}",
-                        &[("slot", &say(slot_name(state.sim_slot)))],
+                        &[("slot", &say(slot_name(state.used_sim())))],
                     )
                     .into(),
                 ),
@@ -179,26 +179,25 @@ impl Settings {
         parts.extend(self.calls_island());
 
         parts.push(self.chip_row("SIM"));
-        let slot = state.sim_slot;
+        let slot = state.used_sim();
         let row = self
             .row(
                 "sim-slot",
                 Some(Icon::Sim),
                 "SIM used",
                 Some(
-                    if state.calls.refused() {
-                        "For messages and data"
-                    } else {
+                    if state.switches_sim() {
                         "For messages, calls and data"
+                    } else {
+                        "This phone uses only SIM 1 so far. A card in the second slot does nothing"
                     }
                     .into(),
                 ),
                 (true, true),
             )
-            .child(self.value(slot_name(slot)))
-            .child(self.chevron());
-        parts.push(
-            island(&self.look).child(self.live(row, live, cx, move |this, _, cx| {
+            .child(self.value(slot_name(slot)));
+        parts.push(island(&self.look).child(if state.switches_sim() {
+            self.live(row.child(self.chevron()), live, cx, move |this, _, cx| {
                 this.show(
                     Dialog::Pick {
                         title: "SIM used".into(),
@@ -210,8 +209,10 @@ impl Settings {
                     },
                     cx,
                 )
-            })),
-        );
+            })
+        } else {
+            row
+        }));
 
         parts.extend(self.data_use_island(live, cx));
 

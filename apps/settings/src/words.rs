@@ -1542,7 +1542,6 @@ pub static CHINESE: &[(&str, &str)] = &[
         "Nobody has tried one with this phone. If there is another phone, use that one",
         "还没有人用这部手机试过紧急呼叫。如果有别的电话，请使用那部电话",
     ),
-    ("For messages and data", "用于信息和数据"),
     // The modem's start and its lock.
     ("Modem lock", "调制解调器锁"),
     ("Not locked", "未锁定"),
@@ -1621,6 +1620,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     (
         "In GB, such as 5 or 7.5. Leave it empty to switch this off",
         "以 GB 为单位，例如 5 或 7.5。留空即关闭",
+    ),
+    // One SIM of two.
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "这部手机目前只使用 SIM 卡 1。第二个卡槽中的卡不起作用",
     ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
@@ -4638,7 +4642,6 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Nobody has tried one with this phone. If there is another phone, use that one",
         "Mit diesem Handy hat noch nie jemand einen Notruf ausprobiert. Ist ein anderes Telefon da, nimm das",
     ),
-    ("For messages and data", "Für Nachrichten und Daten"),
     // The modem's start and its lock.
     ("Modem lock", "Schutzsperre"),
     ("Not locked", "Keine"),
@@ -4726,6 +4729,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "In GB, such as 5 or 7.5. Leave it empty to switch this off",
         "In GB, zum Beispiel 5 oder 7,5. Leer lassen zum Ausschalten",
+    ),
+    // One SIM of two.
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "Dieses Handy benutzt bisher nur SIM 1. Eine Karte im zweiten Fach tut nichts",
     ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),

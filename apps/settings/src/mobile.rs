@@ -149,11 +149,6 @@ impl Calls {
             _ => Calls::Silent,
         }
     }
-
-    /// dmail turns ordinary calls down.
-    pub fn refused(self) -> bool {
-        matches!(self, Calls::Unproven | Calls::Silent)
-    }
 }
 
 /// `Emergency1.Status`: state, number, rehearsal, attempt, reason, sound,
@@ -173,7 +168,7 @@ pub struct State {
     pub operator: String,
     pub roaming: bool,
     pub pin_retries: u32,
-    /// 1 or 2: the SIM for SMS and data.
+    /// 1 or 2: the SIM chosen for SMS and data; `used_sim` is the one used.
     pub sim_slot: u8,
     /// The SIM's own number as it holds it; empty when it holds none.
     pub number: String,
@@ -204,6 +199,22 @@ pub struct State {
 }
 
 impl State {
+    /// Whether another SIM can be chosen. dmail remembers the choice with
+    /// every modem, but an AT modem is never told of it and stays on its
+    /// first SIM; only those have emergency calls of dmail's.
+    pub fn switches_sim(&self) -> bool {
+        self.calls == Calls::Unsaid
+    }
+
+    /// 1 or 2: the SIM the modem uses, whatever was chosen.
+    pub fn used_sim(&self) -> u8 {
+        if self.switches_sim() {
+            self.sim_slot
+        } else {
+            1
+        }
+    }
+
     /// The network type as people say it: "4G", or none.
     pub fn technology(&self) -> Option<String> {
         (self.technology != "none" && !self.technology.is_empty())
@@ -443,14 +454,27 @@ fn the_modems_start_reads_from_its_file() {
 
 #[cfg(test)]
 #[test]
-fn calls_are_refused_until_their_sound_is_proven() {
-    assert!(Calls::parse("unproven").refused());
-    assert!(Calls::parse("none").refused());
+fn an_at_modem_uses_its_first_sim_whatever_was_chosen() {
+    let mut state = State {
+        sim_slot: 2,
+        ..State::default()
+    };
+    assert_eq!((state.switches_sim(), state.used_sim()), (true, 2));
+    for calls in [Calls::Ready, Calls::Unproven, Calls::Silent] {
+        state.calls = calls;
+        assert_eq!((state.switches_sim(), state.used_sim()), (false, 1));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn calls_are_ready_only_where_dmail_says_so() {
+    assert_eq!(Calls::parse("ready"), Calls::Ready);
+    assert_eq!(Calls::parse("unproven"), Calls::Unproven);
+    assert_eq!(Calls::parse("none"), Calls::Silent);
     // A word a later dmail may say is no promise.
-    assert!(Calls::parse("something-new").refused());
-    assert!(Calls::parse("").refused());
-    assert!(!Calls::parse("ready").refused());
-    assert!(!Calls::Unsaid.refused(), "a modem that carries the sound");
+    assert_eq!(Calls::parse("something-new"), Calls::Silent);
+    assert_eq!(Calls::parse(""), Calls::Silent);
 }
 
 /// Reads dmail on a phone and prints it: `cargo test -- --ignored
