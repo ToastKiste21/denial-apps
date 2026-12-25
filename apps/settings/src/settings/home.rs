@@ -1,5 +1,5 @@
 //! The home screen: the pages in one island per group, each group's name
-//! inside its island, and search over the pages and the settings on them.
+//! inside its island, and what search finds (`crate::search`).
 
 use denial_look::INSET;
 use denial_look::words::fill;
@@ -10,6 +10,9 @@ use gpui::{Context, Div, SharedString, div, prelude::*, px};
 use super::parts::{ICON, ROW_GAP, TILE};
 use super::{Layer, Screen, Settings};
 use crate::catalog::{self, Content, GROUPS, Page};
+use crate::location::{self, Gps};
+use crate::mobile;
+use crate::search::{Hit, Index, Row};
 
 /// A row's tile where the list is the whole window; beside a page it is
 /// `TILE`, which leaves the names more of the list's width.
@@ -24,10 +27,9 @@ impl Settings {
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
-        let query = self.search.read(cx).text().trim().to_lowercase();
         // Beside a page the search field is always there.
-        if (self.searching || self.wide) && !query.is_empty() {
-            return self.found(&query, selected, layer, cx);
+        if (self.searching || self.wide) && self.index.is_some() {
+            return self.found(selected, layer, cx);
         }
         GROUPS
             .iter()
@@ -185,35 +187,81 @@ impl Settings {
         }
     }
 
-    /// What `query` finds: the pages whose name or summary has it, then the
-    /// settings whose name, detail or section has it, each opening its page.
-    fn found(
-        &self,
-        query: &str,
-        selected: Option<&str>,
-        layer: Layer,
-        cx: &mut Context<Self>,
-    ) -> Vec<Div> {
-        // In English, and in the language shown.
-        let has = |text: &str| {
-            text.to_lowercase().contains(query)
-                || denial_look::words::translate(text)
-                    .is_some_and(|shown| shown.to_lowercase().contains(query))
-        };
-        let pages: Vec<&'static Page> = catalog::listed()
-            .filter(|page| has(page.title) || has(catalog::summary(page)))
-            .collect();
-        // A section's name finds its settings too: "always-on" finds the
-        // switches under Always-on display.
-        let settings: Vec<_> = catalog::items()
-            .filter(|(_, section, item)| {
-                self.applies(item)
-                    && (has(item.title)
-                        || item.detail.is_some_and(has)
-                        || section.title.is_some_and(has))
-            })
-            .collect();
-        if pages.is_empty() && settings.is_empty() {
+    /// Looks up what is typed in the search field, for `found` to show.
+    /// What there is to find is gathered anew for each search, and when the
+    /// language changes.
+    pub(super) fn look_up(&mut self, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).text().trim().to_owned();
+        if query.is_empty() {
+            self.index = None;
+            self.hits = Vec::new();
+        } else {
+            if self.index.as_ref().is_none_or(|index| !index.stands()) {
+                self.index = Some(Index::new());
+            }
+            self.hits = self
+                .index
+                .as_ref()
+                .map(|index| index.find(&query))
+                .unwrap_or_default();
+        }
+        cx.notify();
+    }
+
+    /// Whether a row that its page draws itself is there, as far as is known
+    /// before the page opens.
+    fn drawn(&self, row: &Row) -> bool {
+        let power = self.power.state.as_ref();
+        let battery = power.and_then(|state| state.battery.as_ref());
+        match (row.page, row.title) {
+            ("battery", "Charging options") => {
+                power.is_some_and(|state| !state.charge_limits.is_empty() || state.can_hold)
+            }
+            ("battery", "Health") => battery.is_some_and(|battery| battery.health.is_some()),
+            ("battery", "Charge cycles") => battery.is_some_and(|battery| battery.cycles.is_some()),
+            ("battery", "Temperature") => {
+                battery.is_some_and(|battery| battery.temperature.is_some())
+            }
+            ("location", "Locate this device") => {
+                self.location.link.is_some() && self.location.state.gps != Gps::Unavailable
+            }
+            ("location", "Wi-Fi location") => {
+                self.location.state.wifi.is_some() && location::geoclue()
+            }
+            ("mobile", "Address" | "DNS" | "MTU" | "Data link" | "Connected for") => {
+                self.mobile.state.data == mobile::Data::Connected
+            }
+            ("mobile", "Last refusal") => self.mobile.state.last_reject.1 > 0,
+            ("mobile", "Last drop") => self.mobile.state.last_failure.1 > 0,
+            _ => true,
+        }
+    }
+
+    /// What search found: pages, then settings and the rows pages draw
+    /// themselves, each opening its page, then what is not in Settings, with
+    /// where it is.
+    fn found(&self, selected: Option<&str>, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let mut pages: Vec<&'static Page> = Vec::new();
+        let mut rows = Vec::new();
+        let mut places = Vec::new();
+        for hit in &self.hits {
+            match hit {
+                Hit::Page(page) if catalog::shown(page) => pages.push(page),
+                Hit::Setting(page, section, item) if catalog::shown(page) && self.applies(item) => {
+                    let place = match catalog::heading(section) {
+                        Some(section) => format!("{} · {}", say(page.title), say(section)),
+                        None => say(page.title).to_string(),
+                    };
+                    rows.push((*page, item.title, place, section.disclosure));
+                }
+                Hit::Row(page, row) if catalog::shown(page) && self.drawn(row) => {
+                    rows.push((*page, row.title, say(page.title).to_string(), None));
+                }
+                Hit::Place(place, said) => places.push((*place, said.clone())),
+                _ => {}
+            }
+        }
+        if pages.is_empty() && rows.is_empty() && places.is_empty() {
             return vec![self.notice_row("Nothing found")];
         }
         let mut islands = Vec::new();
@@ -234,41 +282,55 @@ impl Settings {
                 rows,
             ));
         }
-        if !settings.is_empty() {
-            let count = settings.len();
-            let rows = settings
-                .iter()
-                .enumerate()
-                .map(|(ix, (page, section, item))| {
-                    let place = match catalog::heading(section) {
-                        Some(section) => format!("{} · {}", say(page.title), say(section)),
-                        None => say(page.title).to_string(),
-                    };
-                    let row = self.nav_row(
-                        item.key,
-                        page.icon,
-                        item.title,
-                        Some(place.into()),
-                        (self.wide && ix == 0, ix + 1 == count),
-                    );
-                    let page = *page;
-                    let disclosure = section.disclosure;
-                    if layer.live() {
-                        let row = self.tappable(row, cx, move |this, window, cx| {
+        if !rows.is_empty() {
+            let count = rows.len();
+            let rows =
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(ix, (page, title, place, disclosure))| {
+                        let row = self.nav_row(
+                            ("found", ix),
+                            page.icon,
+                            title,
+                            Some(place.into()),
+                            (self.wide && ix == 0, ix + 1 == count),
+                        );
+                        self.live(row, layer.live(), cx, move |this, window, cx| {
                             if let Some(title) = disclosure
                                 && this.expanded_sections.insert(title)
                             {
                                 cx.notify();
                             }
                             this.open(Screen::Page(page), window, cx)
-                        });
-                        self.hovered(row)
-                    } else {
-                        row
-                    }
-                });
+                        })
+                    });
             islands.push(self.group(
                 fill("Settings · {count}", &[("count", &count.to_string())]),
+                rows,
+            ));
+        }
+        if !places.is_empty() {
+            let count = places.len();
+            let rows = places.into_iter().enumerate().map(|(ix, (place, said))| {
+                let row = self.nav_row(
+                    ("elsewhere", ix),
+                    place.icon,
+                    place.title,
+                    Some(said),
+                    (self.wide && ix == 0, ix + 1 == count),
+                );
+                match place.opens.and_then(catalog::page) {
+                    Some(page) => self.live(row, layer.live(), cx, move |this, window, cx| {
+                        this.open(Screen::Page(page), window, cx)
+                    }),
+                    None => row,
+                }
+            });
+            islands.push(self.group(
+                fill(
+                    "Not in Settings · {count}",
+                    &[("count", &count.to_string())],
+                ),
                 rows,
             ));
         }

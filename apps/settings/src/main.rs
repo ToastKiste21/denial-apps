@@ -28,6 +28,7 @@ mod plugins;
 mod presence;
 mod props;
 mod push;
+mod search;
 mod service;
 mod settings;
 mod values;

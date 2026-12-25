@@ -1791,46 +1791,51 @@ pub static INPUT_DECK_CONTROLS: &[Section] = &[lead(&[
 
 /// Every setting on a listed page, with its page and section.
 pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'static Item)> {
-    listed().flat_map(|page| {
-        // What a page draws among rows of its own comes first.
-        let controls: &[Section] = match page.content {
-            Content::Display => DISPLAY_CONTROLS,
-            _ => &[],
-        };
-        let sections = match page.content {
-            Content::Settings(sections)
-            | Content::Apps(sections)
-            | Content::Android(sections)
-            | Content::Monitor(sections) => sections,
-            Content::Permissions => PERMISSION_SETTINGS,
-            Content::OutputConfiguration => INPUT_DECK_CONTROLS,
-            Content::Display => DISPLAY_SETTINGS,
-            Content::Wifi
-            | Content::Mobile
-            | Content::Location
-            | Content::Bluetooth
-            | Content::Battery
-            | Content::Nfc
-            | Content::Lights
-            | Content::Color
-            | Content::Input
-            | Content::Profile
-            | Content::Environment
-            | Content::Shortcuts
-            | Content::Plugins
-            | Content::Developer
-            | Content::About
-            | Content::AboutDenial
-            | Content::Storage
-            | Content::Hidden(_)
-            | Content::Unavailable => &[],
-        };
-        controls
-            .iter()
-            .chain(sections)
-            .filter(|section| !section.pending)
-            .flat_map(move |section| section.items.iter().map(move |item| (page, section, item)))
-    })
+    listed().flat_map(settings_on)
+}
+
+/// The settings the catalogue has on `page`, with it and their section.
+pub fn settings_on(
+    page: &'static Page,
+) -> impl Iterator<Item = (&'static Page, &'static Section, &'static Item)> {
+    // What a page draws among rows of its own comes first.
+    let controls: &[Section] = match page.content {
+        Content::Display => DISPLAY_CONTROLS,
+        _ => &[],
+    };
+    let sections = match page.content {
+        Content::Settings(sections)
+        | Content::Apps(sections)
+        | Content::Android(sections)
+        | Content::Monitor(sections) => sections,
+        Content::Permissions => PERMISSION_SETTINGS,
+        Content::OutputConfiguration => INPUT_DECK_CONTROLS,
+        Content::Display => DISPLAY_SETTINGS,
+        Content::Wifi
+        | Content::Mobile
+        | Content::Location
+        | Content::Bluetooth
+        | Content::Battery
+        | Content::Nfc
+        | Content::Lights
+        | Content::Color
+        | Content::Input
+        | Content::Profile
+        | Content::Environment
+        | Content::Shortcuts
+        | Content::Plugins
+        | Content::Developer
+        | Content::About
+        | Content::AboutDenial
+        | Content::Storage
+        | Content::Hidden(_)
+        | Content::Unavailable => &[],
+    };
+    controls
+        .iter()
+        .chain(sections)
+        .filter(|section| !section.pending)
+        .flat_map(move |section| section.items.iter().map(move |item| (page, section, item)))
 }
 
 #[cfg(test)]

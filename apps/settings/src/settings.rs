@@ -79,6 +79,7 @@ use crate::denial;
 use crate::fingerprint;
 use crate::location;
 use crate::mobile;
+use crate::search;
 use crate::values::Values;
 use crate::wallpaper;
 use crate::wifi;
@@ -771,6 +772,10 @@ pub struct Settings {
     focus_handle: FocusHandle,
     values: Values,
     search: Entity<TextInput>,
+    /// Everything there is to find, made once something is typed, and what
+    /// the text finds; looked up as it changes, not as it is drawn.
+    index: Option<search::Index>,
+    hits: Vec<search::Hit>,
     /// The home screen's top group holds the search field.
     searching: bool,
     permissions: permissions::Permissions,
@@ -994,7 +999,7 @@ impl Settings {
         let mut subscriptions = vec![
             cx.observe(&input.layouts, |_, _, cx| cx.notify()),
             cx.observe(&input.options, |_, _, cx| cx.notify()),
-            cx.observe(&search, |_, _, cx| cx.notify()),
+            cx.observe(&search, |this, _, cx| this.look_up(cx)),
             cx.observe(&password, |_, _, cx| cx.notify()),
             cx.observe(&hidden_name, |_, _, cx| cx.notify()),
             cx.observe(&environment_search, |_, _, cx| cx.notify()),
@@ -1141,6 +1146,8 @@ impl Settings {
             focus_handle: cx.focus_handle(),
             values: Values::load(),
             search,
+            index: None,
+            hits: Vec::new(),
             searching: false,
             permissions: permissions::Permissions::default(),
             plugins: plugins::Plugins::default(),
@@ -1331,7 +1338,8 @@ impl Settings {
             input.update(cx, |input, cx| input.restyle(&look, cx));
         }
         self.look = look;
-        cx.notify();
+        // The language may be another one now.
+        self.look_up(cx);
     }
 
     /// Follows the Wi-Fi manager for as long as the window lives.

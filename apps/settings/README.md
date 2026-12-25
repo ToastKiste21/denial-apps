@@ -7,8 +7,16 @@ program is Welcome, the desktop's first-start tour.
 
 The home screen lists the pages in one island per group (Connections,
 Device, Personal, System), the group's name inside its island; the top group
-holds the title and Search, and scrolls away with the list. Search looks
-through the pages and the settings on them; a hit opens its page. A page
+holds the title and Search, and scrolls away with the list. Search
+(`src/search.rs`) looks through the pages, the settings on them, the rows
+pages draw themselves, and what people look for here that is somewhere else:
+a tile in quick settings, a button, another app, or nothing yet. Each is
+found by its name in English and in the language shown and by everyday words
+for it in English and German ("dark mode", "Dunkelmodus"), also when an
+umlaut is typed as "oe" or "o"; several words find what has each of them. A
+hit opens its page, best fit first; what is not in Settings says where it
+is, only where the device has it. A new row on a page that draws its own
+goes into `ROWS`; the tests search for every word. A page
 holds its settings in section islands, a chip over each titled one. A
 setting is a toggle, a slider, a segmented choice, a choice picked in a
 dialog on the gesture zone, a value to read, or an action that says what it
