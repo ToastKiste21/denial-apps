@@ -247,6 +247,14 @@ const WORDS: &[(&str, &str)] = &[
         "pin, pin-feld, tastenfeld, ziffernblock, ziffern, zahlen, nummern, mischen, gemischt, zufall, zufällig, reihenfolge, sperre, abschauen, pin pad, keypad, digits, scramble, random",
     ),
     (
+        "security.leftShortcut",
+        "verknüpfung, verknüpfungen, sperrbildschirm, taschenlampe, kamera, app, ecke, links, shortcut, lock screen, flashlight, torch, camera",
+    ),
+    (
+        "security.rightShortcut",
+        "verknüpfung, verknüpfungen, sperrbildschirm, taschenlampe, kamera, app, ecke, rechts, shortcut, lock screen, flashlight, torch, camera",
+    ),
+    (
         "security.fingerprint",
         "finger, touch id, fingerabdrucksensor",
     ),

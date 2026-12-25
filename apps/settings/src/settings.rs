@@ -1564,6 +1564,7 @@ impl Settings {
             || self.screen.is_page("location")
             || self.screen.is_page("environment")
             || self.screen.is_page("shortcuts")
+            || self.screen.is_page("security")
             || matches!(self.screen, Screen::Charging { .. })
         {
             self.read_apps(cx);

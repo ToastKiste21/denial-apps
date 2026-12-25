@@ -2406,6 +2406,12 @@ pub static CHINESE: &[(&str, &str)] = &[
         "在重新设置 PIN 码前，指纹将无法解锁",
     ),
     ("Enter the PIN again to add it", "请再次输入 PIN 码以添加指纹"),
+    // The corners of the lock screen.
+    ("Shortcuts on the lock screen", "锁屏快捷方式"),
+    (
+        "Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock",
+        "在锁屏上长按即可使用。手电筒在锁定时也能用，应用会在解锁后打开",
+    ),
     // Shuffled digits on the PIN pads.
     ("Shuffle the digits", "打乱数字顺序"),
     (
@@ -5856,6 +5862,15 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Enter the PIN again to add it",
         "Gib zum Hinzufügen die PIN noch einmal ein",
+    ),
+    // The corners of the lock screen.
+    (
+        "Shortcuts on the lock screen",
+        "Verknüpfungen auf dem Sperrbildschirm",
+    ),
+    (
+        "Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock",
+        "Auf dem Sperrbildschirm gedrückt halten. Die Taschenlampe geht auch gesperrt, Apps öffnen sich nach dem Entsperren",
     ),
     // Shuffled digits on the PIN pads.
     ("Shuffle the digits", "Ziffern mischen"),

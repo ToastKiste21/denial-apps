@@ -354,7 +354,9 @@ where its value lives (`src/settings/bound.rs`):
   waking the screen for one, keyboard vibration,
   fingerprint unlock, whether the phone shell's PIN pads show their digits
   in a new order each time (`lockScreen.shufflePinPad`; the row says when
-  only the SIM asks for a PIN, and leaves when nothing does), the lock's
+  only the SIM asks for a PIN, and leaves when nothing does), what the phone's
+  lock screen holds in its lower corners (`lockScreen.leftShortcut` and
+  `rightShortcut`: the flashlight, an app or nothing), the lock's
   delay once the screen goes off
   (`power.screenOffLockDelaySeconds`; Never turns `power.idleLockEnabled`
   off),

@@ -1220,6 +1220,18 @@ pub static GROUPS: &[Group] = &[
                             .from(Source::Own),
                         ],
                     ),
+                    section(
+                        "Shortcuts on the lock screen",
+                        &[
+                            item("security.leftShortcut", "Bottom left", Kind::Opens)
+                                .icon(Icon::Apps)
+                                .detail("Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock")
+                                .from(Source::Own),
+                            item("security.rightShortcut", "Bottom right", Kind::Opens)
+                                .icon(Icon::Apps)
+                                .from(Source::Own),
+                        ],
+                    ),
                 ]),
             },
             Page {

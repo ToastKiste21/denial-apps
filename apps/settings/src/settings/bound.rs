@@ -226,6 +226,9 @@ impl Settings {
         {
             return false;
         }
+        if denial::LockShortcut::place(item.key).is_some() {
+            return denial::phone_shell();
+        }
         // The pads are the phone shell's; its row leaves when none asks.
         if item.key == "security.shufflePin" {
             return denial::phone_shell() && self.shuffled().is_some();
@@ -321,6 +324,19 @@ impl Settings {
                 Some(0) => "No fingers".into(),
                 Some(1) => "1 finger".into(),
                 Some(fingers) => fill("{count} fingers", &[("count", &fingers.to_string())]).into(),
+            };
+        }
+        if let Some(held) = self.lock_shortcut(item.key) {
+            return match &held {
+                denial::LockShortcut::Nothing => "None".into(),
+                denial::LockShortcut::Flashlight => "Flashlight".into(),
+                denial::LockShortcut::App(id) => {
+                    match self.installed.apps.iter().find(|app| app.id == *id) {
+                        Some(app) => app.name.clone().into(),
+                        None if self.installed.apps.is_empty() => "Reading…".into(),
+                        None => "This app is no longer installed".into(),
+                    }
+                }
             };
         }
         if item.key == "style.font" {
@@ -673,10 +689,59 @@ impl Settings {
                 self.open(Screen::MonitorWallpapers, window, cx)
             }
             Kind::Opens if item.key == "security.fingerprint" => self.open_fingers(window, cx),
+            Kind::Opens if denial::LockShortcut::place(item.key).is_some() => {
+                self.choose_lock_shortcut(item, cx)
+            }
             Kind::Opens if item.key == "security.pin" => self.ask_change_pin(None, window, cx),
             Kind::Opens => self.own_open(item, window, cx),
             _ => {}
         }
+    }
+
+    /// What the corner of the lock screen that `row` sets holds.
+    fn lock_shortcut(&self, row: &str) -> Option<denial::LockShortcut> {
+        let (path, unset) = denial::LockShortcut::place(row)?;
+        let kept = self.kept(path).and_then(Value::as_str);
+        Some(denial::LockShortcut::of(kept.unwrap_or(unset)))
+    }
+
+    /// Offers nothing, the flashlight and every installed app for a corner
+    /// of the lock screen.
+    fn choose_lock_shortcut(&mut self, item: &'static Item, cx: &mut Context<Self>) {
+        let Some((path, _)) = denial::LockShortcut::place(item.key) else {
+            return;
+        };
+        let mut offered = vec![
+            (say("None"), None, denial::LockShortcut::Nothing),
+            (say("Flashlight"), None, denial::LockShortcut::Flashlight),
+        ];
+        offered.extend(self.installed.apps.iter().map(|app| {
+            (
+                SharedString::from(app.name.clone()),
+                app.icon.clone(),
+                denial::LockShortcut::App(app.id.clone()),
+            )
+        }));
+        self.show(
+            Dialog::PickApp {
+                title: item.title.into(),
+                apps: offered
+                    .iter()
+                    .map(|(name, icon, _)| (name.clone(), icon.clone()))
+                    .collect(),
+                pick: Rc::new(move |this, index, _, cx| {
+                    if let Some((_, _, held)) = offered.get(index) {
+                        let held = held.kept().to_owned();
+                        this.change(
+                            item.title,
+                            move |document| denial::put(document, path, json!(held)),
+                            cx,
+                        );
+                    }
+                }),
+            },
+            cx,
+        );
     }
 
     fn choose_font(&mut self, cx: &mut Context<Self>) {

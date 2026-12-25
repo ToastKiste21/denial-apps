@@ -1112,12 +1112,56 @@ pub fn reset_overlays(document: &mut Value) {
     }
 }
 
+/// What a lower corner of the phone's lock screen holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LockShortcut {
+    Nothing,
+    Flashlight,
+    /// An app, by its desktop entry's id.
+    App(String),
+}
+
+const FLASHLIGHT: &str = "flashlight";
+
+impl LockShortcut {
+    /// Where a row's corner is kept, and what is in it until set.
+    pub fn place(row: &str) -> Option<(&'static str, &'static str)> {
+        match row {
+            "security.leftShortcut" => Some(("lockScreen.leftShortcut", FLASHLIGHT)),
+            "security.rightShortcut" => {
+                Some(("lockScreen.rightShortcut", "org.denialwm.Camera.desktop"))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn of(kept: &str) -> Self {
+        match kept {
+            "" => Self::Nothing,
+            FLASHLIGHT => Self::Flashlight,
+            app => Self::App(app.to_owned()),
+        }
+    }
+
+    pub fn kept(&self) -> &str {
+        match self {
+            Self::Nothing => "",
+            Self::Flashlight => FLASHLIGHT,
+            Self::App(app) => app,
+        }
+    }
+}
+
 /// Puts how the lock screen looks back to Denial's defaults. Shuffling the
 /// PIN pads' digits is for safety, not looks: it stays as it is, or a reset
-/// of the looks would turn it off without a word.
+/// of the looks would turn it off without a word. So do the corners' apps.
 pub fn reset_lock_screen(document: &mut Value) {
-    const SHUFFLE: &str = "lockScreen.shufflePinPad";
-    let shuffle = at(document, SHUFFLE).clone();
+    const STAY: [&str; 3] = [
+        "lockScreen.shufflePinPad",
+        "lockScreen.leftShortcut",
+        "lockScreen.rightShortcut",
+    ];
+    let stay = STAY.map(|key| (key, at(document, key).clone()));
     let defaults = json!({
         "useSystemWallpaper": true,
         "wallpaper": "",
@@ -1134,8 +1178,10 @@ pub fn reset_lock_screen(document: &mut Value) {
         "tabletClockScale": 1.25,
     });
     put(document, "lockScreen", defaults);
-    if !shuffle.is_null() {
-        put(document, SHUFFLE, shuffle);
+    for (key, value) in stay {
+        if !value.is_null() {
+            put(document, key, value);
+        }
     }
 }
 
@@ -1314,4 +1360,20 @@ fn a_lock_screen_reset_leaves_the_digits_shuffled() {
         item.source,
         crate::catalog::Source::Denial("lockScreen.shufflePinPad")
     ));
+}
+
+#[cfg(test)]
+#[test]
+fn the_corners_of_the_lock_screen_keep_what_was_picked() {
+    for kept in ["", "flashlight", "firefox.desktop"] {
+        assert_eq!(LockShortcut::of(kept).kept(), kept);
+        let mut document = json!({"lockScreen": {"clockStyle": "mono", "leftShortcut": kept}});
+        reset_lock_screen(&mut document);
+        assert_eq!(at(&document, "lockScreen.leftShortcut"), kept);
+        assert!(at(&document, "lockScreen.rightShortcut").is_null());
+        assert_eq!(at(&document, "lockScreen.clockStyle"), "classic");
+    }
+    for row in ["security.leftShortcut", "security.rightShortcut"] {
+        assert!(crate::catalog::find(row).is_some() && LockShortcut::place(row).is_some());
+    }
 }
