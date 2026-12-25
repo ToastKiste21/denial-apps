@@ -197,6 +197,9 @@ impl Settings {
         if item.key == "display.autoBrightness" && !crate::light_sensor::present() {
             return false;
         }
+        if item.key == "notifications.sound" && !crate::chime::available() {
+            return false;
+        }
         if matches!(item.key, "display.homeLabels" | "display.hidePills")
             && std::env::var("DENIAL_SHELL_PROFILE").as_deref() != Ok("mobile")
         {
@@ -419,6 +422,11 @@ impl Settings {
                     move |document| denial::put(document, path, json!(word)),
                     cx,
                 );
+                // Heard as it is picked, do not disturb or not.
+                if item.key == "notifications.sound" {
+                    cx.background_spawn(async move { crate::chime::play(word) })
+                        .detach();
+                }
             }
             Source::Made => {
                 self.values.set(item, option);

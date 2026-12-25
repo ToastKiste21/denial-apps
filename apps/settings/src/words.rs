@@ -2048,6 +2048,13 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Monday to Friday", "周一至周五"),
     ("Weekend", "周末"),
     ("No day, so never", "未选择日期，不会开启"),
+    // The sound of a notification.
+    ("Sound", "声音"),
+    ("Vibrate", "振动"),
+    (
+        "For text messages and other notifications from Denial. Android apps bring their own sounds",
+        "用于短信和其他 Denial 通知。安卓应用使用自己的声音",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -5104,6 +5111,13 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Monday to Friday", "Montag bis Freitag"),
     ("Weekend", "Wochenende"),
     ("No day, so never", "Kein Tag, also nie"),
+    // The sound of a notification.
+    ("Sound", "Ton"),
+    ("Vibrate", "Vibrieren"),
+    (
+        "For text messages and other notifications from Denial. Android apps bring their own sounds",
+        "Für SMS und andere Benachrichtigungen von Denial. Android-Apps bringen eigene Töne mit",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),
     ("Change the PIN", "PIN ändern"),

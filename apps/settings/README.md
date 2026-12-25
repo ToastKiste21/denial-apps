@@ -264,8 +264,11 @@ where its value lives (`src/settings/bound.rs`):
 - In Denial's settings document, changed with `settings.document.apply`
   and followed like the display's: Do not disturb and its schedule
   (`notifications.schedule`: from, until and the weekdays it begins on;
-  the shell carries it out, Settings only keeps it), notifications on the
-  lock screen (all or none), waking the screen for one, keyboard vibration,
+  the shell carries it out, Settings only keeps it), the sound of Denial's
+  own notifications and whether they vibrate (the sounds are the shell's
+  files in `/usr/share/denial/sounds/notifications`; without them the row
+  does not show, and picking one plays it with `pw-play`, `src/chime.rs`),
+  notifications on the lock screen (all or none), waking the screen for one, keyboard vibration,
   fingerprint unlock, the lock's delay once the screen goes off
   (`power.screenOffLockDelaySeconds`; Never turns `power.idleLockEnabled`
   off),

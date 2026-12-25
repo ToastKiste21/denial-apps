@@ -3,6 +3,7 @@ mod apps;
 mod battery;
 mod bluetooth;
 mod catalog;
+mod chime;
 mod clock;
 mod color;
 mod countries;

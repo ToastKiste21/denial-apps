@@ -658,6 +658,28 @@ pub static GROUPS: &[Group] = &[
                     )
                     .under(QUIET_DAYS),
                     section(
+                        "Sound and vibration",
+                        &[
+                            // Each is a file Denial installs, and picking
+                            // one plays it (`chime`).
+                            item(
+                                "notifications.sound",
+                                "Sound",
+                                Kind::Choice(&["Denial", "Glass", "Pulse", "Silent"], 0),
+                            )
+                            .icon(Icon::Speaker)
+                            .from(Source::Words(
+                                "notifications.sound",
+                                &["denial", "glass", "pulse", "none"],
+                            )),
+                            item("notifications.vibrate", "Vibrate", Kind::Toggle(true))
+                                .detail("For text messages and other notifications from Denial. Android apps bring their own sounds")
+                                .icon(Icon::Vibrate)
+                                .denial("notifications.vibrate")
+                                .only("sound.vibration", &[1]),
+                        ],
+                    ),
+                    section(
                         "Lock screen",
                         &[
                             item(
