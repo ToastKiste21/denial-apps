@@ -1627,8 +1627,8 @@ pub static CHINESE: &[(&str, &str)] = &[
     // Private addresses.
     ("Private address for new networks", "新网络使用私有地址"),
     (
-        "They see a made-up address in place of this phone's own. Networks already saved stay as they are",
-        "它们会看到一个随机生成的地址，而不是这部手机自己的地址。已保存的网络保持不变",
+        "These networks see a made-up address in place of this phone's own. Networks already saved stay as they are",
+        "这些网络会看到一个随机生成的地址，而不是这部手机自己的地址。已保存的网络保持不变",
     ),
     (
         "By default the network sees this phone's own address",
@@ -4953,8 +4953,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Private Adresse für neue Netzwerke",
     ),
     (
-        "They see a made-up address in place of this phone's own. Networks already saved stay as they are",
-        "Sie sehen eine erfundene Adresse statt der echten dieses Handys. Schon gespeicherte Netzwerke bleiben, wie sie sind",
+        "These networks see a made-up address in place of this phone's own. Networks already saved stay as they are",
+        "Diese Netzwerke sehen eine erfundene Adresse statt der echten dieses Handys. Schon gespeicherte Netzwerke bleiben, wie sie sind",
     ),
     (
         "By default the network sees this phone's own address",

@@ -282,7 +282,7 @@ pub static PRIVATE_ADDRESS: Item = item(
     Kind::Toggle(false),
 )
 .icon(Icon::Private)
-.detail("They see a made-up address in place of this phone's own. Networks already saved stay as they are");
+.detail("These networks see a made-up address in place of this phone's own. Networks already saved stay as they are");
 
 /// The accent colours to pick besides the wallpaper's, as Denial keeps
 /// them: ARGB.
