@@ -365,7 +365,11 @@ impl Settings {
                 let kept = match &state.saved {
                     Some(_) if setup == before => return Ok(()),
                     Some(saved) => nm.change_hotspot(&saved.id, &setup).await,
-                    None => nm.add_hotspot(&setup).await.map(drop),
+                    None => match nm.kept_hotspot().await {
+                        Ok(Some(id)) => nm.change_hotspot(&id, &setup).await,
+                        Ok(None) => nm.add_hotspot(&setup).await.map(drop),
+                        Err(error) => Err(error),
+                    },
                 };
                 kept.map_err(|error| refused(&error))?;
                 if let (Some(saved), Some(Phase::Starting | Phase::On)) =
@@ -415,7 +419,14 @@ impl Settings {
                 let id = match (&state.saved, &suggested) {
                     (Some(saved), _) => saved.id.clone(),
                     (None, Some(setup)) => {
-                        (nm.add_hotspot(setup).await).map_err(|error| refused(&error))?
+                        let kept = nm.kept_hotspot().await;
+                        match kept.map_err(|error| refused(&error))? {
+                            // One made a moment ago, which did not start.
+                            Some(id) => id,
+                            None => {
+                                (nm.add_hotspot(setup).await).map_err(|error| refused(&error))?
+                            }
+                        }
                     }
                     (None, None) => return Err("no password could be made up"),
                 };

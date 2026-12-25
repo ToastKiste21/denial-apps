@@ -413,6 +413,24 @@ impl Nm {
         self.call(&device.path, DEVICE, "Disconnect", &()).await
     }
 
+    /// The hotspot NetworkManager keeps now; None when there is none. What
+    /// the page last read can be older.
+    pub async fn kept_hotspot(&self) -> zbus::Result<Option<String>> {
+        let kept: zbus::Result<OwnedObjectPath> = self
+            .call(
+                PROFILES_PATH,
+                PROFILES,
+                "GetConnectionByUuid",
+                &(hotspot::UUID,),
+            )
+            .await;
+        match kept {
+            Ok(kept) => Ok(Some(kept.to_string())),
+            Err(error) if no_such_connection(&error) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Keeps a new hotspot, off; its object.
     pub async fn add_hotspot(&self, setup: &hotspot::Setup) -> zbus::Result<String> {
         let kept: OwnedObjectPath = self
@@ -607,6 +625,12 @@ fn failed(error: zbus::Error) -> Failure {
         }
         _ => Failure::Other("NetworkManager could not join it"),
     }
+}
+
+/// NetworkManager's answer for a UUID it keeps nothing under.
+fn no_such_connection(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::MethodError(name, ..)
+        if name.as_str().ends_with(".Settings.InvalidConnection"))
 }
 
 /// NetworkManager's errors for settings it does not take.

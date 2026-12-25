@@ -13,7 +13,7 @@ mod nm;
 use std::time::Duration;
 
 use async_channel::Sender;
-use futures_lite::{FutureExt, StreamExt};
+use futures_lite::{FutureExt, Stream, StreamExt};
 use zbus::fdo::DBusProxy;
 use zbus::{Connection, MatchRule, MessageStream};
 
@@ -614,15 +614,20 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
     };
     send(updates, Update::Link(Some(link.clone()))).await?;
     loop {
-        let mut state = match &link {
-            Link::NetworkManager(nm) => nm.read().await?,
-            Link::Iwd(iwd) => iwd.read().await?,
+        let mut heard = false;
+        let read = async {
+            match &link {
+                Link::NetworkManager(nm) => nm.read().await,
+                Link::Iwd(iwd) => iwd.read().await,
+            }
         };
+        let mut state = listening(read, &mut signals, &mut heard).await?;
         state.manager = manager;
         state.settle();
         send(updates, Update::State(Box::new(state))).await?;
-        // The next change, or the manager changing hands.
-        let changed = async { signals.next().await.is_some() }
+        // The next change, or the manager changing hands. What changed while
+        // the state was read may not be in it.
+        let changed = async { heard || signals.next().await.is_some() }
             .or(async {
                 match networkd_signals.as_mut() {
                     Some(signals) => signals.next().await.is_some(),
@@ -634,12 +639,31 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
         if !changed {
             return Ok(());
         }
-        async_io::Timer::after(SETTLE).await;
+        let settled = async_io::Timer::after(SETTLE);
+        listening(settled, &mut signals, &mut heard).await;
         while let Some(Some(_)) = futures_lite::future::poll_once(signals.next()).await {}
         if let Some(signals) = networkd_signals.as_mut() {
             while let Some(Some(_)) = futures_lite::future::poll_once(signals.next()).await {}
         }
     }
+}
+
+/// Does `work` and takes `signals` off their queue meanwhile; `heard` is set
+/// when there was one. A full queue holds up the whole connection, the
+/// answers `work` waits for among it, and NetworkManager sends hundreds of
+/// signals at once when Wi-Fi becomes an access point.
+async fn listening<T>(
+    work: impl Future<Output = T>,
+    signals: &mut (impl Stream + Unpin),
+    heard: &mut bool,
+) -> T {
+    work.or(async {
+        while signals.next().await.is_some() {
+            *heard = true;
+        }
+        std::future::pending().await
+    })
+    .await
 }
 
 async fn send(updates: &Sender<Update>, update: Update) -> zbus::Result<()> {
@@ -925,4 +949,41 @@ fn runs_the_hotspot() {
         block(nm.forget(&id)).unwrap();
     }
     assert_eq!(back.map(|current| current.ssid), before);
+}
+
+#[cfg(test)]
+mod listening_tests {
+    use super::*;
+    use futures_lite::future::block_on;
+
+    /// A queue that takes two, and work that ends only when all ten signals
+    /// before its answer got through.
+    #[test]
+    fn signals_never_hold_up_the_answer() {
+        let (sender, signals) = async_channel::bounded::<u32>(2);
+        let mut signals = std::pin::pin!(signals);
+        let mut heard = false;
+        let work = async {
+            for signal in 0..10 {
+                sender.send(signal).await.unwrap();
+            }
+            "answer"
+        };
+        assert_eq!(
+            block_on(listening(work, &mut signals, &mut heard)),
+            "answer"
+        );
+        assert!(heard);
+    }
+
+    #[test]
+    fn work_goes_on_after_the_last_signal() {
+        let (sender, signals) = async_channel::bounded::<u32>(2);
+        drop(sender);
+        let mut signals = std::pin::pin!(signals);
+        let mut heard = false;
+        let work = futures_lite::future::yield_now();
+        block_on(listening(work, &mut signals, &mut heard));
+        assert!(!heard);
+    }
 }
