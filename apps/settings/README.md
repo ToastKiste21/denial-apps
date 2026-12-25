@@ -101,7 +101,16 @@ range; a tap joins one, asking for the password when it takes one, and asks
 again after a wrong one. A saved network's screen has Connect or
 Disconnect, Forget (confirmed), the connection's details, and how it is
 joined: by itself or not, metered, and the hardware address
-(NetworkManager only). Hidden networks are added by name. Enterprise
+(NetworkManager only), with what the phone's default is, read from
+NetworkManager's configuration files, which it does not repeat over D-Bus. A
+switch at the page's end gives networks saved from then on a private
+address (`assigned-mac-address` stable); Settings keeps it itself, so that
+networks already saved, and what a router knows them by, stay as they are.
+The network the phone is on, and its hotspot, can be shown as a QR code
+(`src/qr.rs`, `src/settings/share.rs`), with the password in letters under
+it: read from NetworkManager only when asked for, and dropped when the
+screen is left. Enterprise networks have none.
+Hidden networks are added by name. Enterprise
 (802.1X) networks cannot be joined yet. Changes need polkit's yes, which
 NetworkManager gives the user's seat session: Settings started from Denial
 has it, one started over SSH does not.
@@ -113,6 +122,11 @@ on (operator, type, signal, roaming, VoLTE working, starting or off) or why ther
 blocked, no SIM, searching, the modem stopped), the Mobile data switch, which
 SIM slot is used, and the network's details. A locked SIM is unlocked with
 its PIN in a dialog, which comes back with the tries left after a wrong one.
+Where dmail has `Emergency1` (AT modems, whose calls go through the phone's
+own sound) the page says whether calls work: `Status` names the sound ready,
+unproven or none, and dmail turns calls down unless it is ready. Beside it,
+"Emergency calls: never tested" stands until
+`/etc/denial/emergency-calls-tested` exists, which Denial's shell reads too.
 Below them, what dmail knows when something is wrong: packet service and the
 network's last refusal; the session's APN, address, DNS, MTU, how long it has
 been up and its traffic (read from sysfs every two seconds while the page
@@ -120,6 +134,18 @@ shows); how many sessions the network ended and why the last one went. Then
 three ways back, smallest first: reconnect mobile data (`Data1.Reconnect`),
 restart the radio (`Modem1.RestartRadio`) and start the modem over
 (`Modem1.Restart`, also the way out of "The modem stopped").
+With an AT modem dmail only remembers a choice of SIM and the modem stays on
+its first, so the page says that in place of the choice.
+Under the SIM stands the data used this month (`src/settings/data_use.rs`),
+as `denial-data-use` counts it (`libraries/denial-data-use`), with the day
+the month begins, an amount to be told at and one to switch mobile data off
+at, both off until set. While that service does not run the page says that
+nothing is counted, and offers none of them.
+A phone that starts its modem with a service of its own may say how that
+went in a file (`state` in `DENIAL_MODEM_START_DIR`, else
+`/run/opal-modem-state`, the one Denial's shell reads): the page then says
+why there is no modem, which dmail cannot, and whether the modem is locked
+after a fault. It offers no way to release it.
 The bus is open to root and the `dmail` group only. dmail has no roaming,
 network type, APN or airplane mode settings yet, so the page has none.
 
@@ -140,7 +166,9 @@ Permissions page.
 
 Bluetooth is real as well (`src/bluetooth.rs`, `src/settings/devices.rs`),
 through BlueZ (`org.bluez`). The page has the switch, the phone's name
-(renamed in a dialog), the paired devices (a tap connects or disconnects
+(renamed in a dialog), whether devices it is not paired with see it (BlueZ's
+`Discoverable`, for the few minutes `DiscoverableTimeout` says, never
+without an end), the paired devices (a tap connects or disconnects
 one, its gear opens it) and the named devices nearby (a tap pairs, trusts
 and connects). Discovery runs while a Bluetooth screen is shown and stops
 after; the phone is not made visible to others. A paired device's screen
@@ -185,7 +213,14 @@ Battery is real (`src/battery.rs`, `src/settings/power.rs`), through UPower
 that report the energy they hold when full count, so a firmware battery
 that reports a level and nothing else is left out. The page has the level
 and what the battery is doing (charging and until when, or the time left),
-then its health, charge cycles, temperature and power.
+then its health, charge cycles and temperature. Between them stands what
+goes on right now (`src/supply.rs`, `src/settings/flow.rs`): the watts into
+the battery and whether that is slow, normal or fast (under 5 W, from 20 W,
+as Android has it; not above 80%, where every battery slows down), or the
+watts used, and what the phone is plugged into. The watts are UPower's where
+it has a rate; beside a gauge that gives only current and voltage it says 0
+forever, and the page multiplies the two from `/sys/class/power_supply`
+itself, read every two seconds while it shows, as a mean of five readings.
 
 About phone is real (`src/about.rs`, `src/settings/phone.rs`): the model
 and Denial's version (deniald's `denial.version`) at the top, then the
@@ -289,8 +324,19 @@ wallpaper file (`outputs`, `outputAlignments`, `outputZooms`).
 
 Accessibility and Updates are kept in the catalog but not listed.
 
-Hotspot is listed but not on the phone yet: its row shows faint and opens
-nothing.
+Hotspot is real (`src/hotspot.rs`, `src/settings/hotspot.rs`), through
+NetworkManager alone: listed where the Wi-Fi hardware can be an access
+point. It is one saved connection, known by a UUID that never changes, so
+the quick settings tile in Denial's shell finds the same one. Settings makes
+it the first time it is switched on or changed, with the phone's name and a
+password made up on the phone (60 random bits, read out in groups of four);
+the password stays with NetworkManager. The page has the switch, how many
+devices are on it (`iw`, where the driver says), the name, the password and
+the band. NetworkManager runs one connection per device, so the phone leaves
+its own Wi-Fi network meanwhile, and the page says so; the hotspot's own
+connection is never listed as a network to join. Guests get their addresses
+from dnsmasq: without that package the switch is faint and the page says
+why.
 
 The other pages are tables in `src/catalog.rs`; each setting there says
 where its value lives (`src/settings/bound.rs`):
@@ -488,6 +534,9 @@ test binary over and run it as root:
 - `reads_bluez` prints what BlueZ reports; it runs on any machine with
   BlueZ and changes nothing.
 - `reads_upower` prints the battery as UPower reports it.
+- `runs_the_hotspot` starts the hotspot for `$HOTSPOT_TEST` seconds, checks
+  what Settings shows meanwhile, stops it and waits for the network the
+  phone was on to come back.
 - `reads_facts` prints what About reads from the kernel; it runs on any
   machine.
 - `reads_denial` prints the panel, its brightness, the display settings and

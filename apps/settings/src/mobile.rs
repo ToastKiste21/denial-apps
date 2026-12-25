@@ -15,6 +15,11 @@ const NAME: &str = "org.dmail";
 const PATH: &str = "/org/dmail";
 const MODEM: &str = "org.dmail.Modem1";
 const DATA: &str = "org.dmail.Data1";
+/// Emergency calls. dmail has it for AT modems only.
+const EMERGENCY: &str = "org.dmail.Emergency1";
+/// Someone has tested emergency calls on this phone the proper way, and
+/// said so with this file; Denial's shell reads it too.
+const EMERGENCY_TESTED: &str = "/etc/denial/emergency-calls-tested";
 /// A burst of changes is read once, this long after the first.
 const SETTLE: Duration = Duration::from_millis(150);
 const RETRY: Duration = Duration::from_secs(2);
@@ -47,6 +52,56 @@ impl Modem {
     }
 }
 
+/// How starting the modem went, on a phone that starts it with a service of
+/// its own: it says so in a file, `state=…` among its lines, which Denial's
+/// shell reads as well. Before the modem is ready dmail does not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    Starting,
+    Ready,
+    /// It starts in a few minutes, by itself.
+    Waiting,
+    /// Switched off in the system's configuration.
+    Off,
+    /// Kept off after a fault, until someone releases it.
+    Blocked,
+    /// The phone came up to charge, which starts no modem.
+    Charging,
+    /// None since this start of the phone.
+    Failed,
+    Stopped,
+}
+
+impl Start {
+    /// From the file's lines; None when they name no state. A word not
+    /// known counts as failed, as in the shell.
+    fn parse(text: &str) -> Option<Self> {
+        let value = |key: &str| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .map(str::trim)
+        };
+        Some(match value("state")? {
+            "starting" => Start::Starting,
+            "ready" => Start::Ready,
+            "waiting" => Start::Waiting,
+            "off" => Start::Off,
+            "blocked" => Start::Blocked,
+            "stopped" => Start::Stopped,
+            _ if value("reason") == Some("charging") => Start::Charging,
+            _ => Start::Failed,
+        })
+    }
+}
+
+/// How the modem's start went; None where nothing says.
+pub fn start() -> Option<Start> {
+    let folder = std::env::var_os("DENIAL_MODEM_START_DIR")
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "/run/opal-modem-state".into());
+    Start::parse(&std::fs::read_to_string(std::path::Path::new(&folder).join("state")).ok()?)
+}
+
 /// Where mobile data is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Data {
@@ -70,9 +125,42 @@ impl Data {
     }
 }
 
+/// Whether the phone can place calls: it cannot while their sound has no
+/// tested way between the phone and the modem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Calls {
+    /// dmail does not say: a modem that carries the sound itself.
+    #[default]
+    Unsaid,
+    Ready,
+    /// The way of the sound is there but was never tested: dmail turns
+    /// calls down.
+    Unproven,
+    /// There is none, and dmail turns calls down.
+    Silent,
+}
+
+impl Calls {
+    /// From the word for the sound in `Emergency1.Status`.
+    fn parse(sound: &str) -> Self {
+        match sound {
+            "ready" => Calls::Ready,
+            "unproven" => Calls::Unproven,
+            _ => Calls::Silent,
+        }
+    }
+}
+
+/// `Emergency1.Status`: state, number, rehearsal, attempt, reason, sound,
+/// asked for, connected, and radio kept until.
+type EmergencyStatus = (String, String, bool, u32, String, String, i64, i64, i64);
+
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub modem: Modem,
+    pub calls: Calls,
+    /// dmail places emergency calls, and nobody has said they were tested.
+    pub emergency_untested: bool,
     /// none, 2g, 3g, 4g or 5g.
     pub technology: String,
     /// Percent.
@@ -80,7 +168,7 @@ pub struct State {
     pub operator: String,
     pub roaming: bool,
     pub pin_retries: u32,
-    /// 1 or 2: the SIM for SMS and data.
+    /// 1 or 2: the SIM chosen for SMS and data; `used_sim` is the one used.
     pub sim_slot: u8,
     /// The SIM's own number as it holds it; empty when it holds none.
     pub number: String,
@@ -111,6 +199,22 @@ pub struct State {
 }
 
 impl State {
+    /// Whether another SIM can be chosen. dmail remembers the choice with
+    /// every modem, but an AT modem is never told of it and stays on its
+    /// first SIM; only those have emergency calls of dmail's.
+    pub fn switches_sim(&self) -> bool {
+        self.calls == Calls::Unsaid
+    }
+
+    /// 1 or 2: the SIM the modem uses, whatever was chosen.
+    pub fn used_sim(&self) -> u8 {
+        if self.switches_sim() {
+            self.sim_slot
+        } else {
+            1
+        }
+    }
+
     /// The network type as people say it: "4G", or none.
     pub fn technology(&self) -> Option<String> {
         (self.technology != "none" && !self.technology.is_empty())
@@ -204,6 +308,8 @@ impl Link {
                 .deserialize::<std::collections::HashMap<String, OwnedValue>>()
         };
         let (modem, data) = (all(MODEM).await?, all(DATA).await?);
+        // Not there with other modems: no error, only nothing to say.
+        let emergency = all(EMERGENCY).await.ok();
         fn get<T: TryFrom<OwnedValue>>(
             props: &std::collections::HashMap<String, OwnedValue>,
             name: &str,
@@ -212,7 +318,17 @@ impl Link {
                 .get(name)
                 .and_then(|value| value.try_clone().ok()?.try_into().ok())
         }
+        let calls = match &emergency {
+            Some(emergency) => {
+                let status: EmergencyStatus = get(emergency, "Status").unwrap_or_default();
+                Calls::parse(&status.5)
+            }
+            None => Calls::Unsaid,
+        };
         Ok(State {
+            calls,
+            emergency_untested: emergency.is_some()
+                && !std::path::Path::new(EMERGENCY_TESTED).exists(),
             modem: Modem::parse(&get::<String>(&modem, "State").unwrap_or_default()),
             technology: get(&modem, "Technology").unwrap_or_default(),
             signal: get(&modem, "Signal").unwrap_or(0),
@@ -284,9 +400,12 @@ async fn follow_dmail(updates: &Sender<Option<(Link, State)>>) -> zbus::Result<(
         owners.next().await;
         return Ok(());
     }
-    // Changes of the modem and data only: dmail's location moves every
-    // second while it runs.
-    let mut signals = changes(&bus, MODEM).await?.or(changes(&bus, DATA).await?);
+    // Changes of the modem, data and calls only: dmail's location moves
+    // every second while it runs.
+    let mut signals = changes(&bus, MODEM)
+        .await?
+        .or(changes(&bus, DATA).await?)
+        .or(changes(&bus, EMERGENCY).await?);
     let link = Link { bus };
     loop {
         send(Some((link.clone(), link.read().await?))).await?;
@@ -313,6 +432,49 @@ async fn changes(bus: &Connection, interface: &str) -> zbus::Result<MessageStrea
         .arg(0, interface)?
         .build();
     MessageStream::for_match_rule(rule, bus, Some(64)).await
+}
+
+#[cfg(test)]
+#[test]
+fn the_modems_start_reads_from_its_file() {
+    let file = |state: &str, reason: &str| {
+        Start::parse(&format!(
+            "version=1\nstate={state}\nsince=7\nreason={reason}\n"
+        ))
+    };
+    assert_eq!(file("ready", ""), Some(Start::Ready));
+    assert_eq!(file("blocked", "blocked"), Some(Start::Blocked));
+    assert_eq!(file("off", "disabled"), Some(Start::Off));
+    assert_eq!(file("failed", "died"), Some(Start::Failed));
+    assert_eq!(file("failed", "charging"), Some(Start::Charging));
+    assert_eq!(file("something-new", ""), Some(Start::Failed));
+    assert_eq!(Start::parse(""), None);
+    assert_eq!(Start::parse("version=1\n"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn an_at_modem_uses_its_first_sim_whatever_was_chosen() {
+    let mut state = State {
+        sim_slot: 2,
+        ..State::default()
+    };
+    assert_eq!((state.switches_sim(), state.used_sim()), (true, 2));
+    for calls in [Calls::Ready, Calls::Unproven, Calls::Silent] {
+        state.calls = calls;
+        assert_eq!((state.switches_sim(), state.used_sim()), (false, 1));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn calls_are_ready_only_where_dmail_says_so() {
+    assert_eq!(Calls::parse("ready"), Calls::Ready);
+    assert_eq!(Calls::parse("unproven"), Calls::Unproven);
+    assert_eq!(Calls::parse("none"), Calls::Silent);
+    // A word a later dmail may say is no promise.
+    assert_eq!(Calls::parse("something-new"), Calls::Silent);
+    assert_eq!(Calls::parse(""), Calls::Silent);
 }
 
 /// Reads dmail on a phone and prints it: `cargo test -- --ignored

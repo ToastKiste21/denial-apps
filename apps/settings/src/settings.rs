@@ -12,6 +12,7 @@ mod call_volume;
 mod cellular;
 mod color;
 mod cursor;
+mod data_use;
 mod default_apps;
 mod developer;
 mod devices;
@@ -20,10 +21,13 @@ mod display_controls;
 mod enterprise;
 mod environment;
 mod fingers;
+mod flow;
 mod home;
+mod hotspot;
 mod idle_power;
 mod input;
 mod lights;
+mod links;
 mod monitor;
 mod networks;
 mod nfc;
@@ -40,6 +44,7 @@ mod power;
 mod profile;
 mod quiet;
 mod rights;
+mod share;
 mod shortcuts;
 mod system;
 mod wallpapers;
@@ -894,6 +899,7 @@ pub struct Settings {
     bluetooth: Bluetooth,
     nfc: nfc::Nfc,
     rights: rights::Rights,
+    links: links::Links,
     android: android::Android,
     app_info: app_info::AppInfo,
     /// The monitor beside the phone, read every few seconds; None without
@@ -1263,6 +1269,7 @@ impl Settings {
             bluetooth: Bluetooth::default(),
             nfc: nfc::Nfc::default(),
             rights: rights::Rights::default(),
+            links: links::Links::default(),
             android: android::Android::default(),
             app_info: app_info::AppInfo::default(),
             monitor: None,
@@ -1352,7 +1359,8 @@ impl Settings {
                     wifi::Update::Link(link) => view.wifi.link = link,
                     wifi::Update::State(state) => {
                         catalog::set_wifi(state.device.is_some());
-                        view.wifi.state = state;
+                        catalog::set_hotspot(state.hotspot.is_some());
+                        view.wifi.state = *state;
                         view.wifi.read = true;
                         view.settle_enterprise(cx);
                     }
@@ -1377,7 +1385,10 @@ impl Settings {
                 mobile.traffic = mobile::traffic(&mobile.state.interface);
                 mobile.link = link;
                 mobile.read = true;
-                catalog::set_mobile(mobile.link.is_some());
+                // A modem that did not start has no dmail, and the page
+                // says why.
+                view.links.modem = mobile::start();
+                catalog::set_mobile(view.mobile.link.is_some() || view.links.modem.is_some());
                 cx.notify();
             });
             if taken.is_err() {
@@ -1536,6 +1547,7 @@ impl Settings {
         self.follow_traffic(cx);
         self.follow_nfc(cx);
         self.follow_rights(cx);
+        self.follow_links(cx);
         self.follow_android(cx);
         self.follow_app_info(cx);
         if self.screen.is_page("storage") {
@@ -1631,7 +1643,9 @@ impl Settings {
             loop {
                 let asked = this.update(cx, |view, _| {
                     let wifi = &view.wifi;
-                    let device = wifi.state.device.clone().filter(|_| wifi.state.enabled);
+                    // An access point looks for no networks.
+                    let scans = wifi.state.enabled && !wifi.state.hosting;
+                    let device = wifi.state.device.clone().filter(|_| scans);
                     wifi.link.clone().zip(device)
                 });
                 let wait = match asked {
@@ -1941,6 +1955,7 @@ impl Settings {
                 Content::Mobile => self.mobile_page(layer, cx),
                 Content::Location => self.location_page(layer, cx),
                 Content::Bluetooth => self.bluetooth_page(layer, cx),
+                Content::Hotspot => self.hotspot_page(layer, cx),
                 Content::Battery => self.battery_page(layer, cx),
                 Content::Nfc => self.nfc_page(layer, cx),
                 Content::Lights => self.lights_page(layer, cx),

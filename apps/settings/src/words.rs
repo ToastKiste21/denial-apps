@@ -1462,6 +1462,204 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("The network did not answer", "网络没有响应"),
     ("The network gave no address", "网络没有分配地址"),
     ("Could not connect", "无法连接"),
+    // Hotspot.
+    ("Hotspot is not available", "热点不可用"),
+    (
+        "This Wi-Fi hardware, or its manager, offers none",
+        "Wi-Fi 硬件或其管理程序不支持热点",
+    ),
+    ("The program dnsmasq is missing", "缺少程序 dnsmasq"),
+    (
+        "Guests get their addresses from it. The hotspot works once the package dnsmasq is installed",
+        "它为访客分配地址。安装软件包 dnsmasq 后热点才能使用",
+    ),
+    ("Use the hotspot", "使用热点"),
+    ("On, no device connected", "已开启，没有设备连接"),
+    ("1 device connected", "已连接 1 台设备"),
+    (
+        "While it is on, this phone leaves its own Wi-Fi network. Guests use your mobile data.",
+        "开启期间，这部手机会离开自己的 Wi-Fi 网络。访客使用你的移动数据。",
+    ),
+    (
+        "Mobile data is off: guests get no internet.",
+        "移动数据已关闭：访客无法上网。",
+    ),
+    ("For your guests", "给访客"),
+    ("Tap to see or change it", "轻点以查看或更改"),
+    ("2.4 GHz", "2.4 GHz"),
+    ("5 GHz", "5 GHz"),
+    (
+        "2.4 GHz reaches further, 5 GHz is faster",
+        "2.4 GHz 覆盖更远，5 GHz 更快",
+    ),
+    (
+        "What your guests' devices list. Up to 32 characters",
+        "访客设备上显示的名称。最多 32 个字符",
+    ),
+    (
+        "8 to 63 letters, digits or signs, no umlauts. After a change your guests join again",
+        "8 到 63 个字母、数字或符号。更改后访客需要重新加入",
+    ),
+    ("Could not read the password: {why}", "无法读取密码：{why}"),
+    (
+        "Could not turn the hotspot on: {why}",
+        "无法打开热点：{why}",
+    ),
+    (
+        "Could not turn the hotspot off: {why}",
+        "无法关闭热点：{why}",
+    ),
+    ("no password could be made up", "无法生成密码"),
+    ("dnsmasq did not start", "dnsmasq 未能启动"),
+    ("Wi-Fi did not come on", "Wi-Fi 未能打开"),
+    ("Wi-Fi could not start it", "Wi-Fi 无法启动热点"),
+    ("The hotspot uses it", "热点正在使用"),
+    (
+        "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+        "热点开启期间，这部手机不会加入 Wi-Fi 网络。要使用网络，请关闭热点。",
+    ),
+    // Calls and emergency calls.
+    (
+        "Calls do not work on this phone yet",
+        "这部手机还不能打电话",
+    ),
+    ("Calls are switched on", "通话已启用"),
+    (
+        "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+        "在手机与调制解调器之间的声音测试完成之前，通话保持关闭，也无法接听来电",
+    ),
+    (
+        "Their sound has no way between phone and modem: a call would be silent",
+        "手机与调制解调器之间没有声音通路：通话会没有声音",
+    ),
+    ("Emergency calls: never tested", "紧急呼叫：从未测试"),
+    (
+        "Nobody has tried one with this phone. If there is another phone, use that one",
+        "还没有人用这部手机试过紧急呼叫。如果有别的电话，请使用那部电话",
+    ),
+    // The modem's start and its lock.
+    ("Modem lock", "调制解调器锁"),
+    ("Not locked", "未锁定"),
+    ("Active", "已启用"),
+    ("Modem locked", "调制解调器已锁定"),
+    (
+        "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+        "调制解调器出现故障，或手机连续两次未正常关机。为避免再次崩溃，调制解调器会保持关闭，重启后也一样。请先查看日志，再用电脑解除锁定",
+    ),
+    (
+        "After a fault the modem would stay off, so that it does not crash the phone again and again",
+        "出现故障后，调制解调器会保持关闭，以免手机反复崩溃",
+    ),
+    (
+        "The modem starts by itself in a few minutes",
+        "调制解调器将在几分钟后自动启动",
+    ),
+    (
+        "The modem is switched off in the system",
+        "调制解调器已在系统中关闭",
+    ),
+    (
+        "The modem is locked after a fault",
+        "调制解调器因故障被锁定",
+    ),
+    (
+        "The phone came up to charge, without the modem. Restart it",
+        "手机以充电模式启动，未启动调制解调器。请重新启动",
+    ),
+    (
+        "The modem did not start. Restarting the phone can help",
+        "调制解调器未能启动。重启手机可能有帮助",
+    ),
+    ("The modem was stopped", "调制解调器已停止"),
+    // The battery right now.
+    ("Right now", "此刻"),
+    ("Into the battery", "充入电池"),
+    ("Charges slowly", "充电较慢"),
+    ("Charges normally", "正常充电"),
+    ("Charges fast", "快速充电"),
+    ("The last part always goes slower", "最后一段总是较慢"),
+    ("Plugged into", "连接到"),
+    ("USB-C", "USB-C"),
+    ("Charging port", "充电端口"),
+    ("Wireless charger", "无线充电器"),
+    ("Charger", "充电器"),
+    ("Charger with USB PD", "USB PD 充电器"),
+    (
+        "As the charging chip takes it. On some phones a charger shows as a computer too",
+        "由充电芯片识别。在某些手机上，充电器也会显示为电脑",
+    ),
+    // Mobile data used.
+    ("Data used", "已用流量"),
+    ("Used since {day}", "自 {day} 起已使用"),
+    (
+        "Received {received}, sent {sent}. Your provider may count a little differently",
+        "接收 {received}，发送 {sent}。运营商的统计可能略有不同",
+    ),
+    ("Data is not being counted", "未在统计流量"),
+    (
+        "The service denial-data-use does not run",
+        "服务 denial-data-use 未运行",
+    ),
+    ("First day of the month", "每月起始日"),
+    (
+        "When your plan's data starts afresh",
+        "套餐流量重新计算的日子",
+    ),
+    ("Warn at", "达到时提醒"),
+    ("A notification, once a month", "每月一次通知"),
+    ("Switch off at", "达到时关闭"),
+    (
+        "Mobile data goes off by itself. You can turn it on again",
+        "移动数据会自动关闭。你可以重新打开",
+    ),
+    (
+        "In GB, such as 5 or 7.5. Leave it empty to switch this off",
+        "以 GB 为单位，例如 5 或 7.5。留空即关闭",
+    ),
+    // One SIM of two.
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "这部手机目前只使用 SIM 卡 1。第二个卡槽中的卡不起作用",
+    ),
+    // Private addresses.
+    ("Private address for new networks", "新网络使用私有地址"),
+    (
+        "They see a made-up address in place of this phone's own. Networks already saved stay as they are",
+        "它们会看到一个随机生成的地址，而不是这部手机自己的地址。已保存的网络保持不变",
+    ),
+    (
+        "By default the network sees this phone's own address",
+        "默认情况下，网络会看到这部手机自己的地址",
+    ),
+    (
+        "By default the network sees a private, made-up address",
+        "默认情况下，网络会看到一个随机生成的私有地址",
+    ),
+    // A network as a QR code.
+    ("Show as a QR code", "显示为二维码"),
+    (
+        "Whoever scans it joins the network. The password is in it",
+        "扫描即可加入网络。二维码中包含密码",
+    ),
+    ("Whoever scans it joins the network", "扫描即可加入网络"),
+    (
+        "Point the other device's camera at it",
+        "将另一台设备的相机对准它",
+    ),
+    (
+        "NetworkManager keeps no password for it",
+        "NetworkManager 没有保存它的密码",
+    ),
+    // Seen by other Bluetooth devices.
+    ("Visible to others", "对其他设备可见"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "持续 {minutes} 分钟，然后自动关闭",
+    ),
+    (
+        "Only paired devices find this phone. Turn it on to pair from a car",
+        "只有已配对的设备能找到这部手机。若要从汽车等设备发起配对，请打开",
+    ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4537,6 +4735,234 @@ pub static GERMAN: &[(&str, &str)] = &[
         "The phone stops joining it, and its sign-in details are deleted. Certificate files stay.",
         "Das Handy verbindet sich nicht mehr damit, und die Anmeldedaten werden gelöscht. Zertifikatsdateien bleiben erhalten.",
     ),
+    // Hotspot.
+    ("Hotspot is not available", "Hotspot nicht verfügbar"),
+    (
+        "This Wi-Fi hardware, or its manager, offers none",
+        "Die WLAN-Hardware oder ihr Dienst bietet keinen an",
+    ),
+    (
+        "The program dnsmasq is missing",
+        "Das Programm dnsmasq fehlt",
+    ),
+    (
+        "Guests get their addresses from it. The hotspot works once the package dnsmasq is installed",
+        "Es gibt den Gästen ihre Adressen. Der Hotspot geht erst, wenn das Paket dnsmasq installiert ist",
+    ),
+    ("Use the hotspot", "Hotspot verwenden"),
+    ("On, no device connected", "An, kein Gerät verbunden"),
+    ("1 device connected", "1 Gerät verbunden"),
+    (
+        "While it is on, this phone leaves its own Wi-Fi network. Guests use your mobile data.",
+        "Solange er an ist, ist dieses Handy selbst nicht im WLAN. Gäste nutzen deine mobilen Daten.",
+    ),
+    (
+        "Mobile data is off: guests get no internet.",
+        "Mobile Daten sind aus: Gäste kommen nicht ins Internet.",
+    ),
+    ("For your guests", "Für deine Gäste"),
+    (
+        "Tap to see or change it",
+        "Antippen zum Ansehen oder Ändern",
+    ),
+    ("2.4 GHz", "2,4 GHz"),
+    ("5 GHz", "5 GHz"),
+    (
+        "2.4 GHz reaches further, 5 GHz is faster",
+        "2,4 GHz reicht weiter, 5 GHz ist schneller",
+    ),
+    (
+        "What your guests' devices list. Up to 32 characters",
+        "So erscheint er auf den Geräten deiner Gäste. Höchstens 32 Zeichen",
+    ),
+    (
+        "8 to 63 letters, digits or signs, no umlauts. After a change your guests join again",
+        "8 bis 63 Buchstaben, Ziffern oder Zeichen, keine Umlaute. Nach einer Änderung müssen sich deine Gäste neu verbinden",
+    ),
+    (
+        "Could not read the password: {why}",
+        "Passwort konnte nicht gelesen werden: {why}",
+    ),
+    (
+        "Could not turn the hotspot on: {why}",
+        "Hotspot konnte nicht eingeschaltet werden: {why}",
+    ),
+    (
+        "Could not turn the hotspot off: {why}",
+        "Hotspot konnte nicht ausgeschaltet werden: {why}",
+    ),
+    (
+        "no password could be made up",
+        "es ließ sich kein Passwort erzeugen",
+    ),
+    ("dnsmasq did not start", "dnsmasq ist nicht gestartet"),
+    ("Wi-Fi did not come on", "das WLAN ging nicht an"),
+    (
+        "Wi-Fi could not start it",
+        "das WLAN konnte ihn nicht starten",
+    ),
+    ("The hotspot uses it", "Der Hotspot benutzt es"),
+    (
+        "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+        "Solange der Hotspot an ist, verbindet sich dieses Handy mit keinem WLAN. Schalte ihn dafür aus.",
+    ),
+    // Calls and emergency calls.
+    (
+        "Calls do not work on this phone yet",
+        "Telefonieren geht auf diesem Handy noch nicht",
+    ),
+    ("Calls are switched on", "Telefonieren ist eingeschaltet"),
+    (
+        "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+        "Anrufe bleiben gesperrt, bis der Ton zwischen Handy und Modem geprüft ist. Auch annehmen kannst du noch keine",
+    ),
+    (
+        "Their sound has no way between phone and modem: a call would be silent",
+        "Der Ton kommt nicht vom Handy zum Modem: Ein Anruf bliebe stumm",
+    ),
+    ("Emergency calls: never tested", "Notruf: nie geprüft"),
+    (
+        "Nobody has tried one with this phone. If there is another phone, use that one",
+        "Mit diesem Handy hat noch nie jemand einen Notruf ausprobiert. Ist ein anderes Telefon da, nimm das",
+    ),
+    // The modem's start and its lock.
+    ("Modem lock", "Schutzsperre"),
+    ("Not locked", "Keine"),
+    ("Active", "Aktiv"),
+    ("Modem locked", "Modem gesperrt"),
+    (
+        "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+        "Das Modem hatte einen Fehler, oder das Handy ging zweimal ohne Herunterfahren aus. Damit es nicht wieder abstürzt, bleibt das Modem aus, auch nach einem Neustart. Erst ins Protokoll sehen, dann am Computer freigeben",
+    ),
+    (
+        "After a fault the modem would stay off, so that it does not crash the phone again and again",
+        "Nach einem Fehler bliebe das Modem aus, damit es das Handy nicht immer wieder abstürzen lässt",
+    ),
+    (
+        "The modem starts by itself in a few minutes",
+        "Das Modem startet in ein paar Minuten von selbst",
+    ),
+    (
+        "The modem is switched off in the system",
+        "Das Modem ist im System abgeschaltet",
+    ),
+    (
+        "The modem is locked after a fault",
+        "Das Modem ist nach einem Fehler gesperrt",
+    ),
+    (
+        "The phone came up to charge, without the modem. Restart it",
+        "Das Handy ist im Lademodus gestartet, ohne Modem. Starte es neu",
+    ),
+    (
+        "The modem did not start. Restarting the phone can help",
+        "Das Modem ist nicht gestartet. Ein Neustart des Handys kann helfen",
+    ),
+    ("The modem was stopped", "Das Modem wurde angehalten"),
+    // The battery right now.
+    ("Right now", "Im Moment"),
+    ("Into the battery", "In den Akku"),
+    ("Charges slowly", "Lädt langsam"),
+    ("Charges normally", "Lädt normal"),
+    ("Charges fast", "Lädt schnell"),
+    (
+        "The last part always goes slower",
+        "Das letzte Stück geht immer langsamer",
+    ),
+    ("Plugged into", "Angeschlossen an"),
+    ("USB-C", "USB-C"),
+    ("Charging port", "Ladeanschluss"),
+    ("Wireless charger", "Ladeschale"),
+    ("Charger", "Netzteil"),
+    ("Charger with USB PD", "Netzteil mit USB-PD"),
+    (
+        "As the charging chip takes it. On some phones a charger shows as a computer too",
+        "So meldet es der Ladechip. Auf manchen Handys erscheint auch ein Netzteil als Computer",
+    ),
+    // Mobile data used.
+    ("Data used", "Datenverbrauch"),
+    ("Used since {day}", "Verbraucht seit {day}"),
+    (
+        "Received {received}, sent {sent}. Your provider may count a little differently",
+        "Empfangen {received}, gesendet {sent}. Dein Anbieter zählt vielleicht etwas anders",
+    ),
+    (
+        "Data is not being counted",
+        "Der Verbrauch wird nicht gezählt",
+    ),
+    (
+        "The service denial-data-use does not run",
+        "Der Dienst denial-data-use läuft nicht",
+    ),
+    ("First day of the month", "Starttag im Monat"),
+    (
+        "When your plan's data starts afresh",
+        "Wenn dein Tarif neu anfängt",
+    ),
+    ("Warn at", "Warnen ab"),
+    (
+        "A notification, once a month",
+        "Eine Benachrichtigung, einmal im Monat",
+    ),
+    ("Switch off at", "Abschalten bei"),
+    (
+        "Mobile data goes off by itself. You can turn it on again",
+        "Mobile Daten gehen dann von selbst aus. Du kannst sie wieder einschalten",
+    ),
+    (
+        "In GB, such as 5 or 7.5. Leave it empty to switch this off",
+        "In GB, zum Beispiel 5 oder 7,5. Leer lassen zum Ausschalten",
+    ),
+    // One SIM of two.
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "Dieses Handy benutzt bisher nur SIM 1. Eine Karte im zweiten Fach tut nichts",
+    ),
+    // Private addresses.
+    (
+        "Private address for new networks",
+        "Private Adresse für neue Netzwerke",
+    ),
+    (
+        "They see a made-up address in place of this phone's own. Networks already saved stay as they are",
+        "Sie sehen eine erfundene Adresse statt der echten dieses Handys. Schon gespeicherte Netzwerke bleiben, wie sie sind",
+    ),
+    (
+        "By default the network sees this phone's own address",
+        "Standard heißt hier: Das Netzwerk sieht die echte Adresse dieses Handys",
+    ),
+    (
+        "By default the network sees a private, made-up address",
+        "Standard heißt hier: Das Netzwerk sieht eine private, erfundene Adresse",
+    ),
+    // A network as a QR code.
+    ("Show as a QR code", "Als QR-Code zeigen"),
+    (
+        "Whoever scans it joins the network. The password is in it",
+        "Wer ihn scannt, kommt ins Netzwerk. Das Passwort steckt darin",
+    ),
+    (
+        "Whoever scans it joins the network",
+        "Wer ihn scannt, kommt ins Netzwerk",
+    ),
+    (
+        "Point the other device's camera at it",
+        "Halte die Kamera des anderen Geräts darauf",
+    ),
+    (
+        "NetworkManager keeps no password for it",
+        "NetworkManager hat dafür kein Passwort gespeichert",
+    ),
+    // Seen by other Bluetooth devices.
+    ("Visible to others", "Für andere sichtbar"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "Für {minutes} Minuten, dann geht es von selbst aus",
+    ),
+    (
+        "Only paired devices find this phone. Turn it on to pair from a car",
+        "Nur gekoppelte Geräte finden dieses Handy. Einschalten, um zum Beispiel vom Auto aus zu koppeln",
+    ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),
     ("Needed by {plugins}", "Benötigt von {plugins}"),
@@ -5728,6 +6154,10 @@ pub static GERMAN_ONE: &[(&str, &str)] = &[
     ("{count} networks", "{count} Netzwerk"),
     ("{count} devices connected", "{count} Gerät verbunden"),
     ("{count} minutes", "{count} Minute"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "Für {minutes} Minute, dann geht es von selbst aus",
+    ),
     ("{count} seconds", "{count} Sekunde"),
     ("{count} cores", "{count} Kern"),
     ("{days} days", "{days} Tag"),

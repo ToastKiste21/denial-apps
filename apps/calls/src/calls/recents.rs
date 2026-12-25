@@ -4,7 +4,7 @@
 use denial_look::words::tr;
 use std::time::Instant;
 
-use denial_look::mobile::{CONTENT_EDGE, GESTURE_INSET, GROUP_HEIGHT, TAB_BAR};
+use denial_look::mobile::{CONTENT_EDGE, GESTURE_INSET, GROUP_HEIGHT, ISLAND_GAP, TAB_BAR};
 use denial_look::{INSET, floating};
 use denial_look_gpui::{Icon, bar_fill, color, glass_group, icon, solid};
 use gpui::{AnyElement, Context, Div, FontWeight, Window, div, list, prelude::*, px, relative};
@@ -74,10 +74,17 @@ impl Calls {
                     |this, window, cx| this.open(Screen::Keypad, window, cx),
                 )),
             );
+            let standing = self.standing_island();
             return div()
                 .px(px(CONTENT_EDGE))
                 .pt(px(self.screen_top()))
-                .child(place(island, self.item_motion(layer, 0, false, now)))
+                .flex()
+                .flex_col()
+                .gap(px(ISLAND_GAP))
+                .children(
+                    (standing.into_iter().chain([island]).enumerate())
+                        .map(|(ix, island)| place(island, self.item_motion(layer, ix, false, now))),
+                )
                 .into_any_element();
         }
         let first = self.recents.logical_scroll_top().item_ix;
@@ -98,7 +105,10 @@ impl Calls {
                 place(
                     div()
                         .px(px(CONTENT_EDGE))
-                        .when(ix == 0, |item| item.pt(px(this.first_item_top())))
+                        .when(ix == 0, |item| {
+                            item.pt(px(this.first_item_top()))
+                                .children(this.standing_over_list())
+                        })
                         .when(ix + 1 == count, |item| item.pb(px(bottom)))
                         .child(this.recent_row(ix, segment, label, layer, lift, now, cx)),
                     motion,
@@ -108,6 +118,13 @@ impl Calls {
         )
         .size_full()
         .into_any_element()
+    }
+
+    /// The island that says calls do not work, in a list's first item, which
+    /// keeps the gap over its own.
+    pub(super) fn standing_over_list(&self) -> Option<Div> {
+        self.standing_island()
+            .map(|island| div().pt(px(ISLAND_GAP)).child(island))
     }
 
     /// Call `ix` of the log as a row of its day island: who, what happened

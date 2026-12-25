@@ -41,6 +41,26 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Speaker", "扬声器"),
     ("Message", "发信息"),
     ("Messages is not installed", "未安装“信息”"),
+    // While calls do not work.
+    (
+        "Calls do not work on this phone yet",
+        "这部手机还不能打电话",
+    ),
+    ("Calls do not work right now", "现在无法打电话"),
+    (
+        "The sound between phone and modem is not tested yet.",
+        "手机与调制解调器之间的声音尚未测试。",
+    ),
+    (
+        "The sound has no way between phone and modem.",
+        "手机与调制解调器之间没有声音通路。",
+    ),
+    ("Emergency calls: never tested", "紧急呼叫：从未测试"),
+    ("Emergency calls: never tested.", "紧急呼叫：从未测试。"),
+    (
+        "If there is another phone, use that one for an emergency call.",
+        "如果有别的电话，请用那部电话拨打紧急呼叫。",
+    ),
     // The log.
     ("Outgoing", "呼出"),
     ("Incoming", "呼入"),
@@ -193,6 +213,29 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Messages is not installed",
         "„Nachrichten“ ist nicht installiert",
+    ),
+    // While calls do not work.
+    (
+        "Calls do not work on this phone yet",
+        "Telefonieren geht auf diesem Handy noch nicht",
+    ),
+    (
+        "Calls do not work right now",
+        "Telefonieren geht gerade nicht",
+    ),
+    (
+        "The sound between phone and modem is not tested yet.",
+        "Der Ton zwischen Handy und Modem ist noch nicht geprüft.",
+    ),
+    (
+        "The sound has no way between phone and modem.",
+        "Der Ton kommt nicht vom Handy zum Modem.",
+    ),
+    ("Emergency calls: never tested", "Notruf: nie geprüft"),
+    ("Emergency calls: never tested.", "Notruf: nie geprüft."),
+    (
+        "If there is another phone, use that one for an emergency call.",
+        "Ist ein anderes Telefon da, nimm für einen Notruf das.",
     ),
     // The log.
     ("Outgoing", "Ausgehend"),

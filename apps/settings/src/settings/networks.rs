@@ -14,6 +14,7 @@ use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Screen, Settings};
+use crate::catalog;
 use crate::wifi::{self, Address, Manager, Metered, Phase, Security};
 
 /// Where a row's separator starts: after its icon tile.
@@ -42,7 +43,7 @@ fn signal(strength: u8) -> Icon {
 }
 
 /// Why the manager said no, for a note.
-fn refused(error: &zbus::Error) -> &'static str {
+pub(super) fn refused(error: &zbus::Error) -> &'static str {
     match error {
         zbus::Error::MethodError(name, _, _)
             if name.contains("PermissionDenied") || name.contains("NotAuthorized") =>
@@ -95,6 +96,8 @@ impl Settings {
                 "Off by airplane mode or a hardware switch"
             } else if !state.enabled {
                 "Wi-Fi is off"
+            } else if state.hosting {
+                "The hotspot uses it"
             } else {
                 state.connectivity.label()
             })),
@@ -167,7 +170,11 @@ impl Settings {
         ];
 
         if enabled {
-            if state.networks.is_empty() {
+            if state.hosting {
+                parts.push(self.remark(
+                    "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+                ));
+            } else if state.networks.is_empty() {
                 parts.push(self.chip_row(if state.scanning || wifi.joining.is_some() {
                     "Looking for networks…"
                 } else {
@@ -183,6 +190,8 @@ impl Settings {
             }
         }
 
+        // An access point joins no network, hidden or not.
+        let joins = enabled && !state.hosting;
         let count = state.saved.len();
         let saved = self
             .row(
@@ -194,13 +203,13 @@ impl Settings {
                     1 => "1 network".into(),
                     count => fill("{count} networks", &[("count", &count.to_string())]).into(),
                 }),
-                (true, !enabled),
+                (true, !joins),
             )
             .child(self.chevron());
         let saved = self.live(saved, live, cx, |this, window, cx| {
             this.open(Screen::SavedNetworks, window, cx)
         });
-        let hidden = enabled.then(|| {
+        let hidden = joins.then(|| {
             let row = self.row(
                 "hidden",
                 Some(Icon::New),
@@ -217,6 +226,17 @@ impl Settings {
                 hidden.map(|hidden| div().child(self.separator(SEPARATOR)).child(hidden)),
             ),
         );
+        // Only NetworkManager can, and there is nothing to choose where
+        // every network sees a private address anyway.
+        if manager == Manager::NetworkManager && state.default_address != Some(Address::Random) {
+            parts.push(island(&self.look).child(self.setting(
+                &catalog::PRIVATE_ADDRESS,
+                true,
+                true,
+                layer,
+                cx,
+            )));
+        }
         parts
     }
 
@@ -476,6 +496,29 @@ impl Settings {
             );
         }
 
+        // The network the phone is on, where its password alone joins it.
+        let shares = leave
+            && self
+                .wifi
+                .link
+                .as_ref()
+                .is_some_and(|link| link.hosts().is_some())
+            && matches!(
+                saved.security,
+                Security::Open | Security::Personal | Security::Sae
+            );
+        if shares {
+            let protected = saved.security.password();
+            parts.push(self.share_island(
+                &saved.id,
+                &saved.ssid,
+                saved.hidden,
+                protected,
+                live,
+                cx,
+            ));
+        }
+
         parts.push(self.chip_row("Joining"));
         let mut rows: Vec<gpui::Stateful<Div>> = Vec::new();
         let autoconnect = saved.autoconnect;
@@ -531,7 +574,18 @@ impl Settings {
                     "address",
                     None,
                     "Address",
-                    Some("The hardware address the network sees".into()),
+                    Some(
+                        match (address, state.default_address) {
+                            (Address::Default, Some(Address::Device)) => {
+                                "By default the network sees this phone's own address"
+                            }
+                            (Address::Default, Some(Address::Random)) => {
+                                "By default the network sees a private, made-up address"
+                            }
+                            _ => "The hardware address the network sees",
+                        }
+                        .into(),
+                    ),
                     (false, false),
                 )
                 .child(self.value(ADDRESSES[picked].1))
@@ -626,6 +680,8 @@ impl Settings {
             "No Wi-Fi hardware".into()
         } else if !state.enabled {
             "Off".into()
+        } else if state.hosting {
+            "The hotspot uses it".into()
         } else if let Some(current) = &state.current {
             match current.phase {
                 Some(Phase::Connected) => current.name.clone().into(),
@@ -639,7 +695,9 @@ impl Settings {
     /// The manager and the device, while there are both.
     pub(super) fn wifi_link(&self) -> Option<(wifi::Link, wifi::Device)> {
         let wifi = &self.wifi;
-        wifi.link.clone().zip(wifi.state.device.clone())
+        let private = self.on(&catalog::PRIVATE_ADDRESS);
+        let link = wifi.link.clone().map(|link| link.with_private(private));
+        link.zip(wifi.state.device.clone())
     }
 
     /// Turns Wi-Fi on or off; the switch moves at once, and back if the

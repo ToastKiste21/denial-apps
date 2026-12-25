@@ -90,16 +90,42 @@ impl Settings {
                 Some(Icon::Phone),
                 "Phone name",
                 None,
-                (false, true),
+                (false, !powered),
             )
             .child(self.value(adapter.name.clone()))
             .child(self.chevron());
         let name = self.live(name, live, cx, |this, window, cx| this.ask_name(window, cx));
+        let visible = powered.then(|| {
+            let (visible, minutes) = (adapter.visible, adapter.visible_for().div_ceil(60));
+            let detail = if visible {
+                fill(
+                    "For {minutes} minutes, then it goes off by itself",
+                    &[("minutes", &minutes.to_string())],
+                )
+                .into()
+            } else {
+                "Only paired devices find this phone. Turn it on to pair from a car".into()
+            };
+            let row = self
+                .row(
+                    "visible",
+                    Some(Icon::Eye),
+                    "Visible to others",
+                    Some(detail),
+                    (false, true),
+                )
+                .child(self.toggle(visible));
+            let row = self.live(row, live, cx, move |this, _, cx| {
+                this.set_visible(!visible, cx)
+            });
+            div().child(self.separator(SEPARATOR)).child(row)
+        });
         let mut parts = vec![
             island(&self.look)
                 .child(switch)
                 .child(self.separator(SEPARATOR))
-                .child(name),
+                .child(name)
+                .children(visible),
         ];
         if !powered {
             return parts;
@@ -360,6 +386,30 @@ impl Settings {
                     };
                     let why = say(bluetooth::failure(&error));
                     view.note(fill(failed, &[("why", &why)]), cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Lets devices nearby see the phone for a few minutes, or no more; the
+    /// switch moves at once, and back if BlueZ says no.
+    fn set_visible(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some((link, adapter)) = self.bluetooth_link() else {
+            return;
+        };
+        if let Some(adapter) = &mut self.bluetooth.state.adapter {
+            adapter.visible = on;
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = link.set_visible(&adapter, on).await {
+                let _ = this.update(cx, |view, cx| {
+                    if let Some(adapter) = &mut view.bluetooth.state.adapter {
+                        adapter.visible = !on;
+                    }
+                    let why = say(bluetooth::failure(&error));
+                    view.note(fill("Could not change it: {why}", &[("why", &why)]), cx);
                 });
             }
         })

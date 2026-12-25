@@ -37,6 +37,8 @@ pub enum Content {
     Location,
     /// Bluetooth, through BlueZ.
     Bluetooth,
+    /// The phone's own Wi-Fi network, through NetworkManager.
+    Hotspot,
     /// The battery, through UPower.
     Battery,
     /// NFC for Android's apps, through Droidloom. Listed only where
@@ -78,6 +80,7 @@ pub enum Content {
     Hidden(#[expect(dead_code, reason = "shown once the phone has it")] &'static [Section]),
     /// Listed, but not on the phone yet: its row shows faint and opens
     /// nothing.
+    #[expect(dead_code, reason = "for the next page the phone does not have yet")]
     Unavailable,
 }
 
@@ -271,6 +274,16 @@ pub static FINGERPRINT_UNLOCK: Item = item(
 .icon(Icon::Fingerprint)
 .denial("lockScreen.fingerprintUnlock");
 
+/// The switch on the Wi-Fi page that gives networks joined from now on a
+/// private address. Settings keeps it and goes by it when it saves one.
+pub static PRIVATE_ADDRESS: Item = item(
+    "wifi.privateAddress",
+    "Private address for new networks",
+    Kind::Toggle(false),
+)
+.icon(Icon::Private)
+.detail("They see a made-up address in place of this phone's own. Networks already saved stay as they are");
+
 /// The accent colours to pick besides the wallpaper's, as Denial keeps
 /// them: ARGB.
 pub const ACCENTS: [(&str, u32); 6] = [
@@ -374,7 +387,7 @@ pub static GROUPS: &[Group] = &[
                 title: "Hotspot",
                 icon: Icon::Hotspot,
                 summary: "Share this phone's connection",
-                content: Content::Unavailable,
+                content: Content::Hotspot,
             },
         ],
     },
@@ -1609,6 +1622,14 @@ pub fn heading(section: &Section) -> Option<&'static str> {
     }
 }
 
+/// Whether the Wi-Fi hardware here can be an access point, as Settings last
+/// found; so until it has looked.
+static HOTSPOT: AtomicBool = AtomicBool::new(true);
+
+pub fn set_hotspot(offered: bool) {
+    HOTSPOT.store(offered, Ordering::Relaxed);
+}
+
 /// Whether the home screen lists `page` now.
 pub fn shown(page: &Page) -> bool {
     match page.content {
@@ -1616,8 +1637,7 @@ pub fn shown(page: &Page) -> bool {
         Content::Wifi => WIFI.load(Ordering::Relaxed),
         Content::Mobile => MOBILE.load(Ordering::Relaxed),
         Content::Bluetooth => BLUETOOTH.load(Ordering::Relaxed),
-        // A hotspot shares over Wi-Fi.
-        Content::Unavailable if page.id == "hotspot" => WIFI.load(Ordering::Relaxed),
+        Content::Hotspot => HOTSPOT.load(Ordering::Relaxed),
         Content::Monitor(_) => MONITOR.load(Ordering::Relaxed),
         Content::Plugins => crate::plugins::available(),
         Content::Lights => LIGHTS.load(Ordering::Relaxed),
@@ -1815,6 +1835,7 @@ pub fn settings_on(
         | Content::Mobile
         | Content::Location
         | Content::Bluetooth
+        | Content::Hotspot
         | Content::Battery
         | Content::Nfc
         | Content::Lights

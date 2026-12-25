@@ -18,6 +18,7 @@ use super::{
     Address, Connectivity, Current, Device, Failure, Metered, Network, Phase, Saved, Security,
     State, strongest,
 };
+use crate::hotspot;
 use crate::props::{self, Objects, Props, get, owned, path};
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -30,6 +31,18 @@ const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
 const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+const PROFILES: &str = "org.freedesktop.NetworkManager.Settings";
+const PROFILES_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+
+/// Where a Wi-Fi connection keeps the hardware address its network sees, and
+/// the word for one made up from the connection, the same every time.
+const ADDRESS: &str = "assigned-mac-address";
+const PRIVATE: &str = "stable";
+
+/// NMDeviceWifiCapabilities bits: the hardware can be an access point, and
+/// has 5 GHz.
+const CAN_HOST: u32 = 0x40;
+const HAS_5_GHZ: u32 = 0x400;
 
 /// A connection's settings, by setting, then by property.
 type Settings = HashMap<String, HashMap<String, OwnedValue>>;
@@ -54,6 +67,8 @@ mod reason {
     pub const SUPPLICANT_CONFIG_FAILED: u32 = 9;
     pub const SUPPLICANT_FAILED: u32 = 10;
     pub const SUPPLICANT_TIMEOUT: u32 = 11;
+    pub const SHARED_START_FAILED: u32 = 18;
+    pub const SHARED_FAILED: u32 = 19;
     pub const SSID_NOT_FOUND: u32 = 53;
 }
 
@@ -68,15 +83,26 @@ const KEY_EAP_SUITE_B: u32 = 0x2000;
 /// Joining gives up after this long without NetworkManager saying how it
 /// went; it says within about half a minute.
 const JOIN_LIMIT: Duration = Duration::from_secs(45);
+/// How long Wi-Fi may take to come up before a hotspot starts on it.
+const RADIO_LIMIT: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
 pub struct Nm {
     bus: Connection,
+    /// What a network sees that has no address set, read once: a change
+    /// takes NetworkManager's own restart.
+    default_address: Option<Address>,
+    /// Networks saved from now on see a private address.
+    pub(super) private: bool,
 }
 
 impl Nm {
     pub fn new(bus: Connection) -> Self {
-        Self { bus }
+        Self {
+            bus,
+            default_address: super::defaults::address(),
+            private: false,
+        }
     }
 
     async fn call<B, R>(
@@ -117,6 +143,9 @@ impl Nm {
         let objects = props::objects(&self.bus, SERVICE, "/org/freedesktop").await?;
         let manager = objects.get(ROOT).and_then(|object| object.get(MANAGER));
         let mut saved = Vec::new();
+        // The phone's own networks, the hotspot among them: none to join.
+        let mut own = Vec::new();
+        let mut hotspot = hotspot::State::default();
         for (path, interfaces) in &objects {
             if !interfaces.contains_key(CONNECTION) {
                 continue;
@@ -126,7 +155,12 @@ impl Nm {
                 .call::<_, Settings>(path, CONNECTION, "GetSettings", &())
                 .await
             {
-                saved.extend(saved_network(path, &settings));
+                if hosts(&settings) {
+                    own.push(path.clone());
+                    hotspot.saved = hotspot.saved.or(own_hotspot(path, &settings));
+                } else {
+                    saved.extend(saved_network(path, &settings));
+                }
             }
         }
         // The first Wi-Fi interface; a phone has one.
@@ -136,6 +170,7 @@ impl Nm {
         let mut state = State {
             enabled: get(manager, "WirelessEnabled").unwrap_or(false),
             blocked: !get(manager, "WirelessHardwareEnabled").unwrap_or(true),
+            default_address: self.default_address,
             saved,
             ..Default::default()
         };
@@ -147,6 +182,24 @@ impl Nm {
             path: device_path.clone(),
             address: get(wireless, "HwAddress").unwrap_or_default(),
         });
+        let active = path(device, "ActiveConnection");
+        let profile = active
+            .as_ref()
+            .and_then(|active| objects.get(active)?.get(ACTIVE))
+            .and_then(|active| path(Some(active), "Connection"));
+        state.hosting = profile.is_some_and(|profile| own.contains(&profile));
+        let capabilities: u32 = get(wireless, "WirelessCapabilities").unwrap_or(0);
+        if capabilities & CAN_HOST != 0 {
+            hotspot.five = capabilities & HAS_5_GHZ != 0;
+            hotspot.interface = get(device, "Interface").unwrap_or_default();
+            (hotspot.active, hotspot.phase) = running(&objects, hotspot::UUID).unzip();
+            state.hotspot = Some(hotspot);
+        }
+        // While it is an access point itself the device joins none, and the
+        // one network it lists is its own.
+        if state.hosting {
+            return Ok(state);
+        }
         if state.enabled {
             state.networks = strongest(objects.iter().filter_map(|(path, interfaces)| {
                 access_point(path, interfaces.get(ACCESS_POINT)?)
@@ -154,8 +207,7 @@ impl Nm {
         }
         state.current = current(&objects, device, wireless, &state.saved);
         let primary = path(manager, "PrimaryConnection");
-        let wifi_active = path(device, "ActiveConnection");
-        let global = (primary.is_some() && primary == wifi_active)
+        let global = (primary.is_some() && primary == active)
             .then(|| get::<u32>(manager, "Connectivity"))
             .flatten();
         state.connectivity = connectivity(
@@ -207,13 +259,16 @@ impl Nm {
                 outcome(states, network.security).await
             }
             None => {
-                let settings = new_connection(
+                let mut settings = new_connection(
                     &network.name,
                     &network.ssid,
                     network.security,
                     password,
                     false,
                 );
+                if self.private {
+                    make_private(settings.entry("802-11-wireless").or_default());
+                }
                 self.add_and_join(settings, device, &network.path, network.security, states)
                     .await
             }
@@ -233,7 +288,10 @@ impl Nm {
         secrets: EapSecrets,
     ) -> Result<(), Failure> {
         let states = self.device_states(device).await.map_err(failed)?;
-        let settings = enterprise_connection(ssid, hidden, eap, secrets);
+        let mut settings = enterprise_connection(ssid, hidden, eap, secrets);
+        if self.private {
+            section(&mut settings, "802-11-wireless").insert(ADDRESS.into(), owned(PRIVATE));
+        }
         let point = network.map_or("/", |network| network.path.as_str());
         self.add_and_join(settings, device, point, Security::Enterprise, states)
             .await
@@ -273,7 +331,10 @@ impl Nm {
         } else {
             Security::Open
         };
-        let settings = new_connection(name, name.as_bytes(), security, password, true);
+        let mut settings = new_connection(name, name.as_bytes(), security, password, true);
+        if self.private {
+            make_private(settings.entry("802-11-wireless").or_default());
+        }
         self.add_and_join(settings, device, "/", security, states)
             .await
     }
@@ -352,6 +413,90 @@ impl Nm {
         self.call(&device.path, DEVICE, "Disconnect", &()).await
     }
 
+    /// Keeps a new hotspot, off; its object.
+    pub async fn add_hotspot(&self, setup: &hotspot::Setup) -> zbus::Result<String> {
+        let kept: OwnedObjectPath = self
+            .call(
+                PROFILES_PATH,
+                PROFILES,
+                "AddConnection",
+                &(hotspot_connection(setup),),
+            )
+            .await?;
+        Ok(kept.to_string())
+    }
+
+    /// Changes hotspot `id` to `setup`, and leaves what `setup` does not
+    /// name as it is.
+    pub async fn change_hotspot(&self, id: &str, setup: &hotspot::Setup) -> zbus::Result<()> {
+        self.change(id, |settings| apply_hotspot(settings, setup))
+            .await
+    }
+
+    /// Starts hotspot `id`, switching Wi-Fi on first when it is off. Ends
+    /// when guests can join it, or it did not start.
+    pub async fn start_hotspot(&self, id: &str, device: &Device) -> Result<(), Failure> {
+        let mut states = self.device_states(device).await.map_err(failed)?;
+        if !self.radio(device).await.map_err(failed)? {
+            self.set_enabled(true).await.map_err(failed)?;
+            let ready = async {
+                while let Some(Ok(message)) = states.next().await {
+                    if let Ok((new, _, _)) = message.body().deserialize::<(u32, u32, u32)>()
+                        && new >= device_state::DISCONNECTED
+                    {
+                        return Ok(());
+                    }
+                }
+                Err(Failure::Other("NetworkManager stopped"))
+            };
+            ready
+                .or(async {
+                    async_io::Timer::after(RADIO_LIMIT).await;
+                    Err(Failure::Other("Wi-Fi did not come on"))
+                })
+                .await?;
+        }
+        self.activate(id, device, "/").await.map_err(failed)?;
+        outcome(states, Security::Personal)
+            .await
+            .map_err(|failure| match failure {
+                // What a joining phone would call a wrong password or a
+                // missing network says nothing about one's own.
+                Failure::Other(why) => Failure::Other(why),
+                _ => Failure::Other("Wi-Fi could not start it"),
+            })
+    }
+
+    /// Whether the Wi-Fi device can take a connection now.
+    async fn radio(&self, device: &Device) -> zbus::Result<bool> {
+        let state: OwnedValue = self
+            .call(
+                &device.path,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &(DEVICE, "State"),
+            )
+            .await?;
+        Ok(u32::try_from(state).unwrap_or(0) >= device_state::DISCONNECTED)
+    }
+
+    /// Stops the hotspot that runs as `active`. NetworkManager then joins a
+    /// saved network by itself.
+    pub async fn stop_hotspot(&self, active: &str) -> zbus::Result<()> {
+        self.call(ROOT, MANAGER, "DeactivateConnection", &(object(active),))
+            .await
+    }
+
+    /// The password of saved connection `id`; None when NetworkManager keeps
+    /// none for it.
+    pub async fn password(&self, id: &str) -> zbus::Result<Option<String>> {
+        let security = "802-11-wireless-security";
+        let secrets: Settings = self
+            .call(id, CONNECTION, "GetSecrets", &(security,))
+            .await?;
+        Ok(get::<String>(secrets.get(security), "psk").filter(|psk| !psk.is_empty()))
+    }
+
     pub async fn forget(&self, id: &str) -> zbus::Result<()> {
         self.call(id, CONNECTION, "Delete", &()).await
     }
@@ -382,11 +527,9 @@ impl Nm {
             // The old byte form would win over the string.
             wireless.remove("cloned-mac-address");
             match address {
-                Address::Default => wireless.remove("assigned-mac-address"),
-                Address::Random => wireless.insert("assigned-mac-address".into(), owned("stable")),
-                Address::Device => {
-                    wireless.insert("assigned-mac-address".into(), owned("permanent"))
-                }
+                Address::Default => wireless.remove(ADDRESS),
+                Address::Random => wireless.insert(ADDRESS.into(), owned(PRIVATE)),
+                Address::Device => wireless.insert(ADDRESS.into(), owned("permanent")),
             };
         })
         .await
@@ -537,6 +680,9 @@ fn failure(why: u32, security: Security) -> Failure {
             Failure::WrongPassword
         }
         reason::SUPPLICANT_TIMEOUT => Failure::Other("The network did not answer"),
+        reason::SHARED_START_FAILED | reason::SHARED_FAILED => {
+            Failure::Other("dnsmasq did not start")
+        }
         reason::IP_CONFIG_UNAVAILABLE => Failure::Other("The network gave no address"),
         reason::SSID_NOT_FOUND => Failure::NotInRange,
         _ => Failure::Other("Could not connect"),
@@ -598,6 +744,11 @@ fn new_connection(
         settings.insert("802-11-wireless-security", section);
     }
     settings
+}
+
+/// Gives a new connection's Wi-Fi part a private address.
+fn make_private(wireless: &mut HashMap<&'static str, Value<'static>>) {
+    wireless.insert(ADDRESS, Value::from(PRIVATE));
 }
 
 /// A new 802.1X connection's settings; NetworkManager fills in the rest.
@@ -806,6 +957,71 @@ fn read_eap(settings: &Settings) -> Eap {
     }
 }
 
+/// A new hotspot's settings. It never starts by itself, and its password is
+/// the system's: no agent would answer for it.
+fn hotspot_connection(setup: &hotspot::Setup) -> Settings {
+    let mut settings = Settings::new();
+    section(&mut settings, "connection").extend([
+        ("id".into(), owned("Hotspot")),
+        ("uuid".into(), owned(hotspot::UUID)),
+        ("type".into(), owned("802-11-wireless")),
+        ("autoconnect".into(), owned(false)),
+    ]);
+    section(&mut settings, "802-11-wireless").insert("mode".into(), owned("ap"));
+    section(&mut settings, "802-11-wireless-security").extend([
+        ("key-mgmt".into(), owned("wpa-psk")),
+        ("proto".into(), owned(vec!["rsn".to_owned()])),
+        ("pairwise".into(), owned(vec!["ccmp".to_owned()])),
+        ("group".into(), owned(vec!["ccmp".to_owned()])),
+        ("psk-flags".into(), owned(0u32)),
+    ]);
+    section(&mut settings, "ipv4").insert("method".into(), owned("shared"));
+    section(&mut settings, "ipv6").insert("method".into(), owned("ignore"));
+    apply_hotspot(&mut settings, setup);
+    settings
+}
+
+/// Writes what the page sets into a hotspot's settings, new or kept.
+fn apply_hotspot(settings: &mut Settings, setup: &hotspot::Setup) {
+    let wireless = section(settings, "802-11-wireless");
+    wireless.insert("ssid".into(), owned(setup.name.as_bytes().to_vec()));
+    if get::<String>(Some(wireless), "band").as_deref() != Some(setup.band.nm()) {
+        wireless.insert("band".into(), owned(setup.band.nm()));
+        // A channel is of one band.
+        wireless.remove("channel");
+    }
+    section(settings, "802-11-wireless-security")
+        .insert("psk".into(), owned(setup.password.clone()));
+}
+
+/// Whether a saved connection is a network of the phone's own: an access
+/// point.
+fn hosts(settings: &Settings) -> bool {
+    get::<String>(settings.get("802-11-wireless"), "mode").as_deref() == Some("ap")
+}
+
+/// The hotspot, when the access point saved as `path` is it.
+fn own_hotspot(path: &str, settings: &Settings) -> Option<hotspot::Saved> {
+    let uuid: String = get(settings.get("connection"), "uuid")?;
+    let wireless = settings.get("802-11-wireless");
+    (uuid == hotspot::UUID).then(|| hotspot::Saved {
+        id: path.to_owned(),
+        ssid: get(wireless, "ssid").unwrap_or_default(),
+        band: hotspot::Band::of_nm(get::<String>(wireless, "band").as_deref()),
+    })
+}
+
+/// Connection `uuid` where it runs, starts or stops: its object, and how far
+/// it is.
+fn running(objects: &Objects, uuid: &str) -> Option<(String, hotspot::Phase)> {
+    objects.iter().find_map(|(path, interfaces)| {
+        let active = interfaces.get(ACTIVE);
+        let named: String = get(active, "Uuid")?;
+        let phase = hotspot::Phase::of_nm(get(active, "State")?)?;
+        (named == uuid).then(|| (path.clone(), phase))
+    })
+}
+
 /// What a saved connection is, when it is a Wi-Fi one.
 fn saved_network(path: &str, settings: &Settings) -> Option<Saved> {
     let connection = settings.get("connection");
@@ -829,8 +1045,8 @@ fn saved_network(path: &str, settings: &Settings) -> Option<Saved> {
         Some(2) => Metered::No,
         _ => Metered::Auto,
     };
-    let address = match get::<String>(wireless, "assigned-mac-address").as_deref() {
-        Some("stable" | "random") => Address::Random,
+    let address = match get::<String>(wireless, ADDRESS).as_deref() {
+        Some("stable" | "random" | "stable-ssid") => Address::Random,
         Some("permanent") => Address::Device,
         _ => Address::Default,
     };
@@ -1035,6 +1251,131 @@ mod connectivity_tests {
             connectivity(device_state::ACTIVATED, [None, None, None]),
             Connectivity::Local
         );
+    }
+}
+
+#[cfg(test)]
+mod hotspot_tests {
+    use super::*;
+    use crate::hotspot::{Band, Phase as Hosting, Setup, UUID};
+
+    fn setup() -> Setup {
+        Setup {
+            name: "Mein Handy".into(),
+            password: "abcd-efgh-jkmn".into(),
+            band: Band::Two,
+        }
+    }
+
+    fn text(settings: &Settings, name: &str, key: &str) -> Option<String> {
+        get(settings.get(name), key)
+    }
+
+    #[test]
+    fn a_new_hotspot_is_what_the_shells_tile_looks_for() {
+        let made = hotspot_connection(&setup());
+        assert_eq!(text(&made, "connection", "uuid").as_deref(), Some(UUID));
+        assert_eq!(
+            get(made.get("connection"), "autoconnect"),
+            Some(false),
+            "it never starts by itself"
+        );
+        assert!(!made["connection"].contains_key("permissions"));
+        assert_eq!(
+            text(&made, "802-11-wireless", "mode").as_deref(),
+            Some("ap")
+        );
+        assert_eq!(
+            text(&made, "802-11-wireless", "band").as_deref(),
+            Some("bg")
+        );
+        assert_eq!(
+            get::<Vec<u8>>(made.get("802-11-wireless"), "ssid").as_deref(),
+            Some("Mein Handy".as_bytes())
+        );
+        let security = "802-11-wireless-security";
+        assert_eq!(
+            text(&made, security, "key-mgmt").as_deref(),
+            Some("wpa-psk")
+        );
+        for (key, value) in [("proto", "rsn"), ("pairwise", "ccmp"), ("group", "ccmp")] {
+            assert_eq!(
+                get::<Vec<String>>(made.get(security), key),
+                Some(vec![value.to_owned()])
+            );
+        }
+        assert_eq!(
+            text(&made, security, "psk").as_deref(),
+            Some("abcd-efgh-jkmn")
+        );
+        assert_eq!(get::<u32>(made.get(security), "psk-flags"), Some(0));
+        assert_eq!(text(&made, "ipv4", "method").as_deref(), Some("shared"));
+        assert_eq!(text(&made, "ipv6", "method").as_deref(), Some("ignore"));
+    }
+
+    #[test]
+    fn it_is_known_by_its_uuid_and_never_a_network_to_join() {
+        let mut made = hotspot_connection(&setup());
+        assert!(hosts(&made));
+        let saved = own_hotspot("/1", &made).unwrap();
+        assert_eq!(
+            (saved.name().as_str(), saved.band),
+            ("Mein Handy", Band::Two)
+        );
+        // Another access point, made by hand, is none to join either.
+        section(&mut made, "connection").insert("uuid".into(), owned("something-else"));
+        assert!(hosts(&made));
+        assert_eq!(own_hotspot("/1", &made), None);
+        section(&mut made, "802-11-wireless").insert("mode".into(), owned("infrastructure"));
+        assert!(!hosts(&made));
+    }
+
+    #[test]
+    fn a_change_leaves_the_rest_and_drops_the_other_bands_channel() {
+        let mut kept = hotspot_connection(&setup());
+        section(&mut kept, "802-11-wireless").insert("channel".into(), owned(6u32));
+        section(&mut kept, "802-11-wireless-security").insert("key-mgmt".into(), owned("sae"));
+        let mut changed = Setup {
+            name: "Neu".into(),
+            ..setup()
+        };
+        apply_hotspot(&mut kept, &changed);
+        assert_eq!(get(kept.get("802-11-wireless"), "channel"), Some(6u32));
+        assert_eq!(
+            text(&kept, "802-11-wireless-security", "key-mgmt").as_deref(),
+            Some("sae")
+        );
+        changed.band = Band::Five;
+        apply_hotspot(&mut kept, &changed);
+        assert!(!kept["802-11-wireless"].contains_key("channel"));
+        assert_eq!(text(&kept, "802-11-wireless", "band").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn how_far_it_is_comes_from_its_active_connection() {
+        let active = |uuid: &str, state: u32| {
+            let props = Props::from([
+                ("Uuid".to_owned(), owned(uuid)),
+                ("State".to_owned(), owned(state)),
+            ]);
+            Objects::from([(
+                "/active/1".to_owned(),
+                HashMap::from([(ACTIVE.to_owned(), props)]),
+            )])
+        };
+        for (state, phase) in [
+            (1, Some(Hosting::Starting)),
+            (2, Some(Hosting::On)),
+            (3, Some(Hosting::Stopping)),
+            (4, None),
+        ] {
+            assert_eq!(
+                running(&active(UUID, state), UUID).map(|(_, phase)| phase),
+                phase
+            );
+        }
+        assert_eq!(running(&active("other", 2), UUID), None);
+        assert_eq!(running(&Objects::new(), UUID), None);
     }
 }
 

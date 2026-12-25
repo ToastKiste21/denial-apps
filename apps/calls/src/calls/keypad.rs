@@ -6,15 +6,18 @@
 
 use denial_look::words::tr;
 use std::ops::Range;
+use std::time::Instant;
 
 use denial_contacts::same_number;
 use denial_look::INSET;
+use denial_look::mobile::CONTENT_EDGE;
 use denial_look_gpui::{Icon, island, island_run, solid};
 use gpui::{
-    Context, Div, FontWeight, SharedString, StyledText, Window, div, prelude::*, px, relative,
+    AnyElement, Context, Div, FontWeight, SharedString, StyledText, Window, div, prelude::*, px,
+    relative,
 };
 
-use super::parts::{Face, Fill, ROW_AVATAR, Segment};
+use super::parts::{Face, Fill, ROW_AVATAR, Segment, place};
 use super::{Calls, Layer, Screen};
 use crate::data;
 
@@ -260,6 +263,20 @@ impl Calls {
         found.sort_by_key(|suggestion| suggestion.rank);
         found.truncate(SUGGESTIONS);
         found
+    }
+
+    /// The island that says calls do not work, under the menu button; the
+    /// suggestions take its place while there are any.
+    pub(super) fn keypad_standing(&self, layer: Layer, now: Instant) -> AnyElement {
+        let standing = self
+            .standing_island()
+            .filter(|_| self.suggestions().is_empty())
+            .map(|island| place(island, self.item_motion(layer, 0, false, now)));
+        div()
+            .px(px(CONTENT_EDGE))
+            .pt(px(self.screen_top()))
+            .children(standing)
+            .into_any_element()
     }
 
     /// The keypad's bottom zone, on the tab bar.

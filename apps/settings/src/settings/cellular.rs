@@ -11,11 +11,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look_gpui::{Icon, island};
-use gpui::{Context, Div, SharedString, Window, prelude::*, px};
+use gpui::{Context, Div, SharedString, Stateful, Window, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Settings};
-use crate::mobile::{self, Data, Link, Modem, Refusal};
+use crate::mobile::{self, Calls, Data, Link, Modem, Refusal, Start};
 use crate::{about, catalog, clock, wifi};
 
 /// How often the page reads the data link's traffic while it shows.
@@ -62,6 +62,8 @@ const STEPS: [Step; 3] = [
 /// Where a row's separator starts: after its icon tile.
 const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
 
+const NO_CALLS: &str = "Calls do not work on this phone yet";
+
 /// What dmail's SIM slots are called.
 const SLOTS: [&str; 2] = ["SIM 1", "SIM 2"];
 
@@ -74,11 +76,14 @@ impl Settings {
             return Vec::new();
         }
         if mobile.link.is_none() {
-            return vec![self.missing(
-                Icon::Network,
-                "Mobile network is not available",
+            let why = self.links.modem.map_or(
                 "dmail, the modem service, does not run on this phone",
-            )];
+                standing,
+            );
+            let mut parts =
+                vec![self.missing(Icon::Network, "Mobile network is not available", why)];
+            parts.extend(self.modem_lock().map(|lock| island(&self.look).child(lock)));
+            return parts;
         }
         let live = layer.live();
         let state = &mobile.state;
@@ -94,7 +99,7 @@ impl Settings {
                 Some(
                     fill(
                         "Nothing in {slot}",
-                        &[("slot", &say(slot_name(state.sim_slot)))],
+                        &[("slot", &say(slot_name(state.used_sim())))],
                     )
                     .into(),
                 ),
@@ -171,20 +176,28 @@ impl Settings {
                 .child(data),
         ];
 
+        parts.extend(self.calls_island());
+
         parts.push(self.chip_row("SIM"));
-        let slot = state.sim_slot;
+        let slot = state.used_sim();
         let row = self
             .row(
                 "sim-slot",
                 Some(Icon::Sim),
                 "SIM used",
-                Some("For messages, calls and data".into()),
+                Some(
+                    if state.switches_sim() {
+                        "For messages, calls and data"
+                    } else {
+                        "This phone uses only SIM 1 so far. A card in the second slot does nothing"
+                    }
+                    .into(),
+                ),
                 (true, true),
             )
-            .child(self.value(slot_name(slot)))
-            .child(self.chevron());
-        parts.push(
-            island(&self.look).child(self.live(row, live, cx, move |this, _, cx| {
+            .child(self.value(slot_name(slot)));
+        parts.push(island(&self.look).child(if state.switches_sim() {
+            self.live(row.child(self.chevron()), live, cx, move |this, _, cx| {
                 this.show(
                     Dialog::Pick {
                         title: "SIM used".into(),
@@ -196,8 +209,12 @@ impl Settings {
                     },
                     cx,
                 )
-            })),
-        );
+            })
+        } else {
+            row
+        }));
+
+        parts.extend(self.data_use_island(live, cx));
 
         let mut network: Vec<Info> = Vec::new();
         if state.modem == Modem::Registered {
@@ -300,7 +317,73 @@ impl Settings {
 
         parts.push(self.chip_row("If the network goes away"));
         parts.push(self.recovery_island(live, cx));
+        parts.extend(self.modem_lock().map(|lock| island(&self.look).child(lock)));
         parts
+    }
+
+    /// Whether the modem is kept off after a fault, why and what to do,
+    /// where the phone says. Releasing it is not offered: a sick modem
+    /// would only be started again and again.
+    fn modem_lock(&self) -> Option<Stateful<Div>> {
+        let locked = self.links.modem? == Start::Blocked;
+        let (state, detail) = if locked {
+            (
+                "Active",
+                "The modem failed, or the phone went off twice without shutting down. So that it does not crash again the modem stays off, also after a restart. Look at its log before you release it from a computer",
+            )
+        } else {
+            (
+                "Not locked",
+                "After a fault the modem would stay off, so that it does not crash the phone again and again",
+            )
+        };
+        Some(
+            self.row(
+                "modem-lock",
+                Some(Icon::Shield),
+                "Modem lock",
+                Some(detail.into()),
+                (true, true),
+            )
+            .child(self.value(state)),
+        )
+    }
+
+    /// Whether calls work, and that nobody has tried an emergency call,
+    /// where dmail says how the sound of calls stands.
+    fn calls_island(&self) -> Option<Div> {
+        let state = &self.mobile.state;
+        let (title, detail) = match state.calls {
+            Calls::Unsaid => return None,
+            Calls::Ready => ("Calls are switched on", None),
+            Calls::Unproven => (
+                NO_CALLS,
+                Some(
+                    "They stay off until the sound between phone and modem is tested. Incoming calls cannot be answered either",
+                ),
+            ),
+            Calls::Silent => (
+                NO_CALLS,
+                Some("Their sound has no way between phone and modem: a call would be silent"),
+            ),
+        };
+        let mut rows = vec![(Icon::Phone, title, detail)];
+        if state.emergency_untested {
+            rows.push((
+                Icon::Alert,
+                "Emergency calls: never tested",
+                Some(
+                    "Nobody has tried one with this phone. If there is another phone, use that one",
+                ),
+            ));
+        }
+        Some(self.rows_island(
+            rows.into_iter(),
+            SEPARATOR,
+            |(glyph, title, detail), ends| {
+                self.row(title, Some(glyph), title, detail.map(Into::into), ends)
+            },
+        ))
     }
 
     /// The recovery steps, one row each; while one runs, none can start.
@@ -384,6 +467,7 @@ impl Settings {
                 let taken = this.update(cx, |view, cx| {
                     let mobile = &mut view.mobile;
                     mobile.traffic = mobile::traffic(&mobile.state.interface);
+                    view.links.modem = mobile::start();
                     cx.notify();
                 });
                 if taken.is_err() {
@@ -401,7 +485,11 @@ impl Settings {
             return None;
         }
         if mobile.link.is_none() {
-            return Some("Not available".into());
+            return Some(match self.links.modem {
+                Some(Start::Blocked) => "Modem locked".into(),
+                Some(Start::Starting) => "Starting…".into(),
+                _ => "Not available".into(),
+            });
         }
         Some(match state.modem {
             Modem::Off | Modem::Starting => "Starting…".into(),
@@ -485,6 +573,19 @@ impl Settings {
                 ),
             });
         });
+    }
+}
+
+/// Why there is no dmail, by how the modem's start went.
+fn standing(start: Start) -> &'static str {
+    match start {
+        Start::Starting | Start::Ready => "Starting the modem…",
+        Start::Waiting => "The modem starts by itself in a few minutes",
+        Start::Off => "The modem is switched off in the system",
+        Start::Blocked => "The modem is locked after a fault",
+        Start::Charging => "The phone came up to charge, without the modem. Restart it",
+        Start::Failed => "The modem did not start. Restarting the phone can help",
+        Start::Stopped => "The modem was stopped",
     }
 }
 

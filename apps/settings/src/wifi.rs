@@ -4,6 +4,7 @@
 //! after every change it signals; what the user does goes to it through a
 //! `Link`. Denial's shell chooses between the two the same way.
 
+mod defaults;
 pub mod eap;
 mod iwd;
 mod kernel;
@@ -233,6 +234,14 @@ pub struct State {
     pub networks: Vec<Network>,
     pub saved: Vec<Saved>,
     pub current: Option<Current>,
+    /// The device is an access point itself, for the hotspot, and joins no
+    /// network meanwhile.
+    pub hosting: bool,
+    /// The hardware address a network sees that has none set. None where
+    /// the manager cannot say.
+    pub default_address: Option<Address>,
+    /// None where the hardware cannot be an access point, and under iwd.
+    pub hotspot: Option<crate::hotspot::State>,
 }
 
 impl State {
@@ -361,7 +370,7 @@ fn gate(manager: Manager, network: &Network) -> Result<(), Failure> {
 pub enum Update {
     /// A manager to talk to, or none.
     Link(Option<Link>),
-    State(State),
+    State(Box<State>),
 }
 
 /// The way to the manager in charge.
@@ -377,6 +386,15 @@ impl Link {
             Link::NetworkManager(_) => Manager::NetworkManager,
             Link::Iwd(_) => Manager::Iwd,
         }
+    }
+
+    /// The same way, giving networks it saves from now on a private address
+    /// when `private`. iwd cannot.
+    pub fn with_private(mut self, private: bool) -> Self {
+        if let Link::NetworkManager(nm) = &mut self {
+            nm.private = private;
+        }
+        self
     }
 
     pub async fn set_enabled(&self, on: bool) -> zbus::Result<()> {
@@ -482,6 +500,14 @@ impl Link {
         }
     }
 
+    /// The way to a hotspot, which NetworkManager alone runs.
+    pub fn hosts(&self) -> Option<&nm::Nm> {
+        match self {
+            Link::NetworkManager(nm) => Some(nm),
+            Link::Iwd(_) => None,
+        }
+    }
+
     pub async fn forget(&self, saved: &Saved) -> zbus::Result<()> {
         match self {
             Link::NetworkManager(nm) => nm.forget(&saved.id).await,
@@ -561,7 +587,7 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
         Some(Manager::Iwd) => (Link::Iwd(iwd::Iwd::new(bus.clone()).await?), IWD),
         None => {
             send(updates, Update::Link(None)).await?;
-            send(updates, Update::State(State::default())).await?;
+            send(updates, Update::State(Box::default())).await?;
             owners.next().await;
             return Ok(());
         }
@@ -594,7 +620,7 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
         };
         state.manager = manager;
         state.settle();
-        send(updates, Update::State(state)).await?;
+        send(updates, Update::State(Box::new(state))).await?;
         // The next change, or the manager changing hands.
         let changed = async { signals.next().await.is_some() }
             .or(async {
@@ -771,7 +797,7 @@ fn read_system(time: Duration) -> (Option<Link>, Option<State>) {
     while let Ok(update) = receiver.try_recv() {
         match update {
             Update::Link(new) => link = new,
-            Update::State(new) => state = Some(new),
+            Update::State(new) => state = Some(*new),
         }
     }
     (link, state)
@@ -844,4 +870,59 @@ fn leaves_and_rejoins() {
     let current = state.unwrap().current.unwrap();
     assert_eq!(current.phase, Some(Phase::Connected));
     println!("{current:#?}");
+}
+
+/// Runs the hotspot for `$HOTSPOT_TEST` seconds, on a phone, and waits for
+/// the network it was on to come back: `HOTSPOT_TEST=30 cargo test --
+/// --ignored --nocapture runs_the_hotspot`. Without a hotspot set up it
+/// makes one with `$HOTSPOT_PASSWORD` and forgets it after.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn runs_the_hotspot() {
+    use crate::hotspot::{Band, Phase as Hosting, Setup};
+    use futures_lite::future::block_on as block;
+    let seconds = std::env::var("HOTSPOT_TEST").expect("HOTSPOT_TEST");
+    let (link, state) = read_system(Duration::from_secs(2));
+    let (link, state) = (link.unwrap(), state.unwrap());
+    let (nm, device) = (link.hosts().unwrap(), state.device.clone().unwrap());
+    let before = state.current.map(|current| current.ssid);
+    let hotspot = state
+        .hotspot
+        .expect("the hardware cannot be an access point");
+    let made = hotspot.saved.is_none();
+    let id = match &hotspot.saved {
+        Some(saved) => saved.id.clone(),
+        None => block(nm.add_hotspot(&Setup {
+            name: "Hotspot-Test".into(),
+            password: std::env::var("HOTSPOT_PASSWORD").expect("HOTSPOT_PASSWORD"),
+            band: Band::Two,
+        }))
+        .unwrap(),
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(block(nm.start_hotspot(&id, &device)), Ok(()));
+    println!("on after {:?}", started.elapsed());
+    let (_, state) = read_system(Duration::from_secs(1));
+    let state = state.unwrap();
+    let hotspot = state.hotspot.unwrap();
+    assert!(state.hosting && state.networks.is_empty() && state.current.is_none());
+    assert_eq!(hotspot.phase, Some(Hosting::On));
+    assert!(state.saved.iter().all(|saved| saved.id != id));
+    assert!(block(nm.password(&id)).unwrap().is_some());
+    std::thread::sleep(Duration::from_secs(seconds.parse().unwrap()));
+    println!("guests: {:?}", crate::hotspot::guests(&hotspot.interface));
+    block(nm.stop_hotspot(&hotspot.active.unwrap())).unwrap();
+    let stopped = std::time::Instant::now();
+    let back = (0..20).find_map(|_| {
+        let (_, state) = read_system(Duration::from_secs(2));
+        let state = state.unwrap();
+        assert!(!state.hosting);
+        (state.current).filter(|current| current.phase == Some(Phase::Connected))
+    });
+    println!("back on a network after {:?}", stopped.elapsed());
+    if made {
+        block(nm.forget(&id)).unwrap();
+    }
+    assert_eq!(back.map(|current| current.ssid), before);
 }
