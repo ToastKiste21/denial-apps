@@ -58,6 +58,7 @@ impl Settings {
                         Content::Settings(_)
                         | Content::Apps(_)
                         | Content::AboutDenial
+                        | Content::Nfc
                         | Content::Lights
                         | Content::Color
                         | Content::Display

@@ -26,6 +26,7 @@ mod input;
 mod lights;
 mod monitor;
 mod networks;
+mod nfc;
 mod output_modes;
 mod page;
 mod panel;
@@ -883,6 +884,7 @@ pub struct Settings {
     installed: Installed,
     wallpapers: Wallpapers,
     bluetooth: Bluetooth,
+    nfc: nfc::Nfc,
     android: android::Android,
     app_info: app_info::AppInfo,
     /// The monitor beside the phone, read every few seconds; None without
@@ -1248,6 +1250,7 @@ impl Settings {
             reading_mobile: None,
             _unlocking: Task::ready(()),
             bluetooth: Bluetooth::default(),
+            nfc: nfc::Nfc::default(),
             android: android::Android::default(),
             app_info: app_info::AppInfo::default(),
             monitor: None,
@@ -1509,6 +1512,7 @@ impl Settings {
         self.follow_clock(cx);
         self.follow_push(cx);
         self.follow_traffic(cx);
+        self.follow_nfc(cx);
         self.follow_android(cx);
         self.follow_app_info(cx);
         if self.screen.is_page("storage") {
@@ -1915,6 +1919,7 @@ impl Settings {
                 Content::Location => self.location_page(layer, cx),
                 Content::Bluetooth => self.bluetooth_page(layer, cx),
                 Content::Battery => self.battery_page(layer, cx),
+                Content::Nfc => self.nfc_page(layer, cx),
                 Content::Lights => self.lights_page(layer, cx),
                 Content::Color => self.color_page(layer, cx),
                 Content::Display => self.display_page(layer, cx),

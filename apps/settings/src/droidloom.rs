@@ -587,6 +587,60 @@ where
     .map_err(|error| error.to_string())
 }
 
+/// Why droidloomd did not do what `quick` asked.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// Nothing answers at its socket: Android is off, and droidloomd with it.
+    Gone,
+    /// It did not answer in time; it does one request at a time.
+    Late,
+    /// It said no, or does not know the request. Its own words.
+    Refused(String),
+}
+
+/// How long a question that droidloomd answers from what it knows may take.
+const QUICK: Duration = Duration::from_secs(3);
+
+/// Asks droidloomd something it answers without waiting for Android; blocks,
+/// but for a few seconds at most.
+pub fn quick(request: &Value) -> Result<Value, Silence> {
+    quick_at(Path::new(SOCKET), request, QUICK)
+}
+
+pub fn quick_at(socket: &Path, request: &Value, limit: Duration) -> Result<Value, Silence> {
+    let mut stream = UnixStream::connect(socket).map_err(|_| Silence::Gone)?;
+    let text = (|| {
+        stream.set_read_timeout(Some(limit))?;
+        stream.write_all(&serde_json::to_vec(request)?)?;
+        stream.shutdown(std::net::Shutdown::Write)?;
+        let mut text = String::new();
+        (&mut stream).take(MAX_ANSWER).read_to_string(&mut text)?;
+        Ok::<_, std::io::Error>(text)
+    })()
+    .map_err(|error| match error.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => Silence::Late,
+        _ => Silence::Refused(error.to_string()),
+    })?;
+    let answer: Value = serde_json::from_str(text.trim())
+        .map_err(|_| Silence::Refused("Droidloom did not answer".to_owned()))?;
+    if answer["ok"] == true {
+        Ok(answer)
+    } else {
+        Err(Silence::Refused(
+            answer["message"]
+                .as_str()
+                .unwrap_or("Droidloom did not answer")
+                .to_owned(),
+        ))
+    }
+}
+
+/// Whether Droidloom has a cell set up on this machine.
+pub fn set_up() -> bool {
+    static CELL: crate::presence::Presence = crate::presence::Presence::new(SPEC);
+    CELL.get()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

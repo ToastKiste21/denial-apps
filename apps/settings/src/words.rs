@@ -1980,6 +1980,46 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Could not save access token: {why}", "无法保存访问令牌：{why}"),
     ("Could not clear access token: {why}", "无法清除访问令牌：{why}"),
     ("Could not revoke app: {why}", "无法撤销应用：{why}"),
+    // NFC.
+    ("NFC", "NFC"),
+    (
+        "Cards and tags, for Android apps",
+        "卡片和标签，供安卓应用使用",
+    ),
+    ("NFC for Android apps", "供安卓应用使用的 NFC"),
+    ("Switching…", "正在切换…"),
+    ("Not set up yet", "尚未设置"),
+    ("Android is off", "安卓已关闭"),
+    (
+        "The NFC chip does not answer. Its driver is off",
+        "NFC 芯片没有响应，其驱动程序已关闭",
+    ),
+    (
+        "Not set up yet: Android does not have the NFC chip",
+        "尚未设置：安卓还没有 NFC 芯片",
+    ),
+    (
+        "Restart Android once, then it has the NFC chip",
+        "重新启动一次安卓后即可使用 NFC 芯片",
+    ),
+    (
+        "Android's NFC service does not answer",
+        "安卓的 NFC 服务没有响应",
+    ),
+    ("NFC did not switch", "NFC 未能切换"),
+    ("Good to know", "须知"),
+    ("For reading cards and tags", "用于读取卡片和标签"),
+    (
+        "Android apps read them, with the screen on and unlocked",
+        "屏幕亮起并解锁时，由安卓应用读取",
+    ),
+    ("Not tried with a real card yet", "尚未用真实卡片测试"),
+    ("It may not work the way it should", "可能无法正常工作"),
+    ("Paying does not work", "无法用于支付"),
+    (
+        "The phone cannot stand in for a bank card",
+        "手机不能代替银行卡",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -4961,6 +5001,55 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Could not revoke app: {why}",
         "Registrierung konnte nicht entfernt werden: {why}",
+    ),
+    // NFC.
+    ("NFC", "NFC"),
+    (
+        "Cards and tags, for Android apps",
+        "Karten und Aufkleber, für Android-Apps",
+    ),
+    ("NFC for Android apps", "NFC für Android-Apps"),
+    ("Switching…", "Wird geschaltet\u{a0}…"),
+    ("Not set up yet", "Noch nicht eingerichtet"),
+    ("Android is off", "Android ist aus"),
+    (
+        "The NFC chip does not answer. Its driver is off",
+        "Der NFC-Chip antwortet nicht. Sein Treiber ist aus",
+    ),
+    (
+        "Not set up yet: Android does not have the NFC chip",
+        "Noch nicht eingerichtet: Android hat den NFC-Chip noch nicht",
+    ),
+    (
+        "Restart Android once, then it has the NFC chip",
+        "Starte Android einmal neu, dann hat es den NFC-Chip",
+    ),
+    (
+        "Android's NFC service does not answer",
+        "Der NFC-Dienst von Android antwortet nicht",
+    ),
+    ("NFC did not switch", "NFC ließ sich nicht umschalten"),
+    ("Good to know", "Gut zu wissen"),
+    (
+        "For reading cards and tags",
+        "Zum Lesen von Karten und Aufklebern",
+    ),
+    (
+        "Android apps read them, with the screen on and unlocked",
+        "Android-Apps lesen sie, wenn der Bildschirm an und entsperrt ist",
+    ),
+    (
+        "Not tried with a real card yet",
+        "Noch mit keiner echten Karte ausprobiert",
+    ),
+    (
+        "It may not work the way it should",
+        "Vielleicht klappt es noch nicht richtig",
+    ),
+    ("Paying does not work", "Bezahlen geht nicht"),
+    (
+        "The phone cannot stand in for a bank card",
+        "Das Handy kann keine Bankkarte ersetzen",
     ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),

@@ -137,6 +137,15 @@ here: comparing a code, typing a PIN or passkey, or showing one to type on
 the other device. Pairings another device starts go to the default agent,
 Denial's shell.
 
+NFC (`src/nfc.rs`, `src/settings/nfc.rs`), listed where Droidloom has a cell,
+is Android's own switch: only Android apps use the chip. It goes through
+droidloomd's control socket, `{"command": "nfc"}` and `{"command":
+"set_nfc"}`, asked when the page opens and, after the switch, every second
+until Android has followed, ten seconds at most. The page says in plain
+words why there is nothing to switch (Android is off, the chip's driver is
+off, Android started before the chip was there), and always that no real
+card has been read yet and that paying does not work.
+
 Display is real (`src/display.rs`, `src/settings/panel.rs`), through
 Denial's control socket (`$DENIAL_SOCKET`, else
 `$XDG_RUNTIME_DIR/denial/control.sock`; Denial's

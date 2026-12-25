@@ -39,6 +39,9 @@ pub enum Content {
     Bluetooth,
     /// The battery, through UPower.
     Battery,
+    /// NFC for Android's apps, through Droidloom. Listed only where
+    /// Android has its home.
+    Nfc,
     /// The device's own lights, through Denial. Listed only where there
     /// are some.
     Lights,
@@ -336,6 +339,13 @@ pub static GROUPS: &[Group] = &[
                 icon: Icon::Bluetooth,
                 summary: "Paired devices, visibility",
                 content: Content::Bluetooth,
+            },
+            Page {
+                id: "nfc",
+                title: "NFC",
+                icon: Icon::Nfc,
+                summary: "Cards and tags, for Android apps",
+                content: Content::Nfc,
             },
             Page {
                 id: "hotspot",
@@ -1498,6 +1508,7 @@ pub fn shown(page: &Page) -> bool {
         Content::Monitor(_) => MONITOR.load(Ordering::Relaxed),
         Content::Plugins => crate::plugins::available(),
         Content::Lights => LIGHTS.load(Ordering::Relaxed),
+        Content::Nfc => crate::droidloom::set_up(),
         Content::Developer => DEVELOPER.load(Ordering::Relaxed),
         _ => true,
     }
@@ -1655,6 +1666,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Location
             | Content::Bluetooth
             | Content::Battery
+            | Content::Nfc
             | Content::Lights
             | Content::Color
             | Content::Input
