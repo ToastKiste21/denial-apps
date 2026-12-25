@@ -121,3 +121,27 @@ pub trait Modem1 {
     /// Saved and applied at once.
     fn set_sim_slot(&self, slot: u8) -> zbus::Result<()>;
 }
+
+/// `Emergency1.Status`: state, number, rehearsal, attempt, reason, sound,
+/// asked for, connected, and radio kept until.
+type EmergencyStatus = (String, String, bool, u32, String, String, i64, i64, i64);
+
+/// Emergency calls, which dmail has for AT modems only.
+#[proxy(
+    interface = "org.dmail.Emergency1",
+    default_service = "org.dmail",
+    default_path = "/org/dmail"
+)]
+trait Emergency1 {
+    #[zbus(property)]
+    fn status(&self) -> zbus::Result<EmergencyStatus>;
+}
+
+/// Whether the modem follows the choice of SIM. dmail remembers it with
+/// every modem, but an AT modem is never told of it and stays on its first.
+pub async fn switches_sim(bus: &zbus::Connection) -> bool {
+    match Emergency1Proxy::new(bus).await {
+        Ok(emergency) => emergency.status().await.is_err(),
+        Err(_) => true,
+    }
+}

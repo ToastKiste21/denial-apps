@@ -20,6 +20,8 @@ use super::parts::{Face, Fill, ICON, place};
 use super::{Held, Layer, Messages, Screen};
 use crate::data;
 
+const ONLY_ONE: &str = "This phone uses only SIM 1 so far. A card in the second slot does nothing";
+
 impl Messages {
     pub(super) fn settings(
         &self,
@@ -47,12 +49,24 @@ impl Messages {
                 report_toggle,
             ))
             .child(self.separator())
-            .child(self.row(
-                Icon::Sim,
-                tr("SIM for messages"),
-                None,
-                self.sim_choice(live, cx),
-            ));
+            .child(if self.switches_sim {
+                self.row(
+                    Icon::Sim,
+                    tr("SIM for messages"),
+                    None,
+                    self.sim_choice(live, cx),
+                )
+            } else {
+                // No choice where it would change nothing.
+                self.row(
+                    Icon::Sim,
+                    tr("SIM for messages"),
+                    Some(tr(ONLY_ONE).into()),
+                    div()
+                        .text_color(solid(self.look.palette.secondary))
+                        .child(tr("SIM 1")),
+                )
+            });
         let mut blocked = island(&self.look);
         if self.blocked.is_empty() {
             blocked = blocked.child(self.row(Icon::Block, tr("No blocked numbers"), None, div()));

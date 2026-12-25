@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use ::messages::dmail::{
     BlockedRow, ConversationPartRow, ConversationRow, FoundRow, MessageRow, Messages1Proxy,
-    Modem1Proxy,
+    Modem1Proxy, switches_sim,
 };
 use denial_contacts::{Contacts, Watch, dialable, same_number};
 use denial_look::mobile::{
@@ -299,8 +299,10 @@ pub struct Messages {
     link: Link,
     /// dmail's modem state; sending needs `registered`.
     modem: String,
-    /// The SIM dmail uses, 1 or 2; 0 until dmail says.
+    /// The SIM chosen, 1 or 2; 0 until dmail says.
     sim_slot: u8,
+    /// Whether the modem follows that choice.
+    switches_sim: bool,
     /// Whether dmail asks for delivery reports.
     delivery_reports: bool,
     /// The numbers and sender names dmail blocks.
@@ -445,6 +447,7 @@ impl Messages {
             link: Link::Connecting,
             modem: String::new(),
             sim_slot: 0,
+            switches_sim: true,
             delivery_reports: false,
             blocked: Vec::new(),
             blocked_messages: Vec::new(),
@@ -698,15 +701,17 @@ impl Messages {
                 modem.state().await?,
                 modem.sim_slot().await?,
                 dmail.delivery_reports().await?,
+                switches_sim(modem.inner().connection()).await,
             ))
         };
         let read = read.await;
         this.update(cx, |view, cx| {
             match read {
-                Ok((rows, blocked, state, slot, reports)) => {
+                Ok((rows, blocked, state, slot, reports, switches_sim)) => {
                     view.link = Link::Ready(dmail.clone());
                     view.modem = state;
                     view.sim_slot = slot;
+                    view.switches_sim = switches_sim;
                     view.delivery_reports = reports;
                     view.blocked = blocked;
                     view.merge(rows);

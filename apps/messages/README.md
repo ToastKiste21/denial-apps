@@ -15,8 +15,8 @@ the thread and the lists go on scrolling under them, under the groups and
 under the gesture zone, never faded. The screens: the
 conversation list (Pinned, Today, Yesterday, then months; an Unread filter),
 search through dmail's `Search`, New conversation, the thread, the archive,
-settings (delivery reports, the SIM dmail uses, blocked numbers) and the
-folder of blocked messages. A long press lifts a message or a conversation and shows its
+settings (delivery reports, the SIM dmail uses, with a choice where the modem
+follows one, blocked numbers) and the folder of blocked messages. A long press lifts a message or a conversation and shows its
 actions under it; deleting and blocking ask first. Denial's Back gesture
 (`back`) and Escape run one Back action that undoes the innermost state, and
 on the list closes the window. The look follows Denial's settings live.

@@ -115,6 +115,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     // Settings.
     ("Settings", "设置"),
     ("SIM for messages", "用于信息的 SIM 卡"),
+    ("SIM 1", "SIM 卡 1"),
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "这部手机目前只使用 SIM 卡 1。第二个卡槽中的卡不起作用",
+    ),
     ("Delivery reports", "送达报告"),
     (
         "Ask the network to confirm each message arrived",
@@ -301,6 +306,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     // Settings.
     ("Settings", "Einstellungen"),
     ("SIM for messages", "SIM für Nachrichten"),
+    ("SIM 1", "SIM 1"),
+    (
+        "This phone uses only SIM 1 so far. A card in the second slot does nothing",
+        "Dieses Handy benutzt bisher nur SIM 1. Eine Karte im zweiten Fach tut nichts",
+    ),
     ("Delivery reports", "Zustellberichte"),
     (
         "Ask the network to confirm each message arrived",
