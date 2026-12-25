@@ -263,12 +263,7 @@ impl Render for RingingView {
                         div()
                             .text_size(px(16.))
                             .text_color(solid(look.palette.secondary))
-                            .child(format!(
-                                "{}, {} {}",
-                                now.weekday_name(),
-                                now.month_short(),
-                                now.day
-                            )),
+                            .child(now.date_text()),
                     ),
             )
             .child(

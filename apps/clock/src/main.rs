@@ -8,7 +8,6 @@ mod draw;
 mod haptics;
 mod instance;
 mod session;
-mod words;
 
 use futures_lite::future;
 use gpui::{
@@ -28,7 +27,7 @@ fn main() {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
-    denial_look::words::register_chinese(words::CHINESE);
+    denial_clock::words::register();
     let ringing_arg = std::env::args().skip(1).any(|arg| arg == "--ringing");
     let (opener, opens) = async_channel::unbounded::<Open>();
     let bus = match future::block_on(claim(opener)) {

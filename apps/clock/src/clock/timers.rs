@@ -44,14 +44,8 @@ pub enum TimerEvent {
     Delete(String),
 }
 
-const PRESETS: [(&str, u64); 6] = [
-    ("1 min", 60),
-    ("3 min", 3 * 60),
-    ("5 min", 5 * 60),
-    ("10 min", 10 * 60),
-    ("15 min", 15 * 60),
-    ("30 min", 30 * 60),
-];
+/// Minutes one tap sets.
+const PRESETS: [u64; 6] = [1, 3, 5, 10, 15, 30];
 
 pub struct TimersView {
     pub look: Rc<Look>,
@@ -220,7 +214,7 @@ impl TimersView {
                 )
             })
         } else {
-            Some(tr("Pause").to_owned())
+            Some(tr("Paused").to_owned())
         };
 
         let id_toggle = timer.id.clone();
@@ -425,7 +419,9 @@ impl TimersView {
         let accent = look.accent;
         let on_accent = look.on_accent;
         let fg = look.palette.foreground;
-        for (label, secs) in PRESETS {
+        for minutes in PRESETS {
+            let secs = minutes * 60;
+            let label = fill("{min} min", &[("min", &minutes.to_string())]);
             let selected = current_secs == secs;
             let pill = motion::eased(("preset-fill", secs), &look, selected, move |t| {
                 let a = ctrl.to_rgb();
@@ -447,7 +443,7 @@ impl TimersView {
                     .text_color(solid(lerp_rgb(fg, on_accent, t)))
                     .flex()
                     .items_center()
-                    .child(label)
+                    .child(label.clone())
             });
             presets = presets.child(
                 div()

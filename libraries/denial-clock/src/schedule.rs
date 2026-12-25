@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use denial_look::words::{fill, tr};
+
 use crate::model::{Alarm, TimerEntry, WeekdaySet};
 use crate::tz::{self, LocalDateTime};
 
@@ -157,35 +159,41 @@ pub fn format_time_with_seconds(hour: u8, minute: u8, second: u8, twenty_four: b
     }
 }
 
-/// Formats remaining time until an alarm (e.g. `"in 7h 14m"`, `"in 42 min"`).
+/// Formats remaining time until an alarm (e.g. `"in 7h 14m"`, `"in 42 min"`),
+/// as the app's language writes it.
 pub fn format_countdown(delta_secs: i64) -> String {
     if delta_secs <= 0 {
-        return "now".to_owned();
+        return tr("now").to_owned();
     }
     if delta_secs < 60 {
-        return "in less than a minute".to_owned();
+        return tr("in less than a minute").to_owned();
     }
-    // Round up partial minutes past the first minute only when >= 30s so
-    // an alarm set 1 min from now reads "in 1 min" cleanly.
+    // A started minute counts whole, so an alarm set 1 min from now reads
+    // "in 1 min" until it is less than that.
     let total_mins = (delta_secs + 59) / 60;
     let days = total_mins / (24 * 60);
     let hours = (total_mins % (24 * 60)) / 60;
-    let mins = total_mins % 60;
-    if days > 0 {
-        if hours > 0 {
-            format!("in {days}d {hours}h")
-        } else {
-            format!("in {days}d")
-        }
-    } else if hours > 0 {
-        if mins > 0 {
-            format!("in {hours}h {mins}m")
-        } else {
-            format!("in {hours}h")
-        }
-    } else {
-        format!("in {mins} min")
-    }
+    let (days_text, hours_text, min_text) = (
+        days.to_string(),
+        hours.to_string(),
+        (total_mins % 60).to_string(),
+    );
+    let values = [
+        ("days", days_text.as_str()),
+        ("hours", hours_text.as_str()),
+        ("min", min_text.as_str()),
+    ];
+    // One day has a sentence of its own: `fill`'s form for one could not
+    // tell it from one hour.
+    let sentence = match (days, hours, total_mins % 60) {
+        (0, 0, _) => "in {min} min",
+        (0, _, 0) => "in {hours}h",
+        (0, _, _) => "in {hours}h {min}m",
+        (1, 1.., _) => "in 1d {hours}h",
+        (_, 0, _) => return fill("in {days}d", &values[..1]),
+        _ => "in {days}d {hours}h",
+    };
+    fill(sentence, &values)
 }
 
 /// Formats a timer duration in milliseconds (`"05:00"` or `"1:05:30"`).

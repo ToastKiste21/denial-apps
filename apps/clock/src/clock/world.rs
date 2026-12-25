@@ -11,7 +11,7 @@ use denial_clock::model::WorldCity;
 use denial_clock::schedule::{format_time, format_time_with_seconds, now_epoch_ms, now_epoch_secs};
 use denial_clock::tz::{WORLD_CITIES, local_datetime, local_timezone_name, zone_datetime};
 use denial_look::mobile::{GESTURE_INSET, TOUCH};
-use denial_look::words::tr;
+use denial_look::words::{fill, tr, translate};
 use denial_look::{Look, Tween, ease_out_cubic, motion as look_motion};
 use denial_look_gpui::input::{TextInput, press_anywhere};
 use denial_look_gpui::motion::{self, Reveal};
@@ -179,13 +179,7 @@ impl WorldClockView {
         self.second = local.second;
         self.digital_text =
             format_time_with_seconds(local.hour, local.minute, local.second, self.twenty_four);
-        self.date_text = format!(
-            "{}, {} {} {}",
-            local.weekday_name(),
-            local.month_short(),
-            local.day,
-            local.year
-        );
+        self.date_text = local.date_text_with_year();
         self.tz_text = format!("{} · {}", local_timezone_name(), local.utc_offset_label());
 
         let local_days = local.date_days();
@@ -208,14 +202,22 @@ impl WorldClockView {
                     let abs = diff_mins.unsigned_abs();
                     let h = abs / 60;
                     let m = abs % 60;
-                    if m == 0 {
-                        format!("{day_word}, {sign}{h}h")
+                    let sentence = if m == 0 {
+                        "{day}, {hours}h"
                     } else {
-                        format!("{day_word}, {sign}{h}h {m}m")
-                    }
+                        "{day}, {hours}h {min}m"
+                    };
+                    fill(
+                        sentence,
+                        &[
+                            ("day", day_word),
+                            ("hours", &format!("{sign}{h}")),
+                            ("min", &m.to_string()),
+                        ],
+                    )
                 };
                 CityDisplay {
-                    city: c.city.clone(),
+                    city: translate(&c.city).map_or_else(|| c.city.clone(), str::to_owned),
                     zone: c.zone.clone(),
                     time_text: format_time(dt.hour, dt.minute, self.twenty_four),
                     offset_text: diff_text,
@@ -246,9 +248,9 @@ impl WorldClockView {
                 if q.is_empty() {
                     return true;
                 }
-                city.to_lowercase().contains(&q)
-                    || region.to_lowercase().contains(&q)
-                    || zone.to_lowercase().contains(&q)
+                [city, region, zone, tr(city), tr(region)]
+                    .iter()
+                    .any(|name| name.to_lowercase().contains(&q))
             })
             .map(|&(city, region, zone)| {
                 let dt = zone_datetime(zone, now);
@@ -521,13 +523,13 @@ impl WorldClockView {
                                         .text_size(px(15.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(solid(look.palette.foreground))
-                                        .child(city),
+                                        .child(tr(city)),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(12.))
                                         .text_color(secondary(&look))
-                                        .child(format!("{region} · {zone}")),
+                                        .child(format!("{} · {zone}", tr(region))),
                                 ),
                         )
                         .child(

@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
+use denial_look::words::{fill, tr};
+
 use crate::model::WeekdaySet;
 
 /// Broken-down civil date and time in a timezone.
@@ -44,18 +46,39 @@ impl LocalDateTime {
             "Saturday",
             "Sunday",
         ];
-        NAMES[self.weekday_mon0 as usize % 7]
-    }
-
-    pub fn weekday_short(&self) -> &'static str {
-        WeekdaySet::SHORT_NAMES[self.weekday_mon0 as usize % 7]
+        tr(NAMES[self.weekday_mon0 as usize % 7])
     }
 
     pub fn month_short(&self) -> &'static str {
         const MONTHS: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
-        MONTHS[(self.month.saturating_sub(1) as usize) % 12]
+        tr(MONTHS[(self.month.saturating_sub(1) as usize) % 12])
+    }
+
+    /// "Friday, Dec 25", as the app's language writes it.
+    pub fn date_text(&self) -> String {
+        fill(
+            "{weekday}, {month} {day}",
+            &[
+                ("weekday", self.weekday_name()),
+                ("month", self.month_short()),
+                ("day", &self.day.to_string()),
+            ],
+        )
+    }
+
+    /// "Friday, Dec 25 2026", as the app's language writes it.
+    pub fn date_text_with_year(&self) -> String {
+        fill(
+            "{weekday}, {month} {day} {year}",
+            &[
+                ("weekday", self.weekday_name()),
+                ("month", self.month_short()),
+                ("day", &self.day.to_string()),
+                ("year", &self.year.to_string()),
+            ],
+        )
     }
 
     pub fn date_days(&self) -> i64 {

@@ -702,7 +702,7 @@ impl Clock {
         for day in 0..7u8 {
             let on = weekdays.contains(day);
             let pill_size = if self.wide { 38.0 } else { 42.0 };
-            let glyph = WeekdaySet::INITIALS[day as usize];
+            let glyph = WeekdaySet::initial(day);
             day_row = day_row.child(
                 div()
                     .id(("ed-day", day as u32))
@@ -726,7 +726,7 @@ impl Clock {
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(solid(lerp_rgb(fg, on_accent, t)))
-                                .child(glyph)
+                                .child(glyph.clone())
                         },
                     )),
             );
@@ -846,7 +846,7 @@ impl Clock {
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(solid(lerp_rgb(fg, on_accent, t)))
-                                .child(format!("{mins} min"))
+                                .child(fill("{min} min", &[("min", &mins.to_string())]))
                         },
                     )),
             );
