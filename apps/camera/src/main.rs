@@ -13,8 +13,13 @@ use gpui_platform::application;
 use crate::camera::{Back, Camera};
 
 const APP_ID: &str = "org.denialwm.Camera";
+/// The camera over Denial's lock screen: an app of its own, for which Denial
+/// makes room there, and which knows only the photos it took itself.
+const LOCKED_APP_ID: &str = "org.denialwm.Camera.Locked";
+const LOCKED: &str = "--locked";
 
 fn main() {
+    let locked = std::env::args().nth(1).as_deref() == Some(LOCKED);
     denial_look::words::register_chinese(words::CHINESE);
     denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
     // The window's title is said before anything has a look.
@@ -24,7 +29,8 @@ fn main() {
     // has no time for.
     let (engine_events, events) = async_channel::bounded(1);
     let (recycle_tx, recycle_rx) = async_channel::bounded(2);
-    std::thread::Builder::new()
+    let finish = commands.clone();
+    let engine = std::thread::Builder::new()
         .name("camera".into())
         .spawn(move || engine::run(inbox, engine_events, recycle_rx))
         .expect("camera thread");
@@ -52,11 +58,11 @@ fn main() {
                         title: Some(denial_look_gpui::say("Camera")),
                         ..Default::default()
                     }),
-                    app_id: Some(APP_ID.into()),
+                    app_id: Some(if locked { LOCKED_APP_ID } else { APP_ID }.into()),
                     ..Default::default()
                 },
-                |window, cx| {
-                    cx.new(|cx| Camera::new(commands, events, recycle_tx, library, loaded, window, cx))
+                move |window, cx| {
+                    cx.new(|cx| Camera::new(locked, commands, events, recycle_tx, library, loaded, window, cx))
                 },
             );
             cx.spawn(async move |cx| {
@@ -71,4 +77,8 @@ fn main() {
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);
         });
+    // The window is gone; a photo still developing is written first.
+    if finish.try_send(engine::Command::Finish).is_ok() {
+        let _ = engine.join();
+    }
 }

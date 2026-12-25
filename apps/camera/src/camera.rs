@@ -20,9 +20,9 @@ use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
-    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, ElementId, FocusHandle, Focusable, Font, FontWeight, ListState,
-    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, Transformation, WeakEntity, Window, actions,
-    div, img, prelude::*, px, radians, relative,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, ListState,
+    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
+    canvas, div, img, prelude::*, px, radians, relative,
 };
 
 use braun::client::Info;
@@ -75,6 +75,8 @@ const OPENING_TINT: f32 = 0.35;
 const BLINK: f32 = 0.75;
 /// One turn of the developing arc.
 const SPIN: Duration = Duration::from_millis(900);
+/// How far up from the lowest edge a swipe leaves the camera, lp.
+const LEAVE: f32 = 56.0;
 const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
 
 enum State {
@@ -114,6 +116,9 @@ pub struct Camera {
     recycle: async_channel::Sender<Vec<u8>>,
     library: async_channel::Sender<Request>,
     screen: Screen,
+    /// Over the lock screen: no photo taken before is known here, and the
+    /// top bar has a way out.
+    locked: bool,
     /// The screen fading in.
     entered: Option<Tween>,
     /// The window can be seen; Denial suspends it otherwise.
@@ -204,7 +209,9 @@ fn camera_look() -> Look {
 }
 
 impl Camera {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        locked: bool,
         commands: Commands,
         events: async_channel::Receiver<Event>,
         recycle: async_channel::Sender<Vec<u8>>,
@@ -225,6 +232,7 @@ impl Camera {
             recycle,
             library,
             screen: Screen::Camera,
+            locked,
             entered: None,
             shown: true,
             closed: false,
@@ -251,7 +259,7 @@ impl Camera {
             turn: None,
             arrival: None,
             notice: None,
-            photos: library::photos(),
+            photos: if locked { Vec::new() } else { library::photos() },
             thumbnails: HashMap::new(),
             screens: HashMap::new(),
             asked_thumbnails: HashSet::new(),
@@ -658,6 +666,7 @@ impl Camera {
 
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
         match self.screen {
+            Screen::Camera if self.locked => window.remove_window(),
             Screen::Camera => {}
             Screen::Viewer => self.viewer_back(window, cx),
             Screen::Grid => self.go(Screen::Camera, cx),
@@ -789,6 +798,15 @@ impl Camera {
                 .child(film_time(seconds))
         });
         let pill = island(look).h_full().rounded_full().p(px(2.)).flex().items_center().gap(px(2.));
+        // Nothing else leads out: the lock screen lies under the window.
+        let close = self.locked.then(|| {
+            self.round("close", BAR)
+                .absolute()
+                .left(px(INSET))
+                .top_0()
+                .child(icon(Icon::Close, px(20.), solid(look.palette.foreground)))
+                .on_click(cx.listener(|_, _, window, _| window.remove_window()))
+        });
         div()
             .absolute()
             .top(px(top))
@@ -801,6 +819,7 @@ impl Camera {
                 Some(time) => pill.child(time),
                 None => pill.child(timer).child(grid).children(video),
             })
+            .children(close)
     }
 
     fn preview(&self, bounds: (f32, f32, f32, f32), now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1101,7 +1120,51 @@ impl Camera {
             .child(self.preview(bounds, now, cx))
             .children(self.notice(below, now))
             .child(self.controls((below, height - GESTURE_INSET), now, cx))
+            .children(self.locked.then(|| self.way_out()))
     }
+
+    /// The lowest edge, with the line Denial's own gesture has there: over
+    /// the lock screen Denial leaves the touches to this window, so a swipe
+    /// up from it closes the camera here.
+    fn way_out(&self) -> impl IntoElement {
+        div()
+            .id("way-out")
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(GESTURE_INSET))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().w(px(120.)).h(px(4.)).rounded_full().bg(color(self.look.palette.foreground, 0.5)))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        window.on_mouse_event(move |event: &TouchDragEvent, phase, window, _| {
+                            if phase != DispatchPhase::Bubble || !bounds.contains(&event.start_position) {
+                                return;
+                            }
+                            // Claims the touch, and so hears of its moves.
+                            if event.phase == TouchPhase::Started {
+                                window.prevent_default();
+                            }
+                            if left(f32::from(event.start_position.y), f32::from(event.position.y)) {
+                                window.remove_window();
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+    }
+}
+
+/// Whether a swipe from `start` up to `now` leaves the camera.
+fn left(start: f32, now: f32) -> bool {
+    start - now > LEAVE
 }
 
 /// A zoom as a lens button shows it: ".6" and "2", and chosen "0.6×" and
@@ -1228,6 +1291,13 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn a_swipe_up_leaves_and_a_touch_does_not() {
+        assert!(left(900.0, 800.0));
+        assert!(!left(900.0, 880.0));
+        assert!(!left(900.0, 990.0));
     }
 
     #[test]

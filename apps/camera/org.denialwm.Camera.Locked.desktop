@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Name[de]=Kamera
+Comment=The camera over the lock screen, which shows only the photos it took itself
+Comment[de]=Die Kamera über dem Sperrbildschirm. Sie zeigt nur, was sie selbst aufgenommen hat
+Exec=/usr/lib/denial-apps/camera --locked
+Icon=org.denialwm.Camera
+Terminal=false
+NoDisplay=true

@@ -47,6 +47,16 @@ neighbours only. The camera is closed while the gallery is open.
 While Denial suspends the window (minimized, or not in front), the camera is
 closed, and it opens again when the window is shown.
 
+## Over the lock screen
+
+`camera --locked` is the camera Denial shows over its lock screen
+(`org.denialwm.Camera.Locked.desktop`, which no launcher lists). It is an app
+of its own, `org.denialwm.Camera.Locked`, and never reads the photo folder:
+its gallery holds only the photos taken since it opened. A cross beside the
+pill, or a swipe up from the lowest edge, closes it; Denial closes it when
+the phone unlocks or its screen turns off. A photo still developing then is
+written before the app ends.
+
 ## Photos
 
 Photos are JPEGs at the sensor's full output in

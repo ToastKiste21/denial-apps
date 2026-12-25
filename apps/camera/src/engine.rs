@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use braun::client::{self, Info, Session};
 use braun::proto::{Reply, Request};
@@ -85,6 +86,9 @@ pub enum Command {
     Zoom(f32),
     /// Record a video, or end the one running.
     Film(bool),
+    /// The window is gone: the thread, and the camera with it, ends once the
+    /// photos taken are written.
+    Finish,
 }
 
 pub enum Event {
@@ -171,7 +175,12 @@ struct Engine {
     shots: HashMap<u32, Shot>,
     next_shot: u32,
     film: Option<Film>,
+    /// The window is gone: nothing goes on past this.
+    finish: Option<Instant>,
 }
+
+/// How long photos may still take once the window is gone.
+const FINISH: Duration = Duration::from_secs(20);
 
 /// Runs the camera until the window goes away.
 pub fn run(
@@ -192,9 +201,22 @@ pub fn run(
         shots: HashMap::new(),
         next_shot: 1,
         film: None,
+        finish: None,
     };
     loop {
-        engine.catch_up();
+        let timeout = match engine.finish {
+            Some(end) => {
+                let left = end.saturating_duration_since(Instant::now());
+                if engine.shots.is_empty() || engine.session.is_none() || left.is_zero() {
+                    return;
+                }
+                left.as_millis() as libc::c_int
+            }
+            None => {
+                engine.catch_up();
+                -1
+            }
+        };
         let mut fds = vec![libc::pollfd {
             fd: inbox.wake.as_raw_fd(),
             events: libc::POLLIN,
@@ -208,7 +230,7 @@ pub fn run(
             });
         }
         // SAFETY: `fds` holds valid pollfds for the call.
-        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
         let mut count = [0u8; 8];
         // SAFETY: reads the eventfd's count into 8 bytes.
         unsafe { libc::read(inbox.wake.as_raw_fd(), count.as_mut_ptr().cast(), count.len()) };
@@ -221,7 +243,7 @@ pub fn run(
             }
         }
         engine.replies();
-        if engine.events.is_closed() {
+        if engine.finish.is_none() && engine.events.is_closed() {
             return;
         }
     }
@@ -303,6 +325,12 @@ impl Engine {
             }
             Command::Film(true) => self.film(),
             Command::Film(false) => self.end_film(None),
+            Command::Finish => {
+                // No one hears of anything any more: a send must not wait.
+                self.events = async_channel::bounded(1).0;
+                self.end_film(None);
+                self.finish = Some(Instant::now() + FINISH);
+            }
             Command::Shoot => {
                 if let Err(error) = self.shoot() {
                     let _ = self
