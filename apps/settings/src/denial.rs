@@ -352,6 +352,18 @@ pub fn put(document: &mut Value, path: &str, value: Value) {
     *target = value;
 }
 
+/// Leaves out what is at `path`: Denial then goes by its own default.
+pub fn leave_out(document: &mut Value, path: &str) {
+    let (parent, key) = path.rsplit_once('.').unwrap_or(("", path));
+    let parent = parent
+        .split('.')
+        .filter(|key| !key.is_empty())
+        .try_fold(document, |value, key| value.get_mut(key));
+    if let Some(parent) = parent.and_then(Value::as_object_mut) {
+        parent.remove(key);
+    }
+}
+
 /// Why Denial said no, as it put it.
 pub struct Refusal(pub String);
 
@@ -1235,4 +1247,17 @@ fn rates_that_sound_alike_show_once() {
         ],
     });
     assert_eq!(rates(&output), (59_951, vec![59_951, 144_000, 240_001]));
+}
+
+#[cfg(test)]
+#[test]
+fn a_setting_left_out_goes_and_the_rest_stays() {
+    let mut document =
+        json!({"osk": {"predictionLanguages": ["en"], "split": true}, "version": 30});
+    leave_out(&mut document, "osk.predictionLanguages");
+    leave_out(&mut document, "osk.missing");
+    leave_out(&mut document, "missing.key");
+    assert_eq!(document, json!({"osk": {"split": true}, "version": 30}));
+    leave_out(&mut document, "osk");
+    assert_eq!(document, json!({"version": 30}));
 }

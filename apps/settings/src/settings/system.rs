@@ -244,7 +244,9 @@ impl Settings {
                 denial::put(document, "localization.locale", json!("system"));
                 if reset {
                     denial::put(document, "localization.twentyFourHourClock", json!(true));
-                    denial::put(document, "osk.predictionLanguages", json!(["en"]));
+                    // Denial suggests words in the language it speaks, and
+                    // English, while none are chosen.
+                    denial::leave_out(document, "osk.predictionLanguages");
                     denial::put(document, "osk.activePredictionLanguage", json!(null));
                     denial::put(document, "osk.autocorrect", json!(true));
                     denial::put(document, "osk.keyPopup", json!(true));
