@@ -169,11 +169,11 @@ const WORDS: &[(&str, &str)] = &[
     ),
     (
         "notifications.dnd",
-        "ruhe, ruhemodus, stummschalten, lautlos, silent, quiet",
+        "ruhe, ruhemodus, stummschalten, lautlos, mond, nachts, silent, quiet, moon, at night",
     ),
     (
         "notifications.quiet",
-        "nachtruhe, schlafen, ruhezeiten, zeitplan, bedtime, sleep",
+        "nachtruhe, nachts, schlafen, ruhezeiten, zeitplan, bedtime, sleep",
     ),
     (
         "notifications.sound",
@@ -812,22 +812,32 @@ pub enum Hit {
 /// two letters and with them as the plain one, so "groesse" and "grosse"
 /// find "Größe" too. All in small letters and without hyphens: "wifi" is
 /// "Wi-Fi".
-struct Text([String; 3]);
+struct Text {
+    joined: [String; 3],
+    /// The same with a space for a hyphen: "SIM-PIN" has the word "pin".
+    apart: [String; 3],
+}
 
 impl Text {
     fn new(text: &str) -> Self {
-        let small = text.to_lowercase().replace('-', "");
-        let spelled = |umlauts: [&str; 3]| {
-            let [a, o, u] = umlauts;
-            small
-                .replace('ä', a)
-                .replace('ö', o)
-                .replace('ü', u)
-                .replace('ß', "ss")
+        let small = text.to_lowercase();
+        let spelled = |hyphen: &str| {
+            let small = small.replace('-', hyphen);
+            let umlauts = |[a, o, u]: [&str; 3]| {
+                small
+                    .replace('ä', a)
+                    .replace('ö', o)
+                    .replace('ü', u)
+                    .replace('ß', "ss")
+            };
+            let two = umlauts(["ae", "oe", "ue"]);
+            let plain = umlauts(["a", "o", "u"]);
+            [small, two, plain]
         };
-        let two = spelled(["ae", "oe", "ue"]);
-        let plain = spelled(["a", "o", "u"]);
-        Self([small, two, plain])
+        Self {
+            joined: spelled(""),
+            apart: spelled(" "),
+        }
     }
 
     /// `texts` in English and in the language shown, each on a line.
@@ -842,12 +852,36 @@ impl Text {
         Self::new(&lines)
     }
 
-    fn holds(&self, query: &Text) -> bool {
-        self.0
-            .iter()
-            .zip(&query.0)
-            .any(|(text, query)| text.contains(query.as_str()))
+    /// So few letters are in the middle of many words, as "uhr" is in
+    /// "ausführen": a query this short has to begin one. Chinese writes
+    /// whole words with them, and no spaces.
+    fn is_short(&self) -> bool {
+        let [query, ..] = &self.joined;
+        query.chars().count() <= 3 && query.chars().all(|c| c < '\u{250}')
     }
+
+    fn holds(&self, query: &Text) -> bool {
+        let short = query.is_short();
+        let holds = |texts: &[String; 3]| {
+            texts.iter().zip(&query.joined).any(|(text, query)| {
+                if short {
+                    begins_a_word(text, query)
+                } else {
+                    text.contains(query.as_str())
+                }
+            })
+        };
+        holds(&self.joined) || short && holds(&self.apart)
+    }
+}
+
+fn begins_a_word(text: &str, query: &str) -> bool {
+    text.match_indices(query).any(|(at, _)| {
+        !text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+    })
 }
 
 struct Entry {
@@ -1116,6 +1150,11 @@ mod tests {
         ("Schutzsperre", "Modem lock"),
         ("Neustart", "Power off and restart"),
         ("Nachtruhe", "notifications.quiet"),
+        ("Mond", "notifications.dnd"),
+        ("nachts", "notifications.dnd"),
+        ("Uhr", "time"),
+        ("PIN", "security.lock"),
+        ("pin", "mobile"),
         ("Umgebungslicht", "display.autoBrightness"),
         ("app löschen", "Installed apps"),
         ("bluetooth name", "Phone name"),
@@ -1162,6 +1201,9 @@ mod tests {
                 for (typed, target) in TYPED {
                     assert!(found(&index, typed).contains(target), "{typed:?}");
                 }
+                // "Android-Apps ausführen" says nothing of a clock.
+                assert!(!found(&index, "uhr").contains(&"android.run"));
+                assert!(found(&index, "ausführ").contains(&"android.run"));
                 // A section's name finds what is in it.
                 assert!(found(&index, "Always-On-Display").contains(&"display.aod"));
             },
@@ -1190,6 +1232,10 @@ mod tests {
         assert_eq!(found(&index, "bluetooth")[0], "bluetooth");
         assert!(found(&index, "").is_empty());
         assert!(found(&index, "xyzzy").is_empty());
+        // Three letters are in many words, and begin few.
+        let pin = found(&index, "pin");
+        assert!(!pin.contains(&"sound.swipe") && !pin.contains(&"Installed apps"));
+        assert!(found(&index, "wif").contains(&"wifi"));
         // Each word on its own is somewhere, but not in one place.
         assert!(!found(&index, "roaming drucker").contains(&"Roaming"));
     }
