@@ -24,7 +24,7 @@ use gpui::{
     canvas, div, prelude::*, px,
 };
 
-use super::parts::{ButtonTone, Glyph, hoverable, icon_button, ink, secondary};
+use super::parts::{ButtonTone, Glyph, Room, hoverable, icon_button, ink, secondary};
 use crate::draw;
 use crate::haptics::Haptics;
 
@@ -54,6 +54,7 @@ pub struct WorldClockView {
     pub twenty_four: bool,
     pub top_pad: f32,
     pub bottom_pad: f32,
+    pub room: Room,
     haptics: Haptics,
     cities: Vec<WorldCity>,
     // Pre-computed local clock fields (rebuilt once per second).
@@ -114,6 +115,7 @@ impl WorldClockView {
             twenty_four,
             top_pad: 0.0,
             bottom_pad: 0.0,
+            room: Room::default(),
             haptics,
             cities: Vec::new(),
             hour: 0,
@@ -433,6 +435,7 @@ impl WorldClockView {
     fn picker_overlay(&self, progress: f32, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
         let look = self.look.clone();
         let live = self.picker.is_shown();
+        let room = self.room;
         let header = div()
             .flex()
             .items_center()
@@ -558,7 +561,7 @@ impl WorldClockView {
                 .opacity(progress)
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .w(px(460.))
-                .h(px(520.))
+                .h(px(room.height.min(520.)))
                 .flex()
                 .flex_col()
                 .overflow_hidden()
@@ -573,7 +576,7 @@ impl WorldClockView {
                 .opacity(progress)
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .w_full()
-                .h(px(560.))
+                .h(px(room.height.min(560.)))
                 .flex()
                 .flex_col()
                 .overflow_hidden()
@@ -586,8 +589,9 @@ impl WorldClockView {
             .id("city-picker-backdrop")
             .flex()
             .when(self.wide, |el| {
-                el.items_center().justify_center().p(px(24.))
+                el.items_center().justify_center().p(px(room.margin))
             })
+            .pb(px(room.under + if self.wide { room.margin } else { 0. }))
             .when(!self.wide, |el| el.items_end().justify_center())
             .when(live, |el| {
                 el.on_click(cx.listener(|this, _, _, cx| {

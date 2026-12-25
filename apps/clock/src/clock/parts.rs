@@ -122,6 +122,50 @@ pub fn toggle<V: 'static>(
         .child(inner)
 }
 
+/// The least a dialog keeps from the window's edges, and in a low window.
+const DIALOG_MARGIN: f32 = 24.0;
+const LOW_MARGIN: f32 = 8.0;
+/// A window this low is a phone on its side.
+const LOW: f32 = 480.0;
+/// With less than this over the keyboard a dialog stays under it: neither
+/// would be of use.
+const OVER_KEYBOARD: f32 = 320.0;
+
+/// Where a dialog can be: never taller than what the window shows, so its
+/// buttons stay in reach, and over the keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    /// The most a dialog is tall.
+    pub height: f32,
+    /// What the keyboard covers under it.
+    pub under: f32,
+    /// What a dialog in the window's middle keeps from its edges.
+    pub margin: f32,
+}
+
+impl Room {
+    /// In a window `height` tall, `keyboard` of it covered: a dialog in the
+    /// middle, or, without `top`, what stays free over a sheet.
+    pub fn new(height: f32, keyboard: f32, top: Option<f32>) -> Self {
+        let under = if height - keyboard >= OVER_KEYBOARD {
+            keyboard
+        } else {
+            0.0
+        };
+        let margin = if height < LOW {
+            LOW_MARGIN
+        } else {
+            DIALOG_MARGIN
+        };
+        let kept = top.map_or(2.0 * margin, |top| top + margin);
+        Self {
+            height: (height - under - kept).max(0.0),
+            under,
+            margin,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonTone {
     Control,
@@ -256,4 +300,25 @@ pub fn icon_button<V: 'static>(
             cx.stop_propagation();
             action(view, window, cx);
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dialog_fits_the_window_and_stays_over_the_keyboard() {
+        // A phone upright, its app size at 125 %, and with the keyboard.
+        let upright = Room::new(876.0, 0.0, Some(48.0));
+        assert_eq!((upright.height, upright.under), (804.0, 0.0));
+        let typing = Room::new(876.0, 300.0, Some(48.0));
+        assert_eq!((typing.height, typing.under), (504.0, 300.0));
+        // On its side there is no room for both.
+        for height in [394.0, 328.0] {
+            let side = Room::new(height, 0.0, None);
+            assert!(side.height <= height && side.height > 300.0);
+            assert_eq!(Room::new(height, 200.0, None), side);
+        }
+        assert_eq!(Room::new(10.0, 0.0, None).height, 0.0);
+    }
 }

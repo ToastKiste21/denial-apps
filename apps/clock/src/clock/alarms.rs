@@ -20,8 +20,14 @@ use denial_look_gpui::{
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Stateful, div, prelude::*, px};
 
 use super::Clock;
-use super::parts::{ButtonTone, Glyph, hoverable, icon_button, secondary, text_button, toggle};
+use super::parts::{
+    ButtonTone, Glyph, Room, hoverable, icon_button, secondary, text_button, toggle,
+};
 use crate::assets::ClockIcon;
+
+/// The name's place in what the editor scrolls: shown when the keyboard
+/// comes up for it.
+pub(super) const NAME: usize = 2;
 
 /// Pre-computed display fields for an alarm row so `render()` never formats.
 pub(super) struct AlarmRow {
@@ -460,6 +466,7 @@ impl Clock {
     pub(super) fn alarm_editor_overlay(
         &self,
         now: Instant,
+        room: Room,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let editor = self.editor.shown()?;
@@ -715,6 +722,9 @@ impl Clock {
             day_row = day_row.child(
                 div()
                     .id(("ed-day", day as u32))
+                    // Seven of them fit a narrow window as well.
+                    .w(px(pill_size))
+                    .min_w_0()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -726,7 +736,8 @@ impl Clock {
                         on,
                         move |t| {
                             div()
-                                .size(px(pill_size))
+                                .w_full()
+                                .h(px(pill_size))
                                 .rounded_full()
                                 .bg(pill_blend(t))
                                 .flex()
@@ -991,6 +1002,7 @@ impl Clock {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.editor_scroll)
             .flex()
             .flex_col()
             .gap(px(14.))
@@ -1085,7 +1097,7 @@ impl Clock {
                 .opacity(progress)
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .w(px(480.))
-                .max_h(px(620.))
+                .max_h(px(room.height.min(620.)))
                 .p(px(20.))
                 .flex()
                 .flex_col()
@@ -1101,7 +1113,7 @@ impl Clock {
                 .opacity(progress)
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .w_full()
-                .max_h(px(660.))
+                .max_h(px(room.height))
                 .px(px(18.))
                 .pt(px(16.))
                 .pb(px(GESTURE_INSET + 14.))
@@ -1118,8 +1130,9 @@ impl Clock {
                 .id("alarm-editor-backdrop")
                 .flex()
                 .when(self.wide, |el| {
-                    el.items_center().justify_center().p(px(24.))
+                    el.items_center().justify_center().p(px(room.margin))
                 })
+                .pb(px(room.under + if self.wide { room.margin } else { 0. }))
                 .when(!self.wide, |el| el.items_end().justify_center())
                 .when(live, |el| {
                     el.on_click(cx.listener(|this, _, _, cx| {

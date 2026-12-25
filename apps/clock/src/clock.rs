@@ -34,11 +34,12 @@ use denial_look_gpui::{
 use futures_lite::StreamExt;
 use gpui::{
     App, AsyncApp, Context, Div, Entity, FocusHandle, Focusable, Font, FontWeight, KeyboardInset,
-    ListState, Stateful, Subscription, Task, WeakEntity, Window, actions, div, prelude::*, px,
+    ListState, ScrollHandle, Stateful, Subscription, Task, WeakEntity, Window, actions, div,
+    prelude::*, px,
 };
 
 use alarms::{AlarmEditor, AlarmRow};
-use parts::{Glyph, render_glyph};
+use parts::{Glyph, Room, render_glyph};
 use ringing::{RingingEvent, RingingView};
 use stopwatch::StopwatchView;
 use timers::{TimerEvent, TimersView};
@@ -150,6 +151,7 @@ pub struct Clock {
     next_alarm_detail: String,
     alarm_list: ListState,
     editor: Overlay<AlarmEditor>,
+    editor_scroll: ScrollHandle,
     // Dedicated fast-ticking sub-entities (AGENTS.md Rule 4).
     world: Entity<WorldClockView>,
     timers: Entity<TimersView>,
@@ -221,6 +223,10 @@ impl Clock {
                 let inset: KeyboardInset = window.keyboard_inset();
                 let h = f32::from(inset.height);
                 if (view.keyboard_height - h).abs() > 0.5 {
+                    // The only field in the editor is the alarm's name.
+                    if h > view.keyboard_height && view.editor.is_open() {
+                        view.editor_scroll.scroll_to_item(alarms::NAME);
+                    }
                     view.keyboard_height = h;
                     cx.notify();
                 }
@@ -298,6 +304,7 @@ impl Clock {
             next_alarm_detail: String::new(),
             alarm_list: list_state(2),
             editor: Overlay::default(),
+            editor_scroll: ScrollHandle::new(),
             world,
             timers,
             stopwatch,
@@ -631,6 +638,7 @@ impl Clock {
     pub(super) fn open_new_alarm(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.haptics.click();
         let editor = AlarmEditor::new_blank(&self.look, cx);
+        self.editor_scroll = ScrollHandle::new();
         self.editor.open(editor, &self.look);
         self.sync_fab(cx);
         cx.notify();
@@ -645,6 +653,7 @@ impl Clock {
         if let Some(alarm) = self.snapshot.alarms.iter().find(|a| a.id == id).cloned() {
             self.haptics.tick();
             let editor = AlarmEditor::from_alarm(&alarm, &self.look, cx);
+            self.editor_scroll = ScrollHandle::new();
             self.editor.open(editor, &self.look);
             self.sync_fab(cx);
             cx.notify();
@@ -1370,8 +1379,14 @@ impl Render for Clock {
         // Keep sub-entities synchronized with current geometry without unnecessary notifies.
         let wide_flag = self.wide;
         let status_top = self.status_top;
+        let room = Room::new(
+            f32::from(viewport.height),
+            self.keyboard_height,
+            (!self.wide).then_some(status_top),
+        );
         self.world.update(cx, |w, _| {
             w.wide = wide_flag;
+            w.room = room;
             w.top_pad = top_pad;
             w.bottom_pad = fab_bottom_pad;
         });
@@ -1443,7 +1458,7 @@ impl Render for Clock {
                         ),
                 )
                 .children(self.fab(now, cx))
-                .children(self.alarm_editor_overlay(now, cx));
+                .children(self.alarm_editor_overlay(now, room, cx));
         }
 
         // Mobile narrow layout: side-by-side sliding tabs under top glass group and tab bar.
@@ -1452,7 +1467,7 @@ impl Render for Clock {
             .child(self.top_group(now))
             .child(self.mobile_tab_bar(width, cx))
             .children(self.fab(now, cx))
-            .children(self.alarm_editor_overlay(now, cx))
+            .children(self.alarm_editor_overlay(now, room, cx))
     }
 }
 
