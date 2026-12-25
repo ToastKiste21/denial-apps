@@ -25,6 +25,9 @@ use super::parts::{
 };
 use crate::assets::ClockIcon;
 
+/// Moves a part of the editor's time by so many steps.
+type Adjust = fn(&mut Clock, i32, &mut Context<Clock>);
+
 /// The name's place in what the editor scrolls: shown when the keyboard
 /// comes up for it.
 pub(super) const NAME: usize = 2;
@@ -56,13 +59,13 @@ pub(super) struct AlarmEditor {
 }
 
 impl AlarmEditor {
+    /// A new alarm starts in the morning, near the hour most of them are for.
     pub(super) fn new_blank(look: &Look, cx: &mut Context<Clock>) -> Self {
-        let now = local_datetime(now_epoch_secs() + 60);
         let label_input = cx.new(|cx| TextInput::new(tr("Alarm label"), look, 1, cx));
         Self {
             editing_id: None,
-            hour: now.hour,
-            minute: now.minute,
+            hour: 7,
+            minute: 0,
             days: 0,
             tone: AlarmTone::Dawn,
             vibrate: true,
@@ -483,108 +486,67 @@ impl Clock {
             (format!("{h12:02}"), Some(suffix))
         };
 
-        let hour_col = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(6.))
-            .child(icon_button(
-                "ed-h-up",
-                &look,
-                Glyph::Std(Icon::Plus),
-                ButtonTone::Control,
-                false,
-                self.wide,
-                cx,
-                |this, _, cx| this.adjust_editor_hour(1, cx),
-            ))
+        // A tap counts one step, a finger that stays counts on.
+        let step = |id: &'static str,
+                    label: Option<&'static str>,
+                    glyph: Icon,
+                    adjust: Adjust,
+                    by: i32,
+                    cx: &mut Context<Self>| {
+            let button = match label {
+                Some(label) => text_button(
+                    id,
+                    &look,
+                    label,
+                    ButtonTone::Control,
+                    true,
+                    self.wide,
+                    cx,
+                    move |this, _, cx| adjust(this, by, cx),
+                ),
+                None => icon_button(
+                    id,
+                    &look,
+                    Glyph::Std(glyph),
+                    ButtonTone::Control,
+                    false,
+                    self.wide,
+                    cx,
+                    move |this, _, cx| adjust(this, by, cx),
+                ),
+            };
+            self.hold
+                .counts(button, cx, move |this, cx| adjust(this, by, cx))
+        };
+        let column = || div().flex().flex_col().items_center().gap(px(6.));
+        let pair = || div().flex().items_center().gap(px(6.));
+        let digits = |text: String| {
+            div()
+                .w(px(84.))
+                .flex()
+                .justify_center()
+                .text_size(px(48.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(solid(look.palette.foreground))
+                .child(text)
+        };
+        let hour: Adjust = Self::adjust_editor_hour;
+        let minute: Adjust = Self::adjust_editor_minute;
+        let hour_col = column()
+            .child(step("ed-h-up", None, Icon::Plus, hour, 1, cx))
+            .child(digits(disp_hour))
+            .child(step("ed-h-down", None, Icon::Minus, hour, -1, cx));
+        let min_col = column()
             .child(
-                div()
-                    .w(px(84.))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(48.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(solid(look.palette.foreground))
-                    .child(disp_hour),
+                pair()
+                    .child(step("ed-m-up1", None, Icon::Plus, minute, 1, cx))
+                    .child(step("ed-m-up5", Some("+5"), Icon::Plus, minute, 5, cx)),
             )
-            .child(icon_button(
-                "ed-h-down",
-                &look,
-                Glyph::Std(Icon::Minus),
-                ButtonTone::Control,
-                false,
-                self.wide,
-                cx,
-                |this, _, cx| this.adjust_editor_hour(-1, cx),
-            ));
-
-        let min_col = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(6.))
+            .child(digits(format!("{:02}", editor.minute)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(icon_button(
-                        "ed-m-up1",
-                        &look,
-                        Glyph::Std(Icon::Plus),
-                        ButtonTone::Control,
-                        false,
-                        self.wide,
-                        cx,
-                        |this, _, cx| this.adjust_editor_minute(1, cx),
-                    ))
-                    .child(text_button(
-                        "ed-m-up5",
-                        &look,
-                        "+5",
-                        ButtonTone::Control,
-                        true,
-                        self.wide,
-                        cx,
-                        |this, _, cx| this.adjust_editor_minute(5, cx),
-                    )),
-            )
-            .child(
-                div()
-                    .w(px(84.))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(48.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(solid(look.palette.foreground))
-                    .child(format!("{:02}", editor.minute)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(icon_button(
-                        "ed-m-dn1",
-                        &look,
-                        Glyph::Std(Icon::Minus),
-                        ButtonTone::Control,
-                        false,
-                        self.wide,
-                        cx,
-                        |this, _, cx| this.adjust_editor_minute(-1, cx),
-                    ))
-                    .child(text_button(
-                        "ed-m-dn5",
-                        &look,
-                        "-5",
-                        ButtonTone::Control,
-                        true,
-                        self.wide,
-                        cx,
-                        |this, _, cx| this.adjust_editor_minute(-5, cx),
-                    )),
+                pair()
+                    .child(step("ed-m-dn1", None, Icon::Minus, minute, -1, cx))
+                    .child(step("ed-m-dn5", Some("-5"), Icon::Minus, minute, -5, cx)),
             );
 
         let ampm_col = am_pm.map(|suffix| {

@@ -39,7 +39,7 @@ use gpui::{
 };
 
 use alarms::{AlarmEditor, AlarmRow};
-use parts::{Glyph, Room, render_glyph};
+use parts::{Glyph, Hold, Room, render_glyph};
 use ringing::{RingingEvent, RingingView};
 use stopwatch::StopwatchView;
 use timers::{TimerEvent, TimersView};
@@ -152,6 +152,7 @@ pub struct Clock {
     alarm_list: ListState,
     editor: Overlay<AlarmEditor>,
     editor_scroll: ScrollHandle,
+    pub(super) hold: Hold,
     // Dedicated fast-ticking sub-entities (AGENTS.md Rule 4).
     world: Entity<WorldClockView>,
     timers: Entity<TimersView>,
@@ -305,6 +306,7 @@ impl Clock {
             alarm_list: list_state(2),
             editor: Overlay::default(),
             editor_scroll: ScrollHandle::new(),
+            hold: Hold::default(),
             world,
             timers,
             stopwatch,

@@ -1,11 +1,16 @@
 //! Shared Islands UI primitives used across Clock screens.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use denial_look::mobile::TOUCH;
 use denial_look::{HOVER_FILL, Look, PRESSED_FILL, lerp, lerp_rgb, palette};
 use denial_look_gpui::{Icon, color, control_fill, control_radius, icon, solid};
 use gpui::{
-    AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, Hsla,
-    SpringAnimation, SpringConfig, Stateful, Window, div, prelude::*, px,
+    AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, HitboxBehavior,
+    Hsla, LongPressEvent, SpringAnimation, SpringConfig, Stateful, TouchPhase, Window, canvas, div,
+    prelude::*, px,
 };
 
 use crate::assets::{ClockIcon, clock_icon};
@@ -166,6 +171,104 @@ impl Room {
     }
 }
 
+/// How fast a held button counts.
+const COUNTS_EVERY: Duration = Duration::from_millis(110);
+/// A button not drawn for so many steps is gone, and the finger's lifting
+/// may never be heard.
+const UNSEEN: u32 = 8;
+
+/// A finger resting on a button that counts: it counts on until the finger
+/// lifts. One for the buttons of a view.
+#[derive(Clone, Default)]
+pub struct Hold(Rc<Held>);
+
+#[derive(Default)]
+struct Held {
+    /// Goes up with every hold and every end of one.
+    turn: Cell<u32>,
+    drawn: Cell<bool>,
+}
+
+impl Hold {
+    fn begin(&self) -> u32 {
+        self.end();
+        self.0.turn.get()
+    }
+
+    fn end(&self) {
+        self.0.turn.set(self.0.turn.get().wrapping_add(1));
+    }
+
+    /// Whether the hold `turn` is due a step: none once it ended or its
+    /// button is gone, and no step while the last one is not to be seen.
+    fn step(&self, turn: u32, unseen: &mut u32) -> Option<bool> {
+        if self.0.turn.get() != turn {
+            return None;
+        }
+        if self.0.drawn.replace(false) {
+            *unseen = 0;
+            return Some(true);
+        }
+        *unseen += 1;
+        (*unseen < UNSEEN).then_some(false)
+    }
+
+    /// Runs `action` again and again while a finger rests on `button`. The
+    /// long press claims the touch: it ends in no tap and scrolls nothing.
+    pub fn counts<V: 'static>(
+        &self,
+        button: Stateful<Div>,
+        cx: &mut Context<V>,
+        action: impl Fn(&mut V, &mut Context<V>) + Clone + 'static,
+    ) -> Stateful<Div> {
+        let view = cx.weak_entity();
+        let hold = self.clone();
+        button.relative().child(
+            canvas(
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |_, hitbox, window, _| {
+                    hold.0.drawn.set(true);
+                    window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                        if !phase.bubble() {
+                            return;
+                        }
+                        match event.phase {
+                            TouchPhase::Started if hitbox.is_hovered(window) => {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                let (hold, action) = (hold.clone(), action.clone());
+                                let turn = hold.begin();
+                                let _ = view.update(cx, |_, cx| {
+                                    cx.spawn(async move |this, cx| {
+                                        let mut unseen = 0;
+                                        while let Some(due) = hold.step(turn, &mut unseen) {
+                                            if due
+                                                && this
+                                                    .update(cx, |view, cx| action(view, cx))
+                                                    .is_err()
+                                            {
+                                                return;
+                                            }
+                                            cx.background_executor().timer(COUNTS_EVERY).await;
+                                        }
+                                    })
+                                    .detach();
+                                });
+                            }
+                            TouchPhase::Ended | TouchPhase::Cancelled => hold.end(),
+                            _ => {}
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonTone {
     Control,
@@ -320,5 +423,35 @@ mod tests {
             assert_eq!(Room::new(height, 200.0, None), side);
         }
         assert_eq!(Room::new(10.0, 0.0, None).height, 0.0);
+    }
+
+    #[test]
+    fn a_held_button_counts_until_the_finger_lifts() {
+        let hold = Hold::default();
+        let mut unseen = 0;
+        hold.0.drawn.set(true);
+        let turn = hold.begin();
+        assert_eq!(hold.step(turn, &mut unseen), Some(true));
+        // Not drawn since: it waits, and goes on once it is.
+        assert_eq!(hold.step(turn, &mut unseen), Some(false));
+        hold.0.drawn.set(true);
+        assert_eq!(hold.step(turn, &mut unseen), Some(true));
+        hold.0.drawn.set(true);
+        hold.end();
+        assert_eq!(hold.step(turn, &mut unseen), None);
+        // Another button takes over from one whose end was not heard.
+        let first = hold.begin();
+        let second = hold.begin();
+        assert_eq!(hold.step(first, &mut unseen), None);
+        assert_eq!(hold.step(second, &mut unseen), Some(true));
+    }
+
+    #[test]
+    fn a_button_that_is_gone_stops_counting() {
+        let hold = Hold::default();
+        let turn = hold.begin();
+        let mut unseen = 0;
+        let waits = std::iter::from_fn(|| hold.step(turn, &mut unseen)).count();
+        assert_eq!(waits as u32, UNSEEN - 1);
     }
 }

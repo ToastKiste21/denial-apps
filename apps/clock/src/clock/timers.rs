@@ -25,7 +25,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use super::parts::{ButtonTone, Glyph, icon_button, ink, secondary, text_button};
+use super::parts::{ButtonTone, Glyph, Hold, icon_button, ink, secondary, text_button};
 use crate::assets::ClockIcon;
 use crate::draw;
 use crate::haptics::Haptics;
@@ -54,6 +54,7 @@ pub struct TimersView {
     pub top_pad: f32,
     pub bottom_pad: f32,
     haptics: Haptics,
+    hold: Hold,
     timers: Vec<TimerEntry>,
     appear: HashMap<String, Tween>,
     list: ListState,
@@ -81,6 +82,7 @@ impl TimersView {
             top_pad: 0.0,
             bottom_pad: 0.0,
             haptics,
+            hold: Hold::default(),
             timers: Vec::new(),
             appear: HashMap::new(),
             list: list_state(1),
@@ -365,6 +367,21 @@ impl TimersView {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let look = self.look.clone();
+        // A tap counts one, a finger that stays counts on.
+        let step = |id: u32, glyph: Icon, by: i32, cx: &mut Context<Self>| {
+            let button = icon_button(
+                (id_prefix, id),
+                &look,
+                Glyph::Std(glyph),
+                ButtonTone::Control,
+                false,
+                self.wide,
+                cx,
+                move |this, _, cx| on_inc(this, by, cx),
+            );
+            self.hold
+                .counts(button, cx, move |this, cx| on_inc(this, by, cx))
+        };
         div()
             .flex_1()
             .flex()
@@ -378,16 +395,7 @@ impl TimersView {
                     .text_color(secondary(&look))
                     .child(tr(label)),
             )
-            .child(icon_button(
-                (id_prefix, 1u32),
-                &look,
-                Glyph::Std(Icon::Plus),
-                ButtonTone::Control,
-                false,
-                self.wide,
-                cx,
-                move |this, _, cx| on_inc(this, 1, cx),
-            ))
+            .child(step(1, Icon::Plus, 1, cx))
             .child(
                 div()
                     .text_size(px(32.))
@@ -395,16 +403,7 @@ impl TimersView {
                     .text_color(solid(look.palette.foreground))
                     .child(format!("{value:02}")),
             )
-            .child(icon_button(
-                (id_prefix, 2u32),
-                &look,
-                Glyph::Std(Icon::Minus),
-                ButtonTone::Control,
-                false,
-                self.wide,
-                cx,
-                move |this, _, cx| on_inc(this, -1, cx),
-            ))
+            .child(step(2, Icon::Minus, -1, cx))
     }
 
     fn creator_card(&self, cx: &mut Context<Self>) -> gpui::Div {
