@@ -641,16 +641,9 @@ impl Settings {
                     "cursorThemeId": crate::cursor_theme::DEFAULT, "allowClientCursorSurfaces": true,
                 }));
             }, cx),
-            Kind::Action(_) if item.key == "style.resetLock" => self.change(item.title, |document| {
-                denial::put(document, "lockScreen", json!({
-                    "useSystemWallpaper": true, "wallpaper": "", "dimAmount": 0.24,
-                    "blurRadius": 8, "clockStyle": "classic", "clockScale": 1,
-                    "showSystemStatus": true,
-                    "fingerprintUnlock": true, "callsApp": "org.denialwm.Calls",
-                    "tabletPadSide": "right", "tabletClockX": 0.5,
-                    "tabletClockY": 0.27, "tabletClockScale": 1.25
-                }));
-            }, cx),
+            Kind::Action(_) if item.key == "style.resetLock" => {
+                self.change(item.title, denial::reset_lock_screen, cx);
+            }
             Kind::Opens if item.key == "style.customAccent" => {
                 let initial = self.shown(item).to_string();
                 self.output_field.update(cx, |field, cx| field.set_text(initial, cx));

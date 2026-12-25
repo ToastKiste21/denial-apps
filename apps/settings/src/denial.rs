@@ -1112,6 +1112,33 @@ pub fn reset_overlays(document: &mut Value) {
     }
 }
 
+/// Puts how the lock screen looks back to Denial's defaults. Shuffling the
+/// PIN pads' digits is for safety, not looks: it stays as it is, or a reset
+/// of the looks would turn it off without a word.
+pub fn reset_lock_screen(document: &mut Value) {
+    const SHUFFLE: &str = "lockScreen.shufflePinPad";
+    let shuffle = at(document, SHUFFLE).clone();
+    let defaults = json!({
+        "useSystemWallpaper": true,
+        "wallpaper": "",
+        "dimAmount": 0.24,
+        "blurRadius": 8,
+        "clockStyle": "classic",
+        "clockScale": 1,
+        "showSystemStatus": true,
+        "fingerprintUnlock": true,
+        "callsApp": "org.denialwm.Calls",
+        "tabletPadSide": "right",
+        "tabletClockX": 0.5,
+        "tabletClockY": 0.27,
+        "tabletClockScale": 1.25,
+    });
+    put(document, "lockScreen", defaults);
+    if !shuffle.is_null() {
+        put(document, SHUFFLE, shuffle);
+    }
+}
+
 pub fn set_screen_off(document: &mut Value, seconds: Option<u32>) {
     put(document, "power.idleDpmsEnabled", json!(seconds.is_some()));
     if let Some(seconds) = seconds {
@@ -1260,4 +1287,31 @@ fn a_setting_left_out_goes_and_the_rest_stays() {
     assert_eq!(document, json!({"osk": {"split": true}, "version": 30}));
     leave_out(&mut document, "osk");
     assert_eq!(document, json!({"version": 30}));
+}
+
+#[cfg(test)]
+#[test]
+fn a_lock_screen_reset_leaves_the_digits_shuffled() {
+    for kept in [Some(true), Some(false), None] {
+        let mut document = json!({
+            "lockScreen": {"clockStyle": "mono", "dimAmount": 0.8},
+            "power": {"idleLockEnabled": true},
+        });
+        if let Some(kept) = kept {
+            put(&mut document, "lockScreen.shufflePinPad", json!(kept));
+        }
+        reset_lock_screen(&mut document);
+        let shuffle = at(&document, "lockScreen.shufflePinPad");
+        assert_eq!(shuffle.as_bool(), kept);
+        assert_eq!(shuffle.is_null(), kept.is_none());
+        assert_eq!(at(&document, "lockScreen.clockStyle"), "classic");
+        assert_eq!(at(&document, "lockScreen.dimAmount"), &json!(0.24));
+        assert_eq!(at(&document, "power.idleLockEnabled"), &json!(true));
+    }
+    // The key is the one the switch keeps.
+    let item = crate::catalog::find("security.shufflePin").unwrap();
+    assert!(matches!(
+        item.source,
+        crate::catalog::Source::Denial("lockScreen.shufflePinPad")
+    ));
 }
