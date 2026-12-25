@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 
 use crate::model::{Alarm, TimerEntry, WeekdaySet};
 use crate::tz::{self, LocalDateTime};
@@ -268,18 +268,19 @@ pub fn format_duration_ms(ms: u64) -> String {
     }
 }
 
-/// Formats a stopwatch elapsed duration in milliseconds (`"01:23.45"` or `"1:01:23.45"`).
+/// Formats a stopwatch elapsed duration in milliseconds (`"01:23.45"` or
+/// `"1:01:23.45"`), in German with a comma.
 pub fn format_stopwatch_ms(ms: u64) -> String {
     let centis = (ms / 10) % 100;
     let total_secs = ms / 1000;
     let hours = total_secs / 3600;
     let mins = (total_secs % 3600) / 60;
     let secs = total_secs % 60;
-    if hours > 0 {
+    numeral(if hours > 0 {
         format!("{hours}:{mins:02}:{secs:02}.{centis:02}")
     } else {
         format!("{mins:02}:{secs:02}.{centis:02}")
-    }
+    })
 }
 
 /// Reads Denial's `localization.twentyFourHourClock` setting (defaults to true).

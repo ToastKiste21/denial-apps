@@ -337,7 +337,7 @@ pub const GERMAN_ONE: &[(&str, &str)] = &[("in {days}d", "in {days} Tag")];
 mod tests {
     use super::*;
     use crate::model::{AlarmTone, WeekdaySet};
-    use crate::schedule::format_countdown;
+    use crate::schedule::{format_countdown, format_stopwatch_ms};
     use crate::tz::{WORLD_CITIES, datetime_with_offset};
 
     #[test]
@@ -384,6 +384,7 @@ mod tests {
                 assert_eq!(format_countdown(25 * 3600), "in 1 Tag 1 Std.");
                 assert_eq!(format_countdown(49 * 3600), "in 2 Tagen 1 Std.");
                 assert_eq!(format_countdown(72 * 3600), "in 3 Tagen");
+                assert_eq!(format_stopwatch_ms(83_450), "01:23,45");
                 assert_eq!(WeekdaySet::WEEKDAYS.summary(), "Mo–Fr");
                 assert_eq!(WeekdaySet::new(0b001_0101).summary(), "Mo, Mi, Fr");
                 assert_eq!(WeekdaySet::NONE.summary(), "Einmal");
