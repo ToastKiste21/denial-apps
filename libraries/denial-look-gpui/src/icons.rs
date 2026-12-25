@@ -113,9 +113,10 @@ pub enum Icon {
     ChevronUp,
     ChevronDown,
     Flower,
+    Nfc,
 }
 
-const ALL: [Icon; 106] = [
+const ALL: [Icon; 107] = [
     Icon::Accessibility,
     Icon::Airplane,
     Icon::Alert,
@@ -222,6 +223,7 @@ const ALL: [Icon; 106] = [
     Icon::ChevronUp,
     Icon::ChevronDown,
     Icon::Flower,
+    Icon::Nfc,
 ];
 
 impl Icon {
@@ -333,6 +335,7 @@ impl Icon {
             Icon::ChevronUp => "chevron-up",
             Icon::ChevronDown => "chevron-down",
             Icon::Flower => "flower",
+            Icon::Nfc => "nfc",
         }
     }
 
@@ -576,6 +579,9 @@ impl Icon {
             Icon::ChevronDown => r#"<path d="M5 9l7 7 7-7"/>"#,
             Icon::Flower => {
                 r#"<path d="M7.5 4l2.25 2.5L12 3.5l2.25 3L16.5 4v4.5a4.5 4.5 0 01-9 0z"/><path d="M12 13v8M12 18.5c-1.6-2.4-3.6-3.3-6-3 .5 2.6 2.6 3.6 6 3zM12 18.5c1.6-2.4 3.6-3.3 6-3-.5 2.6-2.6 3.6-6 3z"/>"#
+            }
+            Icon::Nfc => {
+                r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8.5 16V8l7 8V8"/>"#
             }
         }
     }
