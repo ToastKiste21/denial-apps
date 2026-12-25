@@ -129,8 +129,8 @@ unproven or none, and dmail turns calls down unless it is ready. Beside it,
 `/etc/denial/emergency-calls-tested` exists, which Denial's shell reads too.
 Below them, what dmail knows when something is wrong: packet service and the
 network's last refusal; the session's APN, address, DNS, MTU, how long it has
-been up and its traffic (read from sysfs every two seconds while the page
-shows); how many sessions the network ended and why the last one went. Then
+been up and, where nothing counts the month's data, its traffic (read from sysfs
+every two seconds while the page shows); how many sessions the network ended and why the last one went. Then
 three ways back, smallest first: reconnect mobile data (`Data1.Reconnect`),
 restart the radio (`Modem1.RestartRadio`) and start the modem over
 (`Modem1.Restart`, also the way out of "The modem stopped").

@@ -285,7 +285,9 @@ impl Settings {
                     about::up_time(Duration::from_secs(up)),
                 ));
             }
-            if let Some((received, sent)) = mobile.traffic {
+            // Beside the month's count this session's would only confuse.
+            let uncounted = self.links.data_use.counted == Some(false);
+            if let Some((received, sent)) = mobile.traffic.filter(|_| uncounted) {
                 session.push(Info::Value(
                     "Received and sent",
                     format!("{} · {}", about::bytes(received), about::bytes(sent)),
