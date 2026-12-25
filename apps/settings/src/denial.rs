@@ -233,6 +233,13 @@ pub struct OutputConfiguration {
     pub pending_confirmation: Option<OutputConfirmation>,
 }
 
+/// Whether Denial shows its phone shell here, as it tells the apps it
+/// starts.
+pub fn phone_shell() -> bool {
+    static PHONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PHONE.get_or_init(|| std::env::var("DENIAL_SHELL_PROFILE").as_deref() == Ok("mobile"))
+}
+
 /// The phone's panel.
 #[derive(Clone, Debug)]
 pub struct Output {

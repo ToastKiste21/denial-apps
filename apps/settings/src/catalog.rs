@@ -133,6 +133,9 @@ pub enum Source {
     /// Worked out by Settings by the item's key: the screen lock, the
     /// lock's delay, the accent, the wallpaper.
     Own,
+    /// A setting that lives on another page, by its key: the row says what
+    /// it is on and opens that page.
+    At(&'static str),
 }
 
 impl Source {
@@ -751,6 +754,10 @@ pub static GROUPS: &[Group] = &[
                 summary: "Idle lock, suspend, power button",
                 content: Content::Settings(&[
                     section("Automatic idle actions", &[
+                        // A phone alone locks by its own delay, which is on
+                        // the security page; these two are for a desktop.
+                        item("power.lockAfter", "Lock after the screen goes off", Kind::Opens)
+                            .from(Source::At("security.after")),
                         item("power.lock", "Lock when idle", Kind::Toggle(true))
                             .detail("Phones use the lock delay after the display turns off.")
                             .denial("power.idleLockEnabled"),
@@ -1593,6 +1600,13 @@ pub fn page(id: &str) -> Option<&'static Page> {
     listed().find(|page| page.id == id && !matches!(page.content, Content::Unavailable))
 }
 
+/// The listed page that has the setting with key `key`.
+pub fn page_of(key: &str) -> Option<&'static Page> {
+    items()
+        .find(|(_, _, item)| item.key == key)
+        .map(|(page, _, _)| page)
+}
+
 /// The setting with key `key`.
 pub fn find(key: &str) -> Option<&'static Item> {
     items()
@@ -1825,6 +1839,21 @@ mod tests {
         }
         assert_eq!(kept("notifications.sound", "Silent"), "none");
         assert_eq!(kept("notifications.quietFrom", "22:00"), "22:00");
+    }
+
+    #[test]
+    fn a_row_for_another_pages_setting_finds_it() {
+        let mut seen = 0;
+        for (page, _, item) in items() {
+            if let Source::At(key) = item.source {
+                seen += 1;
+                assert!(matches!(item.kind, Kind::Opens), "{}", item.key);
+                let there = page_of(key).unwrap_or_else(|| panic!("{key}"));
+                assert_ne!(there.id, page.id, "{}", item.key);
+            }
+        }
+        assert!(seen > 0);
+        assert_eq!(page_of("security.after").unwrap().id, "security");
     }
 
     #[test]

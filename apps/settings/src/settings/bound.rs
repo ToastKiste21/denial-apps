@@ -200,8 +200,7 @@ impl Settings {
         if item.key == "notifications.sound" && !crate::chime::available() {
             return false;
         }
-        if matches!(item.key, "display.homeLabels" | "display.hidePills")
-            && std::env::var("DENIAL_SHELL_PROFILE").as_deref() != Ok("mobile")
+        if matches!(item.key, "display.homeLabels" | "display.hidePills") && !denial::phone_shell()
         {
             return false;
         }
@@ -209,8 +208,7 @@ impl Settings {
         // also matches large desktop windows, whose shell ignores the action.
         if item.key == "style.lockLayout" {
             let (width, height) = self.window_pixels;
-            return std::env::var("DENIAL_SHELL_PROFILE").as_deref() == Ok("mobile")
-                && width.min(height) as f32 / self.scale >= 600.0;
+            return denial::phone_shell() && width.min(height) as f32 / self.scale >= 600.0;
         }
         if self.idle_power_applies(item.key) == Some(false) {
             return false;
@@ -262,6 +260,9 @@ impl Settings {
 
     /// What a choice, or a row that opens a screen, shows under its title.
     pub(super) fn shown(&self, item: &Item) -> SharedString {
+        if let Source::At(key) = item.source {
+            return catalog::find(key).map_or_else(SharedString::default, |item| self.shown(item));
+        }
         if item.key == "style.customAccent" {
             let argb = self
                 .kept("appearance.customAccentColor")
@@ -512,6 +513,12 @@ impl Settings {
     }
 
     pub(super) fn act(&mut self, item: &'static Item, window: &mut Window, cx: &mut Context<Self>) {
+        if let Source::At(key) = item.source {
+            if let Some(page) = catalog::page_of(key) {
+                self.open(Screen::Page(page), window, cx);
+            }
+            return;
+        }
         match item.kind {
             Kind::Action(_) if item.key == "style.resetGlass" => {
                 self.change(item.title, |document| {

@@ -172,6 +172,13 @@ impl Settings {
             .is_some_and(|state| state.battery.is_some())
     }
 
+    /// Whether this is a phone in the hand, with no monitor beside it. Then
+    /// it locks a set time after its screen goes dark, and holding the power
+    /// button opens the power menu, whatever is set for a desktop.
+    fn phone_alone(&self) -> bool {
+        denial::phone_shell() && self.monitor.is_none()
+    }
+
     /// Whether a Power page row shows on this computer; None for rows of
     /// other pages.
     pub(super) fn idle_power_applies(&self, key: &str) -> Option<bool> {
@@ -182,6 +189,9 @@ impl Settings {
                     .is_some_and(|tabs| self.values.picked(tabs) == 1)
         };
         Some(match key {
+            "power.lockAfter" => self.phone_alone(),
+            "power.lock" | "power.lockTimeout" if self.phone_alone() => false,
+            "power.hold" => !self.phone_alone(),
             "power.idleSource" => self.has_battery(),
             "power.display" | "power.displayTimeout" | "power.suspend" | "power.suspendTimeout" => {
                 !on_battery_tab()

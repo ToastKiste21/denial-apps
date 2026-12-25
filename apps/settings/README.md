@@ -178,6 +178,12 @@ each time the page opens. The name is systemd's pretty hostname
 Android as its device name. A rename, here or on the Bluetooth page, sets it
 and the Bluetooth adapter's name together.
 
+Power keeps the idle lock and its timeout for a desktop. In the phone's own
+shell, with no monitor beside it, a phone locks a set time after its screen
+goes dark and holding the power button always opens the power menu, so those
+rows leave the page; one row says the lock's delay and opens Lock screen and
+security, where it is set.
+
 Date and time is real (`src/clock.rs`, `src/settings/system.rs`), through
 systemd's timedated (`org.freedesktop.timedate1`): setting the time from the
 network (NTP), and while that is off the date and the time, typed in a
