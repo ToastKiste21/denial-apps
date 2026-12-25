@@ -15,6 +15,7 @@ use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, ACCENTS, Item, Kind, LOCK_DELAYS, SliderUnit, Source};
 use crate::country;
 use crate::denial::{self, Refusal};
+use crate::droidloom;
 use crate::fingerprint::{self, Opened};
 use crate::lock::{self, Outcome};
 use crate::presence::Presence;
@@ -341,6 +342,12 @@ impl Settings {
         match (self.picked(item), item.key) {
             (Some(0), "language.system") => system_language(),
             (Some(0), "apps.phone") => phone_app(options[0]),
+            // The one picked is not for all that comes from Android.
+            (Some(ix), "notifications.sound") if droidloom::installed() => fill(
+                "{sound} · Android apps bring their own",
+                &[("sound", &say(options[ix]))],
+            )
+            .into(),
             (Some(ix), _) => options[ix].into(),
             (None, "security.lock") => "Reading…".into(),
             (None, "style.accent") => "Custom".into(),
@@ -362,7 +369,11 @@ impl Settings {
         }
         // The clock's daemon turns the volume up while an alarm rings.
         if item.key == "sound.media" && CLOCK.get() {
-            return Some("Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too".into());
+            return Some("Apps, the sounds of messages and notifications, and other playback. An alarm of the app Clock is heard when this is low, too".into());
+        }
+        // Droidloom follows the switch for all of Android.
+        if item.key == "notifications.dnd" && droidloom::installed() {
+            return Some("No popups, sounds or vibration. Alarms still ring. Holds for Android's apps too, their calls included".into());
         }
         if item.key == "privacy.reveal"
             && let Some(why) = self.letters_held()

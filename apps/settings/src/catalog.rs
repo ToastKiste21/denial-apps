@@ -587,7 +587,7 @@ pub static GROUPS: &[Group] = &[
                         "Volume",
                         &[
                             item("sound.media", "Media", Kind::Slider(0.5))
-                                .detail("Apps, ringtones, alarms and other playback")
+                                .detail("Apps, the sounds of messages and notifications, and other playback")
                                 .from(Source::Volume),
                             item("sound.call", "In-call volume", Kind::Slider(0.0))
                                 .from(Source::CallVolume),
@@ -687,7 +687,7 @@ pub static GROUPS: &[Group] = &[
                                 &["denial", "glass", "pulse", "none"],
                             )),
                             item("notifications.vibrate", "Vibrate", Kind::Toggle(true))
-                                .detail("For text messages and other notifications from Denial. Android apps bring their own sounds")
+                                .detail("For text messages and other notifications from Denial")
                                 .icon(Icon::Vibrate)
                                 .denial("notifications.vibrate")
                                 .only("sound.vibration", &[1]),

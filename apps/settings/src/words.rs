@@ -295,10 +295,13 @@ pub static CHINESE: &[(&str, &str)] = &[
     // Sound.
     ("Volume", "音量"),
     ("Media", "媒体"),
-    ("Apps, ringtones, alarms and other playback", "应用、铃声、闹钟和其他播放声音"),
     (
-        "Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too",
-        "应用、铃声和其他播放声音。音量调低时，“时钟”应用的闹钟仍能听到",
+        "Apps, the sounds of messages and notifications, and other playback",
+        "应用、短信和通知的声音以及其他播放声音",
+    ),
+    (
+        "Apps, the sounds of messages and notifications, and other playback. An alarm of the app Clock is heard when this is low, too",
+        "应用、短信和通知的声音以及其他播放声音。音量调低时，“时钟”应用的闹钟仍能听到",
     ),
     ("In-call volume", "通话音量"),
     ("Could not change in-call volume", "无法更改通话音量"),
@@ -2238,6 +2241,10 @@ pub static CHINESE: &[(&str, &str)] = &[
         "No popups, sounds or vibration. Alarms still ring",
         "不弹出、不响铃、不振动，闹钟仍会响",
     ),
+    (
+        "No popups, sounds or vibration. Alarms still ring. Holds for Android's apps too, their calls included",
+        "不弹出、不响铃、不振动，闹钟仍会响。对安卓应用同样有效，包括它们的通话",
+    ),
     ("On a schedule", "按计划"),
     (
         "Turns on and off by itself. Switching by hand holds until the next change",
@@ -2267,8 +2274,12 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Sound", "声音"),
     ("Vibrate", "振动"),
     (
-        "For text messages and other notifications from Denial. Android apps bring their own sounds",
-        "用于短信和其他 Denial 通知。安卓应用使用自己的声音",
+        "{sound} · Android apps bring their own",
+        "{sound} · 安卓应用使用自己的声音",
+    ),
+    (
+        "For text messages and other notifications from Denial",
+        "用于短信和其他 Denial 通知",
     ),
     ("App and count only", "仅应用和数量"),
     // What Android apps may do.
@@ -2971,12 +2982,12 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Volume", "Lautstärke"),
     ("Media", "Medien"),
     (
-        "Apps, ringtones, alarms and other playback",
-        "Apps, Klingeltöne, Wecker und andere Wiedergabe",
+        "Apps, the sounds of messages and notifications, and other playback",
+        "Apps, Töne bei SMS und Meldungen, andere Wiedergabe",
     ),
     (
-        "Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too",
-        "Apps, Klingeltöne und andere Wiedergabe. Den Wecker der App „Uhr“ hörst du auch, wenn es leise gestellt ist",
+        "Apps, the sounds of messages and notifications, and other playback. An alarm of the app Clock is heard when this is low, too",
+        "Apps, Töne bei SMS und Meldungen, andere Wiedergabe. Den Wecker der App „Uhr“ hörst du auch, wenn es leise gestellt ist",
     ),
     ("In-call volume", "Anruflautstärke"),
     (
@@ -5628,6 +5639,10 @@ pub static GERMAN: &[(&str, &str)] = &[
         "No popups, sounds or vibration. Alarms still ring",
         "Keine Banner, Töne oder Vibration. Wecker klingeln trotzdem",
     ),
+    (
+        "No popups, sounds or vibration. Alarms still ring. Holds for Android's apps too, their calls included",
+        "Keine Banner, Töne oder Vibration. Wecker klingeln trotzdem. Gilt auch für Android-Apps, auch für ihre Anrufe",
+    ),
     ("On a schedule", "Nach Zeitplan"),
     (
         "Turns on and off by itself. Switching by hand holds until the next change",
@@ -5657,8 +5672,12 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Sound", "Ton"),
     ("Vibrate", "Vibrieren"),
     (
-        "For text messages and other notifications from Denial. Android apps bring their own sounds",
-        "Für SMS und andere Benachrichtigungen von Denial. Android-Apps bringen eigene Töne mit",
+        "{sound} · Android apps bring their own",
+        "{sound} · Android-Apps bringen eigene Töne mit",
+    ),
+    (
+        "For text messages and other notifications from Denial",
+        "Für SMS und andere Benachrichtigungen von Denial",
     ),
     ("App and count only", "Nur App und Anzahl"),
     // What Android apps may do.
