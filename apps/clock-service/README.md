@@ -29,6 +29,17 @@ back, unless somebody has changed it since.
 
 Players that speak MPRIS pause while an alarm rings and play on afterwards.
 
+## Files
+
+- `$XDG_STATE_HOME/denial/clock/state.json`: alarms, timers, cities and what
+  rings now; `state.json.broken` is one that could not be read.
+- `volume.json` beside it: outputs to put back, only while there are any.
+- `$XDG_RUNTIME_DIR/denial-clock/`: the tones, and the numbers of the standing
+  notifications, which the next run takes over after a crash.
+
+## Packaging
+
 Packaging files for systemd and D-Bus live under `packaging/` and are installed
 by Phonewave's `denial-app-clock` split package in
-`phonewave/image/recipes/denial-apps/PKGBUILD`.
+`phonewave/image/recipes/denial-apps/PKGBUILD`. A device that never suspends
+does without `denial-clock-wake` and its three files.

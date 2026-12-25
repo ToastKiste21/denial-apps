@@ -12,8 +12,8 @@ anchored bottom tab bar with sliding accent pill) and a wide desktop layout
 - **Alarms**: one-shot and repeating weekday alarms, customizable label,
   built-in synthesized tones (Dawn, Chime, Bells, Pulse, Classic) with live
   preview, snooze duration, vibration (`hapticd`), and gradual volume fade-in.
-  Shows the next upcoming alarm countdown and whether hardware `s2idle` wake is
-  armed.
+  Shows the next upcoming alarm countdown, and on a device that sleeps whether
+  hardware `s2idle` wake is armed.
 - **World Clock**: live analog clock face (`canvas`) and digital time with local
   timezone, plus a searchable world city list computed offline from
   `/usr/share/zoneinfo` TZif data (accurate DST transitions without mutating
@@ -23,7 +23,8 @@ anchored bottom tab bar with sliding accent pill) and a wide desktop layout
   `denial-clockd` so they survive closing the window and wake the device from
   `s2idle`.
 - **Stopwatch**: centisecond precision with a 60-second sweep dial and a virtual
-  lap list marking the fastest and slowest splits.
+  lap list marking the fastest and slowest splits. It runs on while the window
+  is closed and over a restart.
 - **Ringing screen**: full-screen Snooze and Dismiss view with breathing rings;
   on Denial mobile, shows above the lock screen while an alarm rings so you can
   snooze or dismiss without unlocking.
@@ -37,7 +38,7 @@ or the device is suspended in `s2idle`:
    user's graphical session (`org.denialwm.Clock1`), persists state in
    `$XDG_STATE_HOME/denial/clock/state.json`, monitors `CLOCK_REALTIME` jumps
    and `timedated` timezone changes, plays alarm audio (`pw-play` / `paplay` /
-   `aplay`), drives `hapticd`, wakes the display via
+   `aplay`) at a volume that is heard, drives `hapticd`, wakes the display via
    `org.freedesktop.ScreenSaver`, and posts urgent notifications.
 2. `denial-clock-wake` runs as a minimal system D-Bus service
    (`org.denialwm.ClockWake1`) with `CAP_WAKE_ALARM`. It arms a Linux
@@ -51,7 +52,22 @@ or the device is suspended in `s2idle`:
 
 On desktop systems where `denial-clock-wake` is not installed, Clock still runs
 fully with `denial-clockd` (auto-spawned beside the binary if not already on
-the session bus) and reports "While awake" on the Alarms banner.
+the session bus). If the system can suspend, by `systemd-logind`'s
+`CanSuspend`, the Alarms banner says "While awake"; one that never suspends
+needs no helper and gets no word about it.
+
+## When something is in the way
+
+- **A restart**, of the service or the device: an alarm up to 15 minutes late
+  still rings, for as long as it would have. A later one leaves a "Missed
+  alarm" notification once the network has set the clock.
+- **Another timezone**: an alarm keeps to the time on the clock.
+- **The clocks change**: a time they show twice rings at the first, a time they
+  leave out as late as it would have been, 02:30 at 03:30.
+- **Do not disturb** does not hold up an alarm: `denial-clockd` plays and
+  vibrates itself, and its notification is urgent.
+- **An encrypted home** is read only after the first unlock, and `denial-clockd`
+  starts with it: until then nothing rings. After it the first point holds.
 
 ## Keyboard shortcuts (desktop)
 
