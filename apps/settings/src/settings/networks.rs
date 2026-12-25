@@ -14,6 +14,7 @@ use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Screen, Settings};
+use crate::catalog;
 use crate::wifi::{self, Address, Manager, Metered, Phase, Security};
 
 /// Where a row's separator starts: after its icon tile.
@@ -225,6 +226,17 @@ impl Settings {
                 hidden.map(|hidden| div().child(self.separator(SEPARATOR)).child(hidden)),
             ),
         );
+        // Only NetworkManager can, and there is nothing to choose where
+        // every network sees a private address anyway.
+        if manager == Manager::NetworkManager && state.default_address != Some(Address::Random) {
+            parts.push(island(&self.look).child(self.setting(
+                &catalog::PRIVATE_ADDRESS,
+                true,
+                true,
+                layer,
+                cx,
+            )));
+        }
         parts
     }
 
@@ -539,7 +551,18 @@ impl Settings {
                     "address",
                     None,
                     "Address",
-                    Some("The hardware address the network sees".into()),
+                    Some(
+                        match (address, state.default_address) {
+                            (Address::Default, Some(Address::Device)) => {
+                                "By default the network sees this phone's own address"
+                            }
+                            (Address::Default, Some(Address::Random)) => {
+                                "By default the network sees a private, made-up address"
+                            }
+                            _ => "The hardware address the network sees",
+                        }
+                        .into(),
+                    ),
                     (false, false),
                 )
                 .child(self.value(ADDRESSES[picked].1))
@@ -649,7 +672,9 @@ impl Settings {
     /// The manager and the device, while there are both.
     pub(super) fn wifi_link(&self) -> Option<(wifi::Link, wifi::Device)> {
         let wifi = &self.wifi;
-        wifi.link.clone().zip(wifi.state.device.clone())
+        let private = self.on(&catalog::PRIVATE_ADDRESS);
+        let link = wifi.link.clone().map(|link| link.with_private(private));
+        link.zip(wifi.state.device.clone())
     }
 
     /// Turns Wi-Fi on or off; the switch moves at once, and back if the

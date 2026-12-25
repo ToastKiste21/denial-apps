@@ -4,6 +4,7 @@
 //! after every change it signals; what the user does goes to it through a
 //! `Link`. Denial's shell chooses between the two the same way.
 
+mod defaults;
 pub mod eap;
 mod iwd;
 mod kernel;
@@ -236,6 +237,9 @@ pub struct State {
     /// The device is an access point itself, for the hotspot, and joins no
     /// network meanwhile.
     pub hosting: bool,
+    /// The hardware address a network sees that has none set. None where
+    /// the manager cannot say.
+    pub default_address: Option<Address>,
     /// None where the hardware cannot be an access point, and under iwd.
     pub hotspot: Option<crate::hotspot::State>,
 }
@@ -382,6 +386,15 @@ impl Link {
             Link::NetworkManager(_) => Manager::NetworkManager,
             Link::Iwd(_) => Manager::Iwd,
         }
+    }
+
+    /// The same way, giving networks it saves from now on a private address
+    /// when `private`. iwd cannot.
+    pub fn with_private(mut self, private: bool) -> Self {
+        if let Link::NetworkManager(nm) = &mut self {
+            nm.private = private;
+        }
+        self
     }
 
     pub async fn set_enabled(&self, on: bool) -> zbus::Result<()> {

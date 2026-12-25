@@ -34,6 +34,11 @@ const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const PROFILES: &str = "org.freedesktop.NetworkManager.Settings";
 const PROFILES_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 
+/// Where a Wi-Fi connection keeps the hardware address its network sees, and
+/// the word for one made up from the connection, the same every time.
+const ADDRESS: &str = "assigned-mac-address";
+const PRIVATE: &str = "stable";
+
 /// NMDeviceWifiCapabilities bits: the hardware can be an access point, and
 /// has 5 GHz.
 const CAN_HOST: u32 = 0x40;
@@ -84,11 +89,20 @@ const RADIO_LIMIT: Duration = Duration::from_secs(15);
 #[derive(Clone)]
 pub struct Nm {
     bus: Connection,
+    /// What a network sees that has no address set, read once: a change
+    /// takes NetworkManager's own restart.
+    default_address: Option<Address>,
+    /// Networks saved from now on see a private address.
+    pub(super) private: bool,
 }
 
 impl Nm {
     pub fn new(bus: Connection) -> Self {
-        Self { bus }
+        Self {
+            bus,
+            default_address: super::defaults::address(),
+            private: false,
+        }
     }
 
     async fn call<B, R>(
@@ -156,6 +170,7 @@ impl Nm {
         let mut state = State {
             enabled: get(manager, "WirelessEnabled").unwrap_or(false),
             blocked: !get(manager, "WirelessHardwareEnabled").unwrap_or(true),
+            default_address: self.default_address,
             saved,
             ..Default::default()
         };
@@ -244,13 +259,16 @@ impl Nm {
                 outcome(states, network.security).await
             }
             None => {
-                let settings = new_connection(
+                let mut settings = new_connection(
                     &network.name,
                     &network.ssid,
                     network.security,
                     password,
                     false,
                 );
+                if self.private {
+                    make_private(settings.entry("802-11-wireless").or_default());
+                }
                 self.add_and_join(settings, device, &network.path, network.security, states)
                     .await
             }
@@ -270,7 +288,10 @@ impl Nm {
         secrets: EapSecrets,
     ) -> Result<(), Failure> {
         let states = self.device_states(device).await.map_err(failed)?;
-        let settings = enterprise_connection(ssid, hidden, eap, secrets);
+        let mut settings = enterprise_connection(ssid, hidden, eap, secrets);
+        if self.private {
+            section(&mut settings, "802-11-wireless").insert(ADDRESS.into(), owned(PRIVATE));
+        }
         let point = network.map_or("/", |network| network.path.as_str());
         self.add_and_join(settings, device, point, Security::Enterprise, states)
             .await
@@ -310,7 +331,10 @@ impl Nm {
         } else {
             Security::Open
         };
-        let settings = new_connection(name, name.as_bytes(), security, password, true);
+        let mut settings = new_connection(name, name.as_bytes(), security, password, true);
+        if self.private {
+            make_private(settings.entry("802-11-wireless").or_default());
+        }
         self.add_and_join(settings, device, "/", security, states)
             .await
     }
@@ -503,11 +527,9 @@ impl Nm {
             // The old byte form would win over the string.
             wireless.remove("cloned-mac-address");
             match address {
-                Address::Default => wireless.remove("assigned-mac-address"),
-                Address::Random => wireless.insert("assigned-mac-address".into(), owned("stable")),
-                Address::Device => {
-                    wireless.insert("assigned-mac-address".into(), owned("permanent"))
-                }
+                Address::Default => wireless.remove(ADDRESS),
+                Address::Random => wireless.insert(ADDRESS.into(), owned(PRIVATE)),
+                Address::Device => wireless.insert(ADDRESS.into(), owned("permanent")),
             };
         })
         .await
@@ -722,6 +744,11 @@ fn new_connection(
         settings.insert("802-11-wireless-security", section);
     }
     settings
+}
+
+/// Gives a new connection's Wi-Fi part a private address.
+fn make_private(wireless: &mut HashMap<&'static str, Value<'static>>) {
+    wireless.insert(ADDRESS, Value::from(PRIVATE));
 }
 
 /// A new 802.1X connection's settings; NetworkManager fills in the rest.
@@ -1018,8 +1045,8 @@ fn saved_network(path: &str, settings: &Settings) -> Option<Saved> {
         Some(2) => Metered::No,
         _ => Metered::Auto,
     };
-    let address = match get::<String>(wireless, "assigned-mac-address").as_deref() {
-        Some("stable" | "random") => Address::Random,
+    let address = match get::<String>(wireless, ADDRESS).as_deref() {
+        Some("stable" | "random" | "stable-ssid") => Address::Random,
         Some("permanent") => Address::Device,
         _ => Address::Default,
     };

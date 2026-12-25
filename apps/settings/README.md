@@ -87,7 +87,12 @@ range; a tap joins one, asking for the password when it takes one, and asks
 again after a wrong one. A saved network's screen has Connect or
 Disconnect, Forget (confirmed), the connection's details, and how it is
 joined: by itself or not, metered, and the hardware address
-(NetworkManager only). Hidden networks are added by name. Enterprise
+(NetworkManager only), with what the phone's default is, read from
+NetworkManager's configuration files, which it does not repeat over D-Bus. A
+switch at the page's end gives networks saved from then on a private
+address (`assigned-mac-address` stable); Settings keeps it itself, so that
+networks already saved, and what a router knows them by, stay as they are.
+Hidden networks are added by name. Enterprise
 (802.1X) networks cannot be joined yet. Changes need polkit's yes, which
 NetworkManager gives the user's seat session: Settings started from Denial
 has it, one started over SSH does not.

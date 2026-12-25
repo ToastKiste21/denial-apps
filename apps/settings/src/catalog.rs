@@ -269,6 +269,16 @@ pub static FINGERPRINT_UNLOCK: Item = item(
 .icon(Icon::Fingerprint)
 .denial("lockScreen.fingerprintUnlock");
 
+/// The switch on the Wi-Fi page that gives networks joined from now on a
+/// private address. Settings keeps it and goes by it when it saves one.
+pub static PRIVATE_ADDRESS: Item = item(
+    "wifi.privateAddress",
+    "Private address for new networks",
+    Kind::Toggle(false),
+)
+.icon(Icon::Private)
+.detail("They see a made-up address in place of this phone's own. Networks already saved stay as they are");
+
 /// The accent colours to pick besides the wallpaper's, as Denial keeps
 /// them: ARGB.
 pub const ACCENTS: [(&str, u32); 6] = [
