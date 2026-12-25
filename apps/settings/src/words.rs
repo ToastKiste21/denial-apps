@@ -5861,15 +5861,15 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Shuffle the digits", "Ziffern mischen"),
     (
         "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower",
-        "Das PIN-Feld zeigt sie jedes Mal in neuer Reihenfolge, auch bei der SIM-PIN. Das erschwert das Abschauen, aber blind tippen geht langsamer",
+        "Die Ziffern stehen jedes Mal an anderer Stelle, auch bei der SIM-PIN. So kann man die PIN schwerer abschauen, aber blind tippen geht langsamer",
     ),
     (
         "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower. Right after the phone starts, the order is still the usual one",
-        "Das PIN-Feld zeigt sie jedes Mal in neuer Reihenfolge, auch bei der SIM-PIN. Das erschwert das Abschauen, aber blind tippen geht langsamer. Direkt nach dem Einschalten gilt noch die normale Reihenfolge",
+        "Die Ziffern stehen jedes Mal an anderer Stelle, auch bei der SIM-PIN. So kann man die PIN schwerer abschauen, aber blind tippen geht langsamer. Direkt nach dem Einschalten gilt noch die normale Reihenfolge",
     ),
     (
         "The screen has no PIN, so this is only for the SIM PIN. The pad shows the digits in a new order each time. That makes the PIN harder to spy on, but typing by feel gets slower",
-        "Der Bildschirm hat keine PIN, das gilt also nur für die SIM-PIN. Das Feld zeigt die Ziffern jedes Mal in neuer Reihenfolge. Das erschwert das Abschauen, aber blind tippen geht langsamer",
+        "Der Bildschirm hat keine PIN, das gilt also nur für die SIM-PIN. Dort stehen die Ziffern jedes Mal an anderer Stelle. So kann man die PIN schwerer abschauen, aber blind tippen geht langsamer",
     ),
     // Accessibility.
     ("Accessibility", "Bedienungshilfen"),

@@ -244,7 +244,7 @@ const WORDS: &[(&str, &str)] = &[
     ("security.pin", "pin ändern, neue pin, change code"),
     (
         "security.shufflePin",
-        "pin, pin-feld, ziffern, zahlen, mischen, gemischt, zufall, zufällig, reihenfolge, sperre, abschauen, pin pad, keypad, digits, scramble, random",
+        "pin, pin-feld, tastenfeld, ziffernblock, ziffern, zahlen, nummern, mischen, gemischt, zufall, zufällig, reihenfolge, sperre, abschauen, pin pad, keypad, digits, scramble, random",
     ),
     (
         "security.fingerprint",
@@ -1163,6 +1163,8 @@ mod tests {
         ("mischen", "security.shufflePin"),
         ("Zufall", "security.shufflePin"),
         ("Sperre", "security.shufflePin"),
+        ("Tastenfeld", "security.shufflePin"),
+        ("Nummern", "security.shufflePin"),
         ("pin", "mobile"),
         ("Umgebungslicht", "display.autoBrightness"),
         ("app löschen", "Installed apps"),
