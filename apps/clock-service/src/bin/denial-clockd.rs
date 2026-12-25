@@ -5,7 +5,7 @@
 //! notifications; and handles Snooze/Dismiss actions.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ use clock_service::{
 };
 use denial_clock::dbus::{
     CLOCK_APP_ID, CLOCK_PATH, CLOCK_SERVICE, ClockWake1Proxy, open_state, save_state, state_path,
+    write_file,
 };
 use denial_clock::model::{
     Alarm, AlarmTone, AlertKind, ClockSnapshot, ClockState, RingingAlert, TimerEntry, WorldCity,
@@ -30,6 +31,7 @@ use denial_clock::schedule::{
 };
 use denial_look::words::{self, fill, tr};
 use futures_lite::{StreamExt, future};
+use serde::{Deserialize, Serialize};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{Connection, fdo};
@@ -69,6 +71,9 @@ trait Notifications {
 
     #[zbus(signal)]
     fn action_invoked(&self, id: u32, action_key: String) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    fn notification_closed(&self, id: u32, reason: u32) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn activation_token(&self, id: u32, activation_token: String) -> zbus::Result<()>;
@@ -275,6 +280,7 @@ enum LoopEvent {
     /// A tone somebody tried has played.
     PreviewOver,
     NotifAction(u32, String),
+    NotifClosed(u32),
     NotifToken(u32, String),
     HapticsRenew,
 }
@@ -294,6 +300,34 @@ struct Look {
     missed: Vec<Missed>,
 }
 
+/// The notifications that stand. They outlive the daemon, and the ringing one
+/// cannot be swiped away: a daemon that comes up after a crash takes them
+/// over instead of leaving a dead one behind.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Standing {
+    /// The unique bus name of the server that numbered them: another one's
+    /// numbers belong to other apps.
+    server: String,
+    /// The ringing one, and the alert it is about.
+    ringing: Option<(u32, String, AlertKind)>,
+    /// The quiet ones of snoozed alarms, by alarm.
+    snoozed: HashMap<String, u32>,
+}
+
+impl Standing {
+    /// What a daemon before this one left at `server`.
+    fn left_at(file: &Path, server: &str) -> Self {
+        std::fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
+            .filter(|standing| !server.is_empty() && standing.server == server)
+            .unwrap_or_else(|| Self {
+                server: server.to_owned(),
+                ..Self::default()
+            })
+    }
+}
+
 struct Daemon {
     path: PathBuf,
     state: ClockState,
@@ -304,10 +338,9 @@ struct Daemon {
     /// Timers and snoozed alarms that began in this run. They count a length
     /// of time: when somebody sets the clock, their ends move with it.
     counting: HashSet<String>,
-    /// Tracks active ringing notification id and the alert id it belongs to.
-    ringing_notif: Option<(u32, String, AlertKind)>,
-    /// Tracks quiet snoozed notifications `(alarm_id -> notif_id)`.
-    snooze_notifs: HashMap<String, u32>,
+    standing: Standing,
+    /// Where `standing` is noted, for as long as the login lasts.
+    standing_file: PathBuf,
     /// Last activation token received from notifications.
     activation_token: Option<(u32, String)>,
     /// Whether `denial-clock-wake` currently reports `CLOCK_REALTIME_ALARM` ready.
@@ -331,7 +364,7 @@ struct Daemon {
 impl Daemon {
     fn new(preview_over: impl Fn() + Send + 'static) -> Self {
         let path = state_path();
-        let tones = std::env::var_os("XDG_RUNTIME_DIR")
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute())
             .unwrap_or_else(std::env::temp_dir)
@@ -347,8 +380,6 @@ impl Daemon {
             wall_ahead_ms: wall_ahead_of_boot_ms(),
             looked_at: 0,
             counting: HashSet::new(),
-            ringing_notif: None,
-            snooze_notifs: HashMap::new(),
             activation_token: None,
             s2idle_wake_available: false,
             sleeps: false,
@@ -356,7 +387,9 @@ impl Daemon {
             screensaver_cookie: None,
             haptic_playing: None,
             audio_ringing_key: None,
-            player: Player::start(tones, level, preview_over),
+            standing: Standing::default(),
+            standing_file: runtime.join("notifications.json"),
+            player: Player::start(runtime, level, preview_over),
             paused: Vec::new(),
             next_id_seq: (now_epoch_ms() as u64) & 0xFFFF_FFFF,
         }
@@ -365,6 +398,15 @@ impl Daemon {
     fn alloc_id(&mut self, prefix: &str) -> String {
         self.next_id_seq = self.next_id_seq.wrapping_add(1);
         format!("{prefix}-{:x}", self.next_id_seq)
+    }
+
+    fn note_standing(&self) {
+        let noted = serde_json::to_vec(&self.standing)
+            .map_err(std::io::Error::from)
+            .and_then(|json| write_file(&self.standing_file, &json));
+        if let Err(error) = noted {
+            eprintln!("denial-clockd: noting the notifications: {error}");
+        }
     }
 
     fn persist(&self) {
@@ -708,6 +750,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             });
         });
         let tx = ext_tx.clone();
+        let notifs_closed = notifs.clone();
+        std::thread::spawn(move || {
+            future::block_on(async move {
+                let Ok(mut closed) = notifs_closed.receive_notification_closed().await else {
+                    return;
+                };
+                while let Some(sig) = closed.next().await {
+                    if let Ok(args) = sig.args() {
+                        let _ = tx.send(LoopEvent::NotifClosed(*args.id())).await;
+                    }
+                }
+            });
+        });
+        let tx = ext_tx.clone();
         std::thread::spawn(move || {
             future::block_on(async move {
                 let Ok(mut tokens) = notifs.receive_activation_token().await else {
@@ -808,6 +864,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = Daemon::new(move || {
         let _ = preview_over.try_send(LoopEvent::PreviewOver);
     });
+    let server = async {
+        let bus = fdo::DBusProxy::new(&session).await.ok()?;
+        let name = "org.freedesktop.Notifications".try_into().ok()?;
+        bus.get_name_owner(name).await.ok()
+    }
+    .await
+    .map(|owner| owner.to_string())
+    .unwrap_or_default();
+    daemon.standing = Standing::left_at(&daemon.standing_file, &server);
     daemon.sleeps = can_sleep(system.as_ref()).await;
     let iface_ref = session
         .object_server()
@@ -868,6 +933,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 broadcast = true;
                 // What rang when the last run ended rings on.
                 launch_ringing_ui |= !daemon.state.ringing.is_empty();
+                let over: Vec<String> = daemon
+                    .standing
+                    .snoozed
+                    .keys()
+                    .filter(|id| {
+                        !daemon
+                            .state
+                            .alarms
+                            .iter()
+                            .any(|a| a.id == **id && a.snoozed_until.is_some())
+                    })
+                    .cloned()
+                    .collect();
+                for id in over {
+                    close_snooze_notif(&mut daemon, &id, notifications.as_ref()).await;
+                }
             }
             LoopEvent::Cmd(Cmd::GetState(reply)) => {
                 let _ = reply.send(daemon.snapshot_json()).await;
@@ -1091,6 +1172,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     media::resume(&session, &std::mem::take(&mut daemon.paused)).await;
                 }
             }
+            LoopEvent::NotifClosed(id) => {
+                // Opening Clock from it closes it, and over the lock screen
+                // Clock shows only while it stands. It comes back quietly.
+                let ringing = daemon.standing.ringing.take_if(|(of, ..)| *of == id);
+                if let Some((_, alert_id, _)) = ringing
+                    && let Some(alert) = daemon.state.ringing.iter().find(|r| r.id == alert_id)
+                {
+                    let alert = alert.clone();
+                    post_ringing_notif(&mut daemon, &alert, false, notifications.as_ref()).await;
+                }
+            }
             LoopEvent::NotifToken(id, token) => {
                 daemon.activation_token = Some((id, token));
             }
@@ -1101,7 +1193,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .filter(|(of, _)| *of == id)
                     .map(|(_, tok)| tok);
                 if let Some((_, alert_id, kind)) = daemon
-                    .ringing_notif
+                    .standing
+                    .ringing
                     .as_ref()
                     .filter(|(nid, _, _)| *nid == id)
                     .cloned()
@@ -1125,7 +1218,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         _ => {}
                     }
                 } else if let Some(alarm_id) = daemon
-                    .snooze_notifs
+                    .standing
+                    .snoozed
                     .iter()
                     .find_map(|(aid, &nid)| (nid == id).then(|| aid.clone()))
                 {
@@ -1326,12 +1420,13 @@ async fn reconcile_ringing(
         // 4. Post / refresh the urgent ringing notification (`category = "alarm.ringing"`).
         let needs_post = newly_ringing
             || daemon
-                .ringing_notif
+                .standing
+                .ringing
                 .as_ref()
                 .is_none_or(|(_, aid, _)| *aid != alert.id);
         if needs_post {
             close_snooze_notif(daemon, &alert.id, notifications).await;
-            post_ringing_notif(daemon, &alert, notifications).await;
+            post_ringing_notif(daemon, &alert, true, notifications).await;
         }
         // 5. Launch Clock over the lock screen when locked on mobile.
         if newly_ringing && session_locked(system).await {
@@ -1357,10 +1452,11 @@ async fn reconcile_ringing(
         if let Some(wake) = wake {
             let _ = wake.set_ringing(false).await;
         }
-        if let Some((nid, _, _)) = daemon.ringing_notif.take()
-            && let Some(notifs) = notifications
-        {
-            let _ = notifs.close_notification(nid).await;
+        if let Some((nid, _, _)) = daemon.standing.ringing.take() {
+            daemon.note_standing();
+            if let Some(notifs) = notifications {
+                let _ = notifs.close_notification(nid).await;
+            }
         }
     }
 }
@@ -1386,6 +1482,7 @@ async fn start_haptic_ring(haptics: Option<&Haptics1Proxy<'_>>) -> Option<(u64, 
 async fn post_ringing_notif(
     daemon: &mut Daemon,
     alert: &RingingAlert,
+    with_banner: bool,
     notifications: Option<&NotificationsProxy<'_>>,
 ) {
     let Some(notifs) = notifications else {
@@ -1427,12 +1524,16 @@ async fn post_ringing_notif(
             ],
         ),
     };
-    let replaces = daemon.ringing_notif.as_ref().map_or(0, |(nid, _, _)| *nid);
+    let replaces = daemon
+        .standing
+        .ringing
+        .as_ref()
+        .map_or(0, |(nid, _, _)| *nid);
     let hints = HashMap::from([
         ("desktop-entry", Value::from(CLOCK_APP_ID)),
         ("category", Value::from("alarm.ringing")),
         ("urgency", Value::from(2u8)),
-        ("x-denial-alert", Value::from(true)),
+        ("x-denial-alert", Value::from(with_banner)),
         ("x-denial-clearable", Value::from(false)),
         // The daemon plays the alarm itself.
         ("suppress-sound", Value::from(true)),
@@ -1452,7 +1553,8 @@ async fn post_ringing_notif(
         )
         .await
     {
-        daemon.ringing_notif = Some((nid, alert.id.clone(), alert.kind));
+        daemon.standing.ringing = Some((nid, alert.id.clone(), alert.kind));
+        daemon.note_standing();
     }
 }
 
@@ -1475,7 +1577,7 @@ async fn post_snooze_notif(
     } else {
         format!("{label} · {snoozed}")
     };
-    let replaces = daemon.snooze_notifs.get(&alarm_id).copied().unwrap_or(0);
+    let replaces = daemon.standing.snoozed.get(&alarm_id).copied().unwrap_or(0);
     let hints = HashMap::from([
         ("desktop-entry", Value::from(CLOCK_APP_ID)),
         ("category", Value::from("alarm")),
@@ -1495,7 +1597,8 @@ async fn post_snooze_notif(
         )
         .await
     {
-        daemon.snooze_notifs.insert(alarm_id, nid);
+        daemon.standing.snoozed.insert(alarm_id, nid);
+        daemon.note_standing();
     }
 }
 
@@ -1504,10 +1607,11 @@ async fn close_snooze_notif(
     alarm_id: &str,
     notifications: Option<&NotificationsProxy<'_>>,
 ) {
-    if let Some(nid) = daemon.snooze_notifs.remove(alarm_id)
-        && let Some(notifs) = notifications
-    {
-        let _ = notifs.close_notification(nid).await;
+    if let Some(nid) = daemon.standing.snoozed.remove(alarm_id) {
+        daemon.note_standing();
+        if let Some(notifs) = notifications {
+            let _ = notifs.close_notification(nid).await;
+        }
     }
 }
 
@@ -1643,8 +1747,8 @@ mod tests {
             wall_ahead_ms: wall_ahead_of_boot_ms(),
             looked_at: 0,
             counting: HashSet::new(),
-            ringing_notif: None,
-            snooze_notifs: HashMap::new(),
+            standing: Standing::default(),
+            standing_file: path.with_file_name("notifications.json"),
             activation_token: None,
             s2idle_wake_available: false,
             sleeps: false,
@@ -1845,6 +1949,25 @@ mod tests {
         assert_eq!(d.state.timers[0].end_epoch_ms, Some(now_ms + 4_200_000));
         assert_eq!(d.state.timers[1].end_epoch_ms, Some(now_ms + 600_000));
         assert_eq!(d.state.alarms[0], alarm);
+        done(d);
+    }
+
+    /// Notifications of the last run are taken over from the same server
+    /// only: a new one has given their numbers to others.
+    #[test]
+    fn notifications_are_taken_over_from_the_same_server() {
+        let mut d = test_daemon();
+        d.standing = Standing::left_at(&d.standing_file, ":1.5");
+        assert_eq!(d.standing.ringing, None);
+        d.standing.ringing = Some((7, "a1".into(), AlertKind::Alarm));
+        d.standing.snoozed.insert("a2".into(), 8);
+        d.note_standing();
+        assert_eq!(Standing::left_at(&d.standing_file, ":1.5"), d.standing);
+        for other in [":1.9", ""] {
+            let taken = Standing::left_at(&d.standing_file, other);
+            assert_eq!(taken.ringing, None);
+            assert!(taken.snoozed.is_empty());
+        }
         done(d);
     }
 
