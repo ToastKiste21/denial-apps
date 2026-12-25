@@ -485,6 +485,9 @@ test binary over and run it as root:
 - `reads_bluez` prints what BlueZ reports; it runs on any machine with
   BlueZ and changes nothing.
 - `reads_upower` prints the battery as UPower reports it.
+- `runs_the_hotspot` starts the hotspot for `$HOTSPOT_TEST` seconds, checks
+  what Settings shows meanwhile, stops it and waits for the network the
+  phone was on to come back.
 - `reads_facts` prints what About reads from the kernel; it runs on any
   machine.
 - `reads_denial` prints the panel, its brightness, the display settings and

@@ -871,3 +871,58 @@ fn leaves_and_rejoins() {
     assert_eq!(current.phase, Some(Phase::Connected));
     println!("{current:#?}");
 }
+
+/// Runs the hotspot for `$HOTSPOT_TEST` seconds, on a phone, and waits for
+/// the network it was on to come back: `HOTSPOT_TEST=30 cargo test --
+/// --ignored --nocapture runs_the_hotspot`. Without a hotspot set up it
+/// makes one with `$HOTSPOT_PASSWORD` and forgets it after.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn runs_the_hotspot() {
+    use crate::hotspot::{Band, Phase as Hosting, Setup};
+    use futures_lite::future::block_on as block;
+    let seconds = std::env::var("HOTSPOT_TEST").expect("HOTSPOT_TEST");
+    let (link, state) = read_system(Duration::from_secs(2));
+    let (link, state) = (link.unwrap(), state.unwrap());
+    let (nm, device) = (link.hosts().unwrap(), state.device.clone().unwrap());
+    let before = state.current.map(|current| current.ssid);
+    let hotspot = state
+        .hotspot
+        .expect("the hardware cannot be an access point");
+    let made = hotspot.saved.is_none();
+    let id = match &hotspot.saved {
+        Some(saved) => saved.id.clone(),
+        None => block(nm.add_hotspot(&Setup {
+            name: "Hotspot-Test".into(),
+            password: std::env::var("HOTSPOT_PASSWORD").expect("HOTSPOT_PASSWORD"),
+            band: Band::Two,
+        }))
+        .unwrap(),
+    };
+    let started = std::time::Instant::now();
+    assert_eq!(block(nm.start_hotspot(&id, &device)), Ok(()));
+    println!("on after {:?}", started.elapsed());
+    let (_, state) = read_system(Duration::from_secs(1));
+    let state = state.unwrap();
+    let hotspot = state.hotspot.unwrap();
+    assert!(state.hosting && state.networks.is_empty() && state.current.is_none());
+    assert_eq!(hotspot.phase, Some(Hosting::On));
+    assert!(state.saved.iter().all(|saved| saved.id != id));
+    assert!(block(nm.password(&id)).unwrap().is_some());
+    std::thread::sleep(Duration::from_secs(seconds.parse().unwrap()));
+    println!("guests: {:?}", crate::hotspot::guests(&hotspot.interface));
+    block(nm.stop_hotspot(&hotspot.active.unwrap())).unwrap();
+    let stopped = std::time::Instant::now();
+    let back = (0..20).find_map(|_| {
+        let (_, state) = read_system(Duration::from_secs(2));
+        let state = state.unwrap();
+        assert!(!state.hosting);
+        (state.current).filter(|current| current.phase == Some(Phase::Connected))
+    });
+    println!("back on a network after {:?}", stopped.elapsed());
+    if made {
+        block(nm.forget(&id)).unwrap();
+    }
+    assert_eq!(back.map(|current| current.ssid), before);
+}
