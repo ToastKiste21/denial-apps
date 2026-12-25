@@ -29,6 +29,10 @@ const RETRY: Duration = Duration::from_secs(2);
 /// How often to make sure discovery runs while devices are shown: it stops
 /// when the adapter does.
 pub const REDISCOVER: Duration = Duration::from_secs(10);
+/// How long the phone stays visible at most, in seconds, where BlueZ is set
+/// to never end it, or much later: BlueZ's own default.
+const VISIBLE_FOR: u32 = 180;
+const VISIBLE_LONGEST: u32 = 600;
 
 /// What a device is, from the icon name BlueZ gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +101,20 @@ pub struct Adapter {
     /// Off by rfkill: airplane mode or a switch.
     pub blocked: bool,
     pub discovering: bool,
+    /// Devices it is not paired with see it when they look around.
+    pub visible: bool,
+    /// BlueZ ends that after so many seconds; 0 for never.
+    timeout: u32,
+}
+
+impl Adapter {
+    /// How long the phone would stay visible, or stays, in seconds.
+    pub fn visible_for(&self) -> u32 {
+        match self.timeout {
+            1..=VISIBLE_LONGEST => self.timeout,
+            _ => VISIBLE_FOR,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -124,6 +142,8 @@ impl State {
                 powered: get(Some(props), "Powered").unwrap_or(false),
                 blocked: power.as_deref() == Some("off-blocked"),
                 discovering: get(Some(props), "Discovering").unwrap_or(false),
+                visible: get(Some(props), "Discoverable").unwrap_or(false),
+                timeout: get(Some(props), "DiscoverableTimeout").unwrap_or(0),
             })
         });
         let Some(adapter) = adapter else {
@@ -369,6 +389,23 @@ impl Link {
         self.set(&adapter.path, ADAPTER, "Powered", on.into()).await
     }
 
+    /// Lets every device nearby see the phone for `Adapter::visible_for`,
+    /// or no more. BlueZ ends it by itself, whether Settings runs or not.
+    pub async fn set_visible(&self, adapter: &Adapter, on: bool) -> zbus::Result<()> {
+        if on && adapter.timeout != adapter.visible_for() {
+            let seconds = adapter.visible_for();
+            self.set(
+                &adapter.path,
+                ADAPTER,
+                "DiscoverableTimeout",
+                seconds.into(),
+            )
+            .await?;
+        }
+        self.set(&adapter.path, ADAPTER, "Discoverable", on.into())
+            .await
+    }
+
     /// Renames the phone as other devices see it.
     pub async fn set_name(&self, adapter: &Adapter, name: &str) -> zbus::Result<()> {
         self.set(&adapter.path, ADAPTER, "Alias", name.into()).await
@@ -504,6 +541,25 @@ async fn follow_bluez(
             .await
             .is_some()
         {}
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn visibility_always_ends() {
+    let mut adapter = Adapter {
+        path: String::new(),
+        name: String::new(),
+        address: String::new(),
+        powered: true,
+        blocked: false,
+        discovering: false,
+        visible: false,
+        timeout: 180,
+    };
+    for (set, lasts) in [(180, 180), (60, 60), (600, 600), (0, 180), (86_400, 180)] {
+        adapter.timeout = set;
+        assert_eq!(adapter.visible_for(), lasts, "{set}");
     }
 }
 

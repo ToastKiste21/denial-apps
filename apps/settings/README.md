@@ -152,7 +152,9 @@ Permissions page.
 
 Bluetooth is real as well (`src/bluetooth.rs`, `src/settings/devices.rs`),
 through BlueZ (`org.bluez`). The page has the switch, the phone's name
-(renamed in a dialog), the paired devices (a tap connects or disconnects
+(renamed in a dialog), whether devices it is not paired with see it (BlueZ's
+`Discoverable`, for the few minutes `DiscoverableTimeout` says, never
+without an end), the paired devices (a tap connects or disconnects
 one, its gear opens it) and the named devices nearby (a tap pairs, trusts
 and connects). Discovery runs while a Bluetooth screen is shown and stops
 after; the phone is not made visible to others. A paired device's screen

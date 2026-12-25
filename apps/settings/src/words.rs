@@ -1655,6 +1655,16 @@ pub static CHINESE: &[(&str, &str)] = &[
         "NetworkManager keeps no password for it",
         "NetworkManager 没有保存它的密码",
     ),
+    // Seen by other Bluetooth devices.
+    ("Visible to others", "对其他设备可见"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "持续 {minutes} 分钟，然后自动关闭",
+    ),
+    (
+        "Only paired devices find this phone. Turn it on to pair from a car",
+        "只有已配对的设备能找到这部手机。若要从汽车等设备发起配对，请打开",
+    ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4799,6 +4809,16 @@ pub static GERMAN: &[(&str, &str)] = &[
         "NetworkManager keeps no password for it",
         "NetworkManager hat dafür kein Passwort gespeichert",
     ),
+    // Seen by other Bluetooth devices.
+    ("Visible to others", "Für andere sichtbar"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "Für {minutes} Minuten, dann geht es von selbst aus",
+    ),
+    (
+        "Only paired devices find this phone. Turn it on to pair from a car",
+        "Nur gekoppelte Geräte finden dieses Handy. Einschalten, um zum Beispiel vom Auto aus zu koppeln",
+    ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),
     ("Needed by {plugins}", "Benötigt von {plugins}"),
@@ -5800,6 +5820,10 @@ pub static GERMAN_ONE: &[(&str, &str)] = &[
     ("{count} networks", "{count} Netzwerk"),
     ("{count} devices connected", "{count} Gerät verbunden"),
     ("{count} minutes", "{count} Minute"),
+    (
+        "For {minutes} minutes, then it goes off by itself",
+        "Für {minutes} Minute, dann geht es von selbst aus",
+    ),
     ("{count} seconds", "{count} Sekunde"),
     ("{count} cores", "{count} Kern"),
     ("{days} days", "{days} Tag"),
