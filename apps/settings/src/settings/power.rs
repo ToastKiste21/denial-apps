@@ -67,6 +67,7 @@ impl Settings {
             (true, true),
         );
         let mut parts = vec![island(&self.look).child(level)];
+        parts.extend(self.flow_island(battery));
 
         let mut details: Vec<(&str, String)> = Vec::new();
         if let Some(health) = battery.health {
@@ -77,13 +78,6 @@ impl Settings {
         }
         if let Some(celsius) = battery.temperature {
             details.push(("Temperature", numeral(format!("{celsius:.1} °C"))));
-        }
-        if battery.power > 0.0 {
-            let title = match battery.charge {
-                Charge::Charging => "Charging at",
-                _ => "Using",
-            };
-            details.push((title, numeral(format!("{:.2} W", battery.power))));
         }
         if !details.is_empty() {
             parts.push(self.chip_row("Battery"));

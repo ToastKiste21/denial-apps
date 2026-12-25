@@ -28,6 +28,7 @@ mod presence;
 mod props;
 mod push;
 mod settings;
+mod supply;
 mod values;
 mod wallhaven;
 mod wallpaper;

@@ -166,7 +166,14 @@ Battery is real (`src/battery.rs`, `src/settings/power.rs`), through UPower
 that report the energy they hold when full count, so a firmware battery
 that reports a level and nothing else is left out. The page has the level
 and what the battery is doing (charging and until when, or the time left),
-then its health, charge cycles, temperature and power.
+then its health, charge cycles and temperature. Between them stands what
+goes on right now (`src/supply.rs`, `src/settings/flow.rs`): the watts into
+the battery and whether that is slow, normal or fast (under 5 W, from 20 W,
+as Android has it; not above 80%, where every battery slows down), or the
+watts used, and what the phone is plugged into. The watts are UPower's where
+it has a rate; beside a gauge that gives only current and voltage it says 0
+forever, and the page multiplies the two from `/sys/class/power_supply`
+itself, read every two seconds while it shows, as a mean of five readings.
 
 About phone is real (`src/about.rs`, `src/settings/phone.rs`): the model
 and Denial's version (deniald's `denial.version`) at the top, then the
