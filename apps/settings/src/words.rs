@@ -296,6 +296,10 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Volume", "音量"),
     ("Media", "媒体"),
     ("Apps, ringtones, alarms and other playback", "应用、铃声、闹钟和其他播放声音"),
+    (
+        "Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too",
+        "应用、铃声和其他播放声音。音量调低时，“时钟”应用的闹钟仍能听到",
+    ),
     ("In-call volume", "通话音量"),
     ("Could not change in-call volume", "无法更改通话音量"),
     ("Calls", "通话"),
@@ -2953,6 +2957,10 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Apps, ringtones, alarms and other playback",
         "Apps, Klingeltöne, Wecker und andere Wiedergabe",
+    ),
+    (
+        "Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too",
+        "Apps, Klingeltöne und andere Wiedergabe. Den Wecker der App „Uhr“ hörst du auch, wenn es leise gestellt ist",
     ),
     ("In-call volume", "Anruflautstärke"),
     (

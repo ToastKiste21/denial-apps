@@ -17,6 +17,7 @@ use crate::country;
 use crate::denial::{self, Refusal};
 use crate::fingerprint::{self, Opened};
 use crate::lock::{self, Outcome};
+use crate::presence::Presence;
 use crate::wallpaper;
 
 /// The manual's steps to encrypt a phone's data, in each language it has.
@@ -27,6 +28,9 @@ const ENCRYPT_MANUAL_CHINESE: &str =
 
 /// The media slider's key while the finger holds it.
 const MEDIA: &str = "sound.media";
+
+/// The daemon of the app Clock.
+static CLOCK: Presence = Presence::new("/usr/lib/denial-apps/denial-clockd");
 
 /// A setting's name, already in the app's language, inside a sentence: in
 /// small letters, but German keeps the capitals of its nouns.
@@ -355,6 +359,10 @@ impl Settings {
         }
         if item.key == "display.nightLight" && self.tints_on_gpu() {
             return Some("Takes blue out of the picture. Uses more battery here, because the graphics chip tints every frame".into());
+        }
+        // The clock's daemon turns the volume up while an alarm rings.
+        if item.key == "sound.media" && CLOCK.get() {
+            return Some("Apps, ringtones and other playback. An alarm of the app Clock is heard when this is low, too".into());
         }
         if item.key == "privacy.reveal"
             && let Some(why) = self.letters_held()
