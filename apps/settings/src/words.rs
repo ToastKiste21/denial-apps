@@ -1577,7 +1577,6 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("The modem was stopped", "调制解调器已停止"),
     // The battery right now.
     ("Right now", "此刻"),
-    ("Into the battery", "充入电池"),
     ("Charges slowly", "充电较慢"),
     ("Charges normally", "正常充电"),
     ("Charges fast", "快速充电"),
@@ -4880,7 +4879,6 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("The modem was stopped", "Das Modem wurde angehalten"),
     // The battery right now.
     ("Right now", "Im Moment"),
-    ("Into the battery", "In den Akku"),
     ("Charges slowly", "Lädt langsam"),
     ("Charges normally", "Lädt normal"),
     ("Charges fast", "Lädt schnell"),

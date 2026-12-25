@@ -112,11 +112,11 @@ impl Settings {
             let (title, detail) = match (charging, supply::pace(measured)) {
                 (false, _) => ("Using", None),
                 (true, _) if battery.level >= LAST_PART => {
-                    ("Into the battery", Some("The last part always goes slower"))
+                    ("Charging at", Some("The last part always goes slower"))
                 }
-                (true, Pace::Slow) => ("Into the battery", Some("Charges slowly")),
-                (true, Pace::Normal) => ("Into the battery", Some("Charges normally")),
-                (true, Pace::Fast) => ("Into the battery", Some("Charges fast")),
+                (true, Pace::Slow) => ("Charging at", Some("Charges slowly")),
+                (true, Pace::Normal) => ("Charging at", Some("Charges normally")),
+                (true, Pace::Fast) => ("Charging at", Some("Charges fast")),
             };
             // A battery that neither takes nor gives has no use of its own
             // to show.

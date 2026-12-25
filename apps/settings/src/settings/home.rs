@@ -225,7 +225,7 @@ impl Settings {
             ("battery", "Temperature") => {
                 battery.is_some_and(|battery| battery.temperature.is_some())
             }
-            ("battery", "Into the battery") => {
+            ("battery", "Charging at") => {
                 battery.is_some_and(|battery| battery.charge == Charge::Charging)
             }
             ("battery", "Using") => {

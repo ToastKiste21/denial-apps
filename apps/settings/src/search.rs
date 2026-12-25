@@ -564,8 +564,8 @@ pub static ROWS: &[Row] = &[
     ),
     row(
         "battery",
-        "Into the battery",
-        "ladeleistung, watt, lädt langsam, schnellladen, schnell laden, charging speed",
+        "Charging at",
+        "watt, lädt langsam, schnellladen, schnell laden, charging speed",
     ),
     row(
         "battery",
@@ -1111,7 +1111,7 @@ mod tests {
         ("Auto koppeln", "Visible to others"),
         ("Internet teilen", "hotspot"),
         ("Hotspot Passwort", "Password"),
-        ("schnell laden", "Into the battery"),
+        ("schnell laden", "Charging at"),
         ("Ladegerät", "Plugged into"),
         ("Schutzsperre", "Modem lock"),
         ("Neustart", "Power off and restart"),
