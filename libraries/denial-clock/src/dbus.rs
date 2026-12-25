@@ -100,6 +100,25 @@ pub fn load_state(path: &Path) -> ClockState {
     }
 }
 
+/// `load_state` for `denial-clockd`, which writes the file again: one it
+/// cannot read stays beside it as `state.json.broken`.
+pub fn open_state(path: &Path) -> ClockState {
+    if let Ok(bytes) = std::fs::read(path)
+        && let Err(error) = serde_json::from_slice::<ClockState>(&bytes)
+    {
+        let kept = path.with_extension("json.broken");
+        eprintln!(
+            "denial-clockd: {} is unreadable, starting empty: {error}; kept as {}",
+            path.display(),
+            kept.display()
+        );
+        if let Err(error) = std::fs::copy(path, &kept) {
+            eprintln!("denial-clockd: keeping it: {error}");
+        }
+    }
+    load_state(path)
+}
+
 pub fn save_state(path: &Path, state: &ClockState) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

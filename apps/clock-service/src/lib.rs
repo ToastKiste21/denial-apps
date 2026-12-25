@@ -135,3 +135,29 @@ pub async fn wait_timerfd(timer: &Async<OwnedFd>) -> io::Result<()> {
         }
     }
 }
+
+/// Milliseconds by which the wall clock is ahead of the time since boot. It
+/// drifts by a hair as the network trims the clock, and leaps when somebody
+/// sets it.
+pub fn wall_ahead_of_boot_ms() -> i64 {
+    let read = |clock: libc::clockid_t| {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: time is a valid timespec on the stack.
+        unsafe { libc::clock_gettime(clock, &mut time) };
+        time.tv_sec * 1000 + time.tv_nsec / 1_000_000
+    };
+    read(libc::CLOCK_REALTIME) - read(libc::CLOCK_BOOTTIME)
+}
+
+/// Whether the network has set the clock since boot: until then it shows
+/// what the hardware clock kept, which may be wrong.
+pub fn clock_is_set() -> bool {
+    // SAFETY: with no modes set, adjtimex only fills in the zeroed timex.
+    unsafe {
+        let mut state: libc::timex = std::mem::zeroed();
+        libc::adjtimex(&mut state) >= 0 && state.status & libc::STA_UNSYNC == 0
+    }
+}

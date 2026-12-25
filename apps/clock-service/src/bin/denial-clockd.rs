@@ -13,29 +13,32 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
 use clock_service::{
-    arm_abs_ns, create_clock_jump_watch, create_timerfd, rearm_clock_jump_watch, wait_timerfd,
+    arm_abs_ns, clock_is_set, create_clock_jump_watch, create_timerfd, rearm_clock_jump_watch,
+    wait_timerfd, wall_ahead_of_boot_ms,
 };
 use denial_clock::audio::synthesize_wav;
 use denial_clock::dbus::{
-    CLOCK_APP_ID, CLOCK_PATH, CLOCK_SERVICE, ClockWake1Proxy, load_state, save_state, state_path,
+    CLOCK_APP_ID, CLOCK_PATH, CLOCK_SERVICE, ClockWake1Proxy, open_state, save_state, state_path,
 };
 use denial_clock::model::{
     Alarm, AlarmTone, AlertKind, ClockSnapshot, ClockState, RingingAlert, TimerEntry, WorldCity,
 };
 use denial_clock::schedule::{
-    earliest_wake_epoch, format_duration_ms, format_time, next_alarm_fire, next_upcoming_alarm,
-    now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
+    Due, RING_SECS, alarm_due, earliest_wake_epoch, format_duration_ms, format_time,
+    next_alarm_fire, next_upcoming_alarm, now_epoch_ms, now_epoch_secs,
+    read_twenty_four_hour_clock, read_vibration_strength,
 };
 use futures_lite::{StreamExt, future};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{Connection, fdo};
 
-/// Automatically silence an unanswered alarm after 15 minutes so a forgotten
-/// alarm never drains the battery.
-const AUTO_SILENCE_SECS: i64 = 15 * 60;
-/// Catch up an alarm that fired up to 5 minutes ago (e.g. slight wake latency).
-const FIRE_GRACE_SECS: i64 = 5 * 60;
+/// Alarms are looked over at least this often, whatever moved the clock or
+/// the timezone without a word.
+const LOOK_SECS: i64 = 10 * 60;
+/// The wall clock was set when it moves this much against the time since
+/// boot from one look to the next; less is the network trimming it.
+const CLOCK_LEAP_MS: i64 = 1000;
 /// Vibration pattern chunk duration (~28 s, under hapticd's 30 s limit).
 const HAPTIC_BEATS: u32 = 14;
 
@@ -457,6 +460,8 @@ impl ClockInterface {
 }
 
 enum LoopEvent {
+    /// The daemon came up, for the first time or after a crash.
+    Started,
     Cmd(Cmd),
     TimerTick,
     ClockJumped,
@@ -467,13 +472,31 @@ enum LoopEvent {
     HapticsRenew,
 }
 
+/// An alarm or timer nobody answered, or that came while nothing could ring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Missed {
+    kind: AlertKind,
+    text: String,
+}
+
+/// What a look at the alarms and timers found.
+#[derive(Default)]
+struct Look {
+    changed: bool,
+    newly_ringing: bool,
+    missed: Vec<Missed>,
+}
+
 struct Daemon {
     path: PathBuf,
     state: ClockState,
-    ringing: Vec<RingingAlert>,
-    /// Tracks `(alarm_id -> scheduled_epoch)` already fired to prevent duplicate
-    /// triggers within the same minute.
-    last_fired: HashMap<String, i64>,
+    /// `wall_ahead_of_boot_ms` at the last look.
+    wall_ahead_ms: i64,
+    /// When the last look was, in UTC Unix seconds.
+    looked_at: i64,
+    /// Timers and snoozed alarms that began in this run. They count a length
+    /// of time: when somebody sets the clock, their ends move with it.
+    counting: HashSet<String>,
     /// Tracks active ringing notification id and the alert id it belongs to.
     ringing_notif: Option<(u32, String, AlertKind)>,
     /// Tracks quiet snoozed notifications `(alarm_id -> notif_id)`.
@@ -497,15 +520,16 @@ struct Daemon {
 impl Daemon {
     fn new() -> Self {
         let path = state_path();
-        let mut state = load_state(&path);
+        let mut state = open_state(&path);
         for alarm in &mut state.alarms {
             alarm.normalize();
         }
         Self {
             path,
             state,
-            ringing: Vec::new(),
-            last_fired: HashMap::new(),
+            wall_ahead_ms: wall_ahead_of_boot_ms(),
+            looked_at: 0,
+            counting: HashSet::new(),
             ringing_notif: None,
             snooze_notifs: HashMap::new(),
             activation_token: None,
@@ -532,6 +556,7 @@ impl Daemon {
 
     fn active_alarms_for_schedule(&self) -> Vec<Alarm> {
         let ringing_alarms: HashSet<&str> = self
+            .state
             .ringing
             .iter()
             .filter(|r| r.kind == AlertKind::Alarm)
@@ -552,7 +577,7 @@ impl Daemon {
         ClockSnapshot {
             alarms: self.state.alarms.clone(),
             timers: self.state.timers.clone(),
-            ringing: self.ringing.clone(),
+            ringing: self.state.ringing.clone(),
             cities: self.state.cities.clone(),
             s2idle_wake_available: self.s2idle_wake_available,
             next_wake_epoch: self.next_wake_epoch,
@@ -571,139 +596,173 @@ impl Daemon {
             .sort_by_key(|a| (a.hour, a.minute, a.id.clone()));
     }
 
-    /// Evaluates due alarms, due timers, and auto-silence timeouts.
-    /// Returns `(changed, newly_ringing, auto_silenced_labels)`.
-    fn tick_due(&mut self) -> (bool, bool, Vec<String>) {
-        let now = now_epoch_secs();
-        let now_ms = now_epoch_ms();
-        let mut changed = false;
-        let mut newly_ringing = false;
-        let mut missed = Vec::new();
-
-        // 1. Auto-silence unanswered alerts after AUTO_SILENCE_SECS.
-        let mut still_ringing = Vec::with_capacity(self.ringing.len());
-        for alert in std::mem::take(&mut self.ringing) {
-            if now - alert.fired_at >= AUTO_SILENCE_SECS {
-                changed = true;
-                let label = if alert.label.is_empty() {
-                    format_time(alert.hour, alert.minute, read_twenty_four_hour_clock())
-                } else {
-                    alert.label.clone()
-                };
-                missed.push(label);
-                if alert.kind == AlertKind::Alarm
-                    && let Some(alarm) = self.state.alarms.iter_mut().find(|a| a.id == alert.id)
-                {
-                    alarm.snoozed_until = None;
-                    if alarm.days == 0 {
-                        alarm.enabled = false;
-                    }
-                }
-            } else {
-                still_ringing.push(alert);
+    /// Moves what counts a length of time with a clock that was set, by
+    /// `leap_ms`.
+    fn move_with_clock(&mut self, leap_ms: i64) {
+        for timer in &mut self.state.timers {
+            if self.counting.contains(&timer.id)
+                && let Some(end) = timer.end_epoch_ms.as_mut()
+            {
+                *end += leap_ms;
             }
         }
-        self.ringing = still_ringing;
-
-        // 2. Check due alarms (regular schedule and active snoozes).
-        let already_ringing: HashSet<String> = self
-            .ringing
-            .iter()
-            .filter(|r| r.kind == AlertKind::Alarm)
-            .map(|r| r.id.clone())
-            .collect();
-
         for alarm in &mut self.state.alarms {
-            if already_ringing.contains(&alarm.id) {
+            if self.counting.contains(&alarm.id)
+                && let Some(until) = alarm.snoozed_until.as_mut()
+            {
+                *until += leap_ms / 1000;
+            }
+        }
+        for alert in &mut self.state.ringing {
+            alert.fired_at += leap_ms / 1000;
+        }
+        self.persist();
+    }
+
+    /// Looks over the alarms and timers: what is due rings, what rang too
+    /// long or came while nothing could ring is missed.
+    fn look(&mut self) -> Look {
+        let ahead = wall_ahead_of_boot_ms();
+        let leap = ahead - std::mem::replace(&mut self.wall_ahead_ms, ahead);
+        if leap.abs() >= CLOCK_LEAP_MS {
+            self.move_with_clock(leap);
+        }
+        self.look_at(now_epoch_ms(), clock_is_set())
+    }
+
+    fn look_at(&mut self, now_ms: i64, clock_is_set: bool) -> Look {
+        let now = now_ms.div_euclid(1000);
+        self.looked_at = now;
+        let mut found = Look::default();
+        let mut quietly = false;
+
+        // 1. What rang long enough stops.
+        for mut alert in std::mem::take(&mut self.state.ringing) {
+            alert.fired_at = alert.fired_at.min(now);
+            if now - alert.fired_at < RING_SECS {
+                self.state.ringing.push(alert);
                 continue;
             }
-            let mut due_target: Option<i64> = None;
-
-            // Snooze due check.
-            if let Some(snooze_ts) = alarm.snoozed_until
-                && snooze_ts <= now
+            found.changed = true;
+            found.missed.push(Missed {
+                kind: alert.kind,
+                text: match alert.kind {
+                    AlertKind::Alarm => alarm_text(alert.hour, alert.minute, &alert.label),
+                    AlertKind::Timer => alert.label.clone(),
+                },
+            });
+            if alert.kind == AlertKind::Alarm
+                && let Some(alarm) = self.state.alarms.iter_mut().find(|a| a.id == alert.id)
             {
-                if now - snooze_ts <= FIRE_GRACE_SECS {
-                    due_target = Some(snooze_ts);
-                } else {
-                    // Stale snooze from long ago.
+                finish_alarm(alarm, now);
+            }
+        }
+
+        // 2. Alarms, by their time and by their snooze.
+        for alarm in &mut self.state.alarms {
+            if alarm.handled_until > now {
+                // The clock went back: the times to come count again.
+                alarm.handled_until = now;
+                quietly = true;
+            }
+            let ringing = self
+                .state
+                .ringing
+                .iter()
+                .any(|alert| alert.kind == AlertKind::Alarm && alert.id == alarm.id);
+            if ringing {
+                continue;
+            }
+            match alarm_due(alarm, now) {
+                Due::No => {}
+                Due::Ring(_) => {
+                    alarm.handled_until = now;
                     alarm.snoozed_until = None;
-                    changed = true;
-                }
-            }
-
-            // Regular schedule check: look back up to FIRE_GRACE_SECS.
-            if due_target.is_none() && alarm.enabled {
-                let probe_from = now - FIRE_GRACE_SECS;
-                if let Some(candidate) = next_alarm_fire(alarm, probe_from)
-                    && candidate <= now
-                    && self.last_fired.get(&alarm.id).copied() != Some(candidate)
-                {
-                    due_target = Some(candidate);
-                }
-            }
-
-            if let Some(target) = due_target {
-                self.last_fired.insert(alarm.id.clone(), target);
-                alarm.snoozed_until = None;
-                self.ringing.push(RingingAlert {
-                    kind: AlertKind::Alarm,
-                    id: alarm.id.clone(),
-                    label: alarm.label.clone(),
-                    fired_at: now,
-                    hour: alarm.hour,
-                    minute: alarm.minute,
-                    tone: alarm.tone,
-                    vibrate: alarm.vibrate,
-                    snooze_minutes: alarm.snooze_minutes,
-                    gradual_volume: alarm.gradual_volume,
-                });
-                changed = true;
-                newly_ringing = true;
-            }
-        }
-
-        // 3. Check due timers.
-        for timer in &mut self.state.timers {
-            if timer.running
-                && let Some(end_ms) = timer.end_epoch_ms
-                && end_ms <= now_ms
-            {
-                timer.running = false;
-                timer.remaining_ms = 0;
-                timer.end_epoch_ms = None;
-                let overdue_secs = (now_ms - end_ms) / 1000;
-                changed = true;
-                if overdue_secs <= FIRE_GRACE_SECS {
-                    self.ringing.push(RingingAlert {
-                        kind: AlertKind::Timer,
-                        id: timer.id.clone(),
-                        label: if timer.label.is_empty() {
-                            format_duration_ms(timer.duration_ms)
-                        } else {
-                            timer.label.clone()
-                        },
+                    self.state.ringing.push(RingingAlert {
+                        kind: AlertKind::Alarm,
+                        id: alarm.id.clone(),
+                        label: alarm.label.clone(),
                         fired_at: now,
-                        hour: 0,
-                        minute: 0,
-                        tone: timer.tone,
-                        vibrate: timer.vibrate,
-                        snooze_minutes: 0,
-                        gradual_volume: false,
+                        hour: alarm.hour,
+                        minute: alarm.minute,
+                        tone: alarm.tone,
+                        vibrate: alarm.vibrate,
+                        snooze_minutes: alarm.snooze_minutes,
+                        gradual_volume: alarm.gradual_volume,
                     });
-                    newly_ringing = true;
+                    found.changed = true;
+                    found.newly_ringing = true;
+                }
+                // A clock nobody has set yet may be wrong. The alarm stays as
+                // it is until it is certain that its time has passed.
+                Due::Missed(_) if !clock_is_set => {}
+                Due::Missed(_) => {
+                    found.missed.push(Missed {
+                        kind: AlertKind::Alarm,
+                        text: alarm_text(alarm.hour, alarm.minute, &alarm.label),
+                    });
+                    finish_alarm(alarm, now);
+                    found.changed = true;
+                }
+                Due::Forgotten => {
+                    alarm.handled_until = now;
+                    quietly = true;
                 }
             }
         }
 
-        if changed {
+        // 3. Timers.
+        for timer in &mut self.state.timers {
+            let Some(end_ms) = timer
+                .end_epoch_ms
+                .filter(|&end| timer.running && end <= now_ms)
+            else {
+                continue;
+            };
+            let late = (now_ms - end_ms) / 1000 >= RING_SECS;
+            if late && !clock_is_set {
+                continue;
+            }
+            timer.running = false;
+            timer.remaining_ms = 0;
+            timer.end_epoch_ms = None;
+            self.counting.remove(&timer.id);
+            found.changed = true;
+            let label = if timer.label.is_empty() {
+                format_duration_ms(timer.duration_ms)
+            } else {
+                timer.label.clone()
+            };
+            if late {
+                found.missed.push(Missed {
+                    kind: AlertKind::Timer,
+                    text: label,
+                });
+                continue;
+            }
+            self.state.ringing.push(RingingAlert {
+                kind: AlertKind::Timer,
+                id: timer.id.clone(),
+                label,
+                fired_at: now,
+                hour: 0,
+                minute: 0,
+                tone: timer.tone,
+                vibrate: timer.vibrate,
+                snooze_minutes: 0,
+                gradual_volume: false,
+            });
+            found.newly_ringing = true;
+        }
+
+        if found.changed || quietly {
             self.persist();
         }
-        (changed, newly_ringing, missed)
+        found
     }
 
     /// Computes the next local timerfd wake target `(epoch_secs, nanos)` covering
-    /// alarms, running timers, and ringing auto-silence.
+    /// alarms, running timers, the end of ringing, and the next look.
     fn next_local_target(&self) -> Option<(i64, i64)> {
         let now = now_epoch_secs();
         let now_ms = now_epoch_ms();
@@ -714,26 +773,53 @@ impl Daemon {
                 None => ms,
             });
         };
+        let mut waiting = !self.state.ringing.is_empty();
         for alarm in &self.state.alarms {
-            if let Some(ts) = next_alarm_fire(alarm, now) {
+            waiting |= alarm.enabled || alarm.snoozed_until.is_some();
+            // From the last look: an alarm that came since is due at once.
+            if let Some(ts) = next_alarm_fire(alarm, self.looked_at) {
                 consider(ts * 1000);
             }
         }
         for timer in &self.state.timers {
-            if timer.running
-                && let Some(end_ms) = timer.end_epoch_ms
-            {
-                consider(end_ms.max(now_ms + 50));
+            if let Some(end_ms) = timer.end_epoch_ms.filter(|_| timer.running) {
+                waiting = true;
+                // One that ended long ago waits for a clock that is set.
+                if now_ms - end_ms < RING_SECS * 1000 {
+                    consider(end_ms.max(now_ms + 50));
+                }
             }
         }
-        for alert in &self.ringing {
-            consider((alert.fired_at + AUTO_SILENCE_SECS) * 1000);
+        for alert in &self.state.ringing {
+            consider((alert.fired_at + RING_SECS) * 1000);
+        }
+        if waiting {
+            consider((now + LOOK_SECS) * 1000);
         }
         best_ms.map(|ms| {
             let secs = ms.div_euclid(1000);
             let nanos = ms.rem_euclid(1000) * 1_000_000;
             (secs, nanos)
         })
+    }
+}
+
+/// "07:00", or "07:00 · Work" for an alarm with a name.
+fn alarm_text(hour: u8, minute: u8, label: &str) -> String {
+    let time = format_time(hour, minute, read_twenty_four_hour_clock());
+    if label.is_empty() {
+        time
+    } else {
+        format!("{time} · {label}")
+    }
+}
+
+/// The alarm rang or was missed: one that rings once is off now.
+fn finish_alarm(alarm: &mut Alarm, now: i64) {
+    alarm.snoozed_until = None;
+    alarm.handled_until = now;
+    if alarm.days == 0 {
+        alarm.enabled = false;
     }
 }
 
@@ -875,10 +961,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .interface::<_, ClockInterface>(CLOCK_PATH)
         .await?;
 
-    // Initial sync with wake service and arm local timer.
-    sync_wake(&mut daemon, wake_proxy.as_ref()).await;
-    let _ = arm_abs_ns(&local_timer, daemon.next_local_target());
-
+    let mut started = Some(LoopEvent::Started);
     loop {
         let cmd_fut = async { cmd_rx.recv().await.ok().map(LoopEvent::Cmd) };
         let ext_fut = async { ext_rx.recv().await.ok() };
@@ -895,9 +978,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 None => future::pending().await,
             }
         };
+        let haptic_until = daemon.haptic_playing.map(|(_, until)| until);
         let haptic_fut = async {
-            match daemon.haptic_playing {
-                Some((_, until)) => {
+            match haptic_until {
+                Some(until) => {
                     Timer::at(until).await;
                     Some(LoopEvent::HapticsRenew)
                 }
@@ -905,22 +989,34 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
 
-        let event = future::or(
-            future::or(cmd_fut, ext_fut),
-            future::or(future::or(timer_fut, jump_fut), haptic_fut),
-        )
-        .await;
+        let event = match started.take() {
+            Some(started) => Some(started),
+            None => {
+                future::or(
+                    future::or(cmd_fut, ext_fut),
+                    future::or(future::or(timer_fut, jump_fut), haptic_fut),
+                )
+                .await
+            }
+        };
 
         let Some(event) = event else {
             daemon.playback.stop();
             return Ok(());
         };
 
-        let mut broadcast = false;
-        let mut launch_ringing_ui = false;
-        let mut missed_labels: Vec<String> = Vec::new();
+        // Whatever woke the loop, an alarm that is due rings: a timer that
+        // expired beside another event is armed anew below, and would be lost.
+        let found = daemon.look();
+        let mut broadcast = found.changed;
+        let mut launch_ringing_ui = found.newly_ringing;
 
         match event {
+            LoopEvent::Started => {
+                broadcast = true;
+                // What rang when the last run ended rings on.
+                launch_ringing_ui |= !daemon.state.ringing.is_empty();
+            }
             LoopEvent::Cmd(Cmd::GetState(reply)) => {
                 let _ = reply.send(daemon.snapshot_json()).await;
             }
@@ -931,8 +1027,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             alarm.id = daemon.alloc_id("alarm");
                         }
                         alarm.normalize();
-                        // Editing clears any stale fired mark or snooze.
-                        daemon.last_fired.remove(&alarm.id);
+                        // It counts from now: a time that has just passed
+                        // means the next day's.
+                        alarm.handled_until = now_epoch_secs();
                         alarm.snoozed_until = None;
                         close_snooze_notif(&mut daemon, &alarm.id, notifications.as_ref()).await;
                         let id = alarm.id.clone();
@@ -955,9 +1052,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             LoopEvent::Cmd(Cmd::DeleteAlarm(id, reply)) => {
                 daemon.state.alarms.retain(|a| a.id != id);
                 daemon
+                    .state
                     .ringing
                     .retain(|r| !(r.kind == AlertKind::Alarm && r.id == id));
-                daemon.last_fired.remove(&id);
                 close_snooze_notif(&mut daemon, &id, notifications.as_ref()).await;
                 daemon.persist();
                 broadcast = true;
@@ -966,14 +1063,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             LoopEvent::Cmd(Cmd::SetAlarmEnabled(id, enabled, reply)) => {
                 if let Some(alarm) = daemon.state.alarms.iter_mut().find(|a| a.id == id) {
                     alarm.enabled = enabled;
+                    alarm.handled_until = now_epoch_secs();
                     if !enabled {
                         alarm.snoozed_until = None;
                         daemon
+                            .state
                             .ringing
                             .retain(|r| !(r.kind == AlertKind::Alarm && r.id == id));
                         close_snooze_notif(&mut daemon, &id, notifications.as_ref()).await;
-                    } else {
-                        daemon.last_fired.remove(&id);
                     }
                     daemon.persist();
                     broadcast = true;
@@ -991,7 +1088,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = reply.send(()).await;
             }
             LoopEvent::Cmd(Cmd::DismissAll(reply)) => {
-                let ids: Vec<String> = daemon.ringing.iter().map(|r| r.id.clone()).collect();
+                let ids: Vec<String> = daemon.state.ringing.iter().map(|r| r.id.clone()).collect();
                 for id in ids {
                     dismiss_alert(&mut daemon, &id, notifications.as_ref()).await;
                 }
@@ -1023,6 +1120,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         vibrate,
                     };
                     daemon.state.timers.push(entry);
+                    daemon.counting.insert(id.clone());
                     daemon.persist();
                     broadcast = true;
                     let _ = reply.send(Ok(id)).await;
@@ -1051,7 +1149,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     timer.end_epoch_ms = Some(now_ms + timer.remaining_ms as i64);
                     timer.running = true;
+                    daemon.counting.insert(id.clone());
                     daemon
+                        .state
                         .ringing
                         .retain(|r| !(r.kind == AlertKind::Timer && r.id == id));
                     daemon.persist();
@@ -1065,6 +1165,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     timer.remaining_ms = timer.duration_ms;
                     timer.end_epoch_ms = None;
                     daemon
+                        .state
                         .ringing
                         .retain(|r| !(r.kind == AlertKind::Timer && r.id == id));
                     daemon.persist();
@@ -1080,6 +1181,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             LoopEvent::Cmd(Cmd::DeleteTimer(id, reply)) => {
                 daemon.state.timers.retain(|t| t.id != id);
                 daemon
+                    .state
                     .ringing
                     .retain(|r| !(r.kind == AlertKind::Timer && r.id == id));
                 daemon.persist();
@@ -1100,28 +1202,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             LoopEvent::Cmd(Cmd::PreviewTone(tone)) => {
-                if daemon.ringing.is_empty() {
+                if daemon.state.ringing.is_empty() {
                     daemon.playback.play_preview(AlarmTone::from_id(&tone));
                 }
             }
             LoopEvent::Cmd(Cmd::StopPreview) => {
-                if daemon.ringing.is_empty() {
+                if daemon.state.ringing.is_empty() {
                     daemon.playback.stop();
                 }
             }
-            LoopEvent::TimerTick | LoopEvent::WakeWoke => {
-                let (changed, newly, missed) = daemon.tick_due();
-                broadcast |= changed;
-                launch_ringing_ui |= newly;
-                missed_labels = missed;
-            }
+            // The look above did it.
+            LoopEvent::TimerTick | LoopEvent::WakeWoke => {}
             LoopEvent::ClockJumped => {
                 if let Some(fd) = jump_watch.as_ref() {
                     let _ = rearm_clock_jump_watch(fd);
                 }
-                let (_, newly, missed) = daemon.tick_due();
-                launch_ringing_ui |= newly;
-                missed_labels = missed;
                 // Force wake resync even if state didn't change, since local
                 // timezone or clock offset may have shifted next fire timestamps.
                 broadcast = true;
@@ -1180,7 +1275,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             LoopEvent::HapticsRenew => {
-                if daemon.ringing.iter().any(|r| r.vibrate) {
+                if daemon.state.ringing.iter().any(|r| r.vibrate) {
                     daemon.haptic_playing = start_haptic_ring(haptics.as_ref()).await;
                 } else {
                     daemon.haptic_playing = None;
@@ -1188,9 +1283,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        // Post missed-alarm notices if any timed out.
-        for label in missed_labels {
-            post_missed_notif(&label, notifications.as_ref()).await;
+        for missed in &found.missed {
+            post_missed_notif(missed, notifications.as_ref()).await;
         }
 
         // Reconcile ringing side effects (audio, haptics, screen wake, inhibitors, notification).
@@ -1221,8 +1315,8 @@ async fn snooze_alert(
     id: &str,
     notifications: Option<&NotificationsProxy<'_>>,
 ) {
-    let alert = daemon.ringing.iter().find(|r| r.id == id).cloned();
-    daemon.ringing.retain(|r| r.id != id);
+    let alert = daemon.state.ringing.iter().find(|r| r.id == id).cloned();
+    daemon.state.ringing.retain(|r| r.id != id);
     if let Some(alert) = alert
         && alert.kind == AlertKind::Alarm
     {
@@ -1232,11 +1326,14 @@ async fn snooze_alert(
             .iter_mut()
             .find(|a| a.id == id)
             .map(|alarm| {
-                let snooze_until = now_epoch_secs() + i64::from(alarm.snooze_minutes.max(1)) * 60;
+                let now = now_epoch_secs();
+                let snooze_until = now + i64::from(alarm.snooze_minutes.max(1)) * 60;
                 alarm.snoozed_until = Some(snooze_until);
+                alarm.handled_until = now;
                 (alarm.id.clone(), alarm.label.clone(), snooze_until)
             });
         if let Some((alarm_id, label, snooze_until)) = snoozed {
+            daemon.counting.insert(alarm_id.clone());
             daemon.persist();
             post_snooze_notif(daemon, alarm_id, &label, snooze_until, notifications).await;
         }
@@ -1248,12 +1345,11 @@ async fn dismiss_alert(
     id: &str,
     notifications: Option<&NotificationsProxy<'_>>,
 ) {
-    let was_ringing = daemon.ringing.iter().any(|r| r.id == id);
-    daemon.ringing.retain(|r| r.id != id);
+    let was_ringing = daemon.state.ringing.iter().any(|r| r.id == id);
+    daemon.state.ringing.retain(|r| r.id != id);
     if let Some(alarm) = daemon.state.alarms.iter_mut().find(|a| a.id == id) {
-        let was_snoozed = alarm.snoozed_until.take().is_some();
-        if (was_ringing || was_snoozed) && alarm.days == 0 {
-            alarm.enabled = false;
+        if was_ringing || alarm.snoozed_until.is_some() {
+            finish_alarm(alarm, now_epoch_secs());
         }
         close_snooze_notif(daemon, id, notifications).await;
     }
@@ -1263,6 +1359,7 @@ async fn dismiss_alert(
 fn add_timer_minute(daemon: &mut Daemon, id: &str) {
     let now_ms = now_epoch_ms();
     daemon
+        .state
         .ringing
         .retain(|r| !(r.kind == AlertKind::Timer && r.id == id));
     if let Some(timer) = daemon.state.timers.iter_mut().find(|t| t.id == id) {
@@ -1277,6 +1374,7 @@ fn add_timer_minute(daemon: &mut Daemon, id: &str) {
             timer.remaining_ms = rem;
             timer.end_epoch_ms = Some(now_ms + rem as i64);
             timer.running = true;
+            daemon.counting.insert(id.to_owned());
         }
         daemon.persist();
     }
@@ -1320,7 +1418,7 @@ async fn reconcile_ringing(
     system: Option<&Connection>,
     newly_ringing: bool,
 ) {
-    if let Some(alert) = daemon.ringing.first().cloned() {
+    if let Some(alert) = daemon.state.ringing.first().cloned() {
         // 1. Keep system awake via denial-clock-wake's logind sleep inhibitor.
         if let Some(wake) = wake {
             let _ = wake.set_ringing(true).await;
@@ -1343,7 +1441,7 @@ async fn reconcile_ringing(
             daemon.audio_ringing_key = desired_audio;
         }
         // 4. Vibrate via hapticd if requested.
-        let wants_vibrate = daemon.ringing.iter().any(|r| r.vibrate);
+        let wants_vibrate = daemon.state.ringing.iter().any(|r| r.vibrate);
         match (wants_vibrate, daemon.haptic_playing) {
             (true, None) => daemon.haptic_playing = start_haptic_ring(haptics).await,
             (false, Some((effect, _))) => {
@@ -1527,7 +1625,7 @@ async fn close_snooze_notif(
     }
 }
 
-async fn post_missed_notif(label: &str, notifications: Option<&NotificationsProxy<'_>>) {
+async fn post_missed_notif(missed: &Missed, notifications: Option<&NotificationsProxy<'_>>) {
     let Some(notifs) = notifications else {
         return;
     };
@@ -1540,8 +1638,11 @@ async fn post_missed_notif(label: &str, notifications: Option<&NotificationsProx
             "Clock",
             0,
             CLOCK_APP_ID,
-            "Missed alarm",
-            label,
+            match missed.kind {
+                AlertKind::Alarm => "Missed alarm",
+                AlertKind::Timer => "Missed timer",
+            },
+            &missed.text,
             &["default", "Open"],
             hints,
             -1,
@@ -1635,20 +1736,29 @@ fn launch_clock_app(ringing: bool, token: Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use super::*;
 
     fn test_daemon() -> Daemon {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "denial-clockd-test-{}-{}",
             std::process::id(),
-            now_epoch_ms()
+            COUNT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::create_dir_all(&dir);
+        started_from(dir.join("state.json"))
+    }
+
+    /// The daemon as it comes up with the state at `path`.
+    fn started_from(path: PathBuf) -> Daemon {
         Daemon {
-            path: dir.join("state.json"),
-            state: ClockState::default(),
-            ringing: Vec::new(),
-            last_fired: HashMap::new(),
+            state: open_state(&path),
+            path,
+            wall_ahead_ms: wall_ahead_of_boot_ms(),
+            looked_at: 0,
+            counting: HashSet::new(),
             ringing_notif: None,
             snooze_notifs: HashMap::new(),
             activation_token: None,
@@ -1662,29 +1772,37 @@ mod tests {
         }
     }
 
+    /// An alarm that rang, or will, at the full minute `ago` seconds before
+    /// `now` in local time, and was set an hour before that.
+    fn alarm_at(id: &str, time: i64, days: u8) -> Alarm {
+        let local = denial_clock::tz::local_datetime(time);
+        let mut alarm = Alarm::new(id.into(), local.hour, local.minute);
+        alarm.days = days;
+        alarm.handled_until = time - 3600;
+        alarm
+    }
+
+    /// A full minute, so an alarm can be set for it.
+    fn minute() -> i64 {
+        now_epoch_secs().div_euclid(60) * 60
+    }
+
+    fn done(d: Daemon) {
+        let _ = std::fs::remove_dir_all(d.path.parent().unwrap());
+    }
+
     #[test]
     fn snooze_and_dismiss_update_alarm_state() {
         let mut d = test_daemon();
         let now = now_epoch_secs();
-        let mut alarm = Alarm::new("a1".into(), 7, 0);
+        let mut alarm = alarm_at("a1", minute(), 0);
         alarm.snooze_minutes = 5;
         d.state.alarms.push(alarm);
-        d.ringing.push(RingingAlert {
-            kind: AlertKind::Alarm,
-            id: "a1".into(),
-            label: "Wake up".into(),
-            fired_at: now,
-            hour: 7,
-            minute: 0,
-            tone: AlarmTone::Dawn,
-            vibrate: true,
-            snooze_minutes: 5,
-            gradual_volume: true,
-        });
+        assert!(d.look_at(minute() * 1000, true).newly_ringing);
 
         // Snooze clears ringing and schedules snoozed_until ~5 min ahead.
         future::block_on(snooze_alert(&mut d, "a1", None));
-        assert!(d.ringing.is_empty());
+        assert!(d.state.ringing.is_empty());
         let snooze_ts = d.state.alarms[0].snoozed_until.expect("snooze timestamp");
         assert!(snooze_ts >= now + 295 && snooze_ts <= now + 305);
         assert!(d.state.alarms[0].enabled);
@@ -1693,8 +1811,7 @@ mod tests {
         future::block_on(dismiss_alert(&mut d, "a1", None));
         assert!(d.state.alarms[0].snoozed_until.is_none());
         assert!(!d.state.alarms[0].enabled);
-
-        let _ = std::fs::remove_file(&d.path);
+        done(d);
     }
 
     #[test]
@@ -1712,18 +1829,143 @@ mod tests {
             vibrate: true,
         });
 
-        let (changed, newly, _) = d.tick_due();
-        assert!(changed);
-        assert!(newly);
-        assert_eq!(d.ringing.len(), 1);
-        assert_eq!(d.ringing[0].kind, AlertKind::Timer);
+        let found = d.look();
+        assert!(found.changed);
+        assert!(found.newly_ringing);
+        assert_eq!(d.state.ringing.len(), 1);
+        assert_eq!(d.state.ringing[0].kind, AlertKind::Timer);
         assert!(!d.state.timers[0].running);
 
         add_timer_minute(&mut d, "t1");
-        assert!(d.ringing.is_empty());
+        assert!(d.state.ringing.is_empty());
         assert!(d.state.timers[0].running);
         assert!(d.state.timers[0].remaining_at(now_epoch_ms()) > 55_000);
+        done(d);
+    }
 
-        let _ = std::fs::remove_file(&d.path);
+    /// The daemon crashes while an alarm rings, and again once somebody
+    /// turned it off.
+    #[test]
+    fn restart_goes_on_ringing_and_stays_off() {
+        let mut d = test_daemon();
+        let time = minute();
+        d.state.alarms.push(alarm_at("a1", time, 0x7F));
+        assert!(d.look_at(time * 1000, true).newly_ringing);
+
+        let mut d = started_from(d.path);
+        let found = d.look_at((time + 400) * 1000, true);
+        assert!(!found.newly_ringing && found.missed.is_empty());
+        assert_eq!(d.state.ringing.len(), 1, "rings on after the restart");
+        assert_eq!(
+            d.state.ringing[0].fired_at, time,
+            "no longer than it would have"
+        );
+
+        future::block_on(dismiss_alert(&mut d, "a1", None));
+        let mut d = started_from(d.path);
+        let found = d.look_at((time + 405) * 1000, true);
+        assert!(!found.newly_ringing && d.state.ringing.is_empty());
+        assert!(d.state.alarms[0].enabled, "and tomorrow it rings again");
+        done(d);
+    }
+
+    #[test]
+    fn unanswered_alarm_stops_and_is_missed() {
+        let mut d = test_daemon();
+        let time = minute();
+        let mut alarm = alarm_at("a1", time, 0);
+        alarm.label = "Work".into();
+        d.state.alarms.push(alarm);
+        d.look_at(time * 1000, true);
+        assert!(
+            !d.look_at((time + RING_SECS - 1) * 1000, true).changed,
+            "rings for a quarter of an hour"
+        );
+        let found = d.look_at((time + RING_SECS) * 1000, true);
+        let (hour, minute) = (d.state.alarms[0].hour, d.state.alarms[0].minute);
+        assert_eq!(
+            found.missed,
+            [Missed {
+                kind: AlertKind::Alarm,
+                text: alarm_text(hour, minute, "Work")
+            }]
+        );
+        assert!(d.state.ringing.is_empty() && !d.state.alarms[0].enabled);
+        assert!(!d.look_at((time + RING_SECS + 1) * 1000, true).changed);
+        done(d);
+    }
+
+    /// The phone was off when the alarm came.
+    #[test]
+    fn alarm_of_a_phone_that_was_off_is_missed_once_the_clock_is_certain() {
+        let mut d = test_daemon();
+        let time = minute() - 7200;
+        d.state.alarms.push(alarm_at("once", time, 0));
+        d.state.alarms.push(alarm_at("daily", time, 0x7F));
+        let now_ms = minute() * 1000;
+        // Nobody has set the clock yet: it may be wrong, and nothing is lost.
+        let found = d.look_at(now_ms, false);
+        assert!(!found.changed && found.missed.is_empty());
+        assert!(d.state.alarms.iter().all(|alarm| alarm.enabled));
+
+        let found = d.look_at(now_ms, true);
+        assert_eq!(found.missed.len(), 2);
+        assert!(!found.newly_ringing);
+        assert!(!d.state.alarms[0].enabled && d.state.alarms[1].enabled);
+        assert!(d.look_at(now_ms, true).missed.is_empty(), "said once");
+        done(d);
+    }
+
+    /// The alarm comes between a look and setting the timer for the next.
+    #[test]
+    fn alarm_that_comes_beside_other_work_is_next() {
+        let mut d = test_daemon();
+        let time = minute();
+        d.state.alarms.push(alarm_at("a1", time, 0x7F));
+        assert!(!d.look_at((time - 1) * 1000, true).changed);
+        assert_eq!(d.next_local_target(), Some((time, 0)));
+        done(d);
+    }
+
+    /// Ten minutes stay ten minutes when somebody sets the clock; an alarm
+    /// keeps to the clock.
+    #[test]
+    fn a_clock_that_is_set_moves_timers_but_no_alarm() {
+        let mut d = test_daemon();
+        let now_ms = now_epoch_ms();
+        for id in ["here", "before"] {
+            d.state.timers.push(TimerEntry {
+                id: id.into(),
+                label: String::new(),
+                duration_ms: 600_000,
+                remaining_ms: 600_000,
+                end_epoch_ms: Some(now_ms + 600_000),
+                running: true,
+                tone: AlarmTone::Chime,
+                vibrate: true,
+            });
+        }
+        // The other one is from before a restart, by a clock that was right.
+        d.counting.insert("here".into());
+        let mut alarm = alarm_at("a1", minute() + 3600, 0);
+        alarm.handled_until = minute();
+        d.state.alarms.push(alarm.clone());
+        d.move_with_clock(3_600_000);
+        assert_eq!(d.state.timers[0].end_epoch_ms, Some(now_ms + 4_200_000));
+        assert_eq!(d.state.timers[1].end_epoch_ms, Some(now_ms + 600_000));
+        assert_eq!(d.state.alarms[0], alarm);
+        done(d);
+    }
+
+    #[test]
+    fn unreadable_state_is_kept() {
+        let d = test_daemon();
+        std::fs::write(&d.path, b"{ not json").unwrap();
+        let d = started_from(d.path);
+        assert!(d.state.alarms.is_empty());
+        d.persist();
+        let kept = std::fs::read(d.path.with_extension("json.broken")).unwrap();
+        assert_eq!(kept, b"{ not json");
+        done(d);
     }
 }

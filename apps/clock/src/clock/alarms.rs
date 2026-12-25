@@ -103,6 +103,8 @@ impl AlarmEditor {
             snooze_minutes: self.snooze_minutes,
             gradual_volume: self.gradual_volume,
             snoozed_until: None,
+            // denial-clockd says when it took the alarm.
+            handled_until: 0,
         };
         alarm.normalize();
         alarm

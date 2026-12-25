@@ -160,6 +160,10 @@ pub struct Alarm {
     /// UTC Unix timestamp (seconds) when a snoozed occurrence is scheduled to ring again.
     #[serde(default)]
     pub snoozed_until: Option<i64>,
+    /// UTC Unix timestamp (seconds) up to which `denial-clockd` has dealt
+    /// with this alarm: it was set then, rang then, or was reported missed.
+    #[serde(default)]
+    pub handled_until: i64,
 }
 
 impl Alarm {
@@ -176,6 +180,7 @@ impl Alarm {
             snooze_minutes: 9,
             gradual_volume: true,
             snoozed_until: None,
+            handled_until: 0,
         }
     }
 
@@ -276,6 +281,9 @@ pub struct ClockState {
     pub timers: Vec<TimerEntry>,
     #[serde(default)]
     pub cities: Vec<WorldCity>,
+    /// What rings now: a service that starts again goes on ringing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ringing: Vec<RingingAlert>,
 }
 
 impl Default for ClockState {
@@ -285,6 +293,7 @@ impl Default for ClockState {
             alarms: Vec::new(),
             timers: Vec::new(),
             cities: default_cities(),
+            ringing: Vec::new(),
         }
     }
 }
