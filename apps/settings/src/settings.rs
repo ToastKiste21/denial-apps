@@ -1521,6 +1521,7 @@ impl Settings {
         self.follow_display_controls(cx);
         self.follow_output_modes(cx);
         self.follow_color(cx);
+        self.follow_tint(cx);
         self.follow_permissions(cx);
         self.follow_locating(cx);
         self.follow_plugins(cx);

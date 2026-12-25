@@ -350,6 +350,9 @@ impl Settings {
         if item.key == "style.focusOpacity" && crate::about::opaque_windows() {
             return Some("You allowed transparent windows on a device with little memory. They can make it slow or crash it.".into());
         }
+        if item.key == "display.nightLight" && self.tints_on_gpu() {
+            return Some("Takes blue out of the picture. Uses more battery here, because the graphics chip tints every frame".into());
+        }
         if item.key == "privacy.reveal"
             && let Some(why) = self.letters_held()
         {

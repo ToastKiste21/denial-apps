@@ -2129,6 +2129,11 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Compass and level", "指南针和水平仪"),
     ("Printing", "打印"),
     ("In the app {name}", "在“{name}”应用中"),
+    // Night light drawn by the graphics chip.
+    (
+        "Takes blue out of the picture. Uses more battery here, because the graphics chip tints every frame",
+        "减少画面中的蓝光。此设备由图形芯片为每一帧着色，会更耗电",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -5290,6 +5295,11 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Compass and level", "Kompass und Wasserwaage"),
     ("Printing", "Drucken"),
     ("In the app {name}", "In der App „{name}“"),
+    // Night light drawn by the graphics chip.
+    (
+        "Takes blue out of the picture. Uses more battery here, because the graphics chip tints every frame",
+        "Nimmt Blau aus dem Bild. Braucht hier mehr Akku, weil der Grafikchip jedes Bild einfärbt",
+    ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),
     ("Change the PIN", "PIN ändern"),

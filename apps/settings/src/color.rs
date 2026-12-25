@@ -346,6 +346,15 @@ pub struct Output {
     pub reason: Option<String>,
 }
 
+impl Output {
+    /// Whether tinting this display, as night light does, falls to the GPU:
+    /// the display engine has neither a matrix nor curves for it.
+    pub fn tints_on_gpu(&self) -> bool {
+        let stages = [self.matrix, self.curves];
+        !stages.contains(&Place::Display) && stages.contains(&Place::Gpu)
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Outputs {
     pub outputs: Vec<Output>,
@@ -448,5 +457,21 @@ mod tests {
             (output.matrix, output.curves, output.now),
             (Place::Display, Place::Gpu, Place::None)
         );
+    }
+
+    #[test]
+    fn a_tint_costs_where_the_display_does_none_of_it() {
+        let output = |matrix, curves| Output {
+            output: "DSI-1".into(),
+            matrix,
+            curves,
+            table: Place::Gpu,
+            now: Place::None,
+            reason: None,
+        };
+        assert!(output(Place::Gpu, Place::Gpu).tints_on_gpu());
+        assert!(!output(Place::Display, Place::Gpu).tints_on_gpu());
+        assert!(!output(Place::Gpu, Place::Display).tints_on_gpu());
+        assert!(!output(Place::Unavailable, Place::Unavailable).tints_on_gpu());
     }
 }

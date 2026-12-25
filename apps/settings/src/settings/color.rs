@@ -138,6 +138,31 @@ impl Settings {
         }));
     }
 
+    /// Reads where the displays do color once the Display page opens, for
+    /// what night light costs.
+    pub(super) fn follow_tint(&mut self, cx: &mut Context<Self>) {
+        if !self.screen.is_page("display") {
+            return;
+        }
+        let link = self.denial.link.clone();
+        cx.spawn(async move |this, cx| {
+            if let Ok(outputs) = link.color_outputs().await {
+                let _ = this.update(cx, |view, cx| {
+                    if view.color.outputs != outputs {
+                        view.color.outputs = outputs;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Whether a display is tinted by the GPU, on every frame.
+    pub(super) fn tints_on_gpu(&self) -> bool {
+        self.color.outputs.iter().any(color::Output::tints_on_gpu)
+    }
+
     pub(super) fn color_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let Some(target) = self.color.target.as_ref() else {
             return vec![if self.color.failed {
