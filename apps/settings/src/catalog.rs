@@ -647,16 +647,15 @@ pub static GROUPS: &[Group] = &[
                             .detail("No popups, sounds or vibration. Alarms still ring")
                             .icon(Icon::Moon)
                             .denial("notifications.doNotDisturb"),
-                        // The shell turns the switch above by it. The hours
-                        // are those of night light.
+                        // The shell turns the switch above by it.
                         item("notifications.quiet", "On a schedule", Kind::Toggle(false))
                             .detail("Turns on and off by itself. Switching by hand holds until the next change")
                             .denial("notifications.schedule.enabled"),
-                        item("notifications.quietFrom", "From", Kind::Choice(HOURS, 22))
-                            .from(Source::Words("notifications.schedule.from", HOURS))
+                        item("notifications.quietFrom", "From", Kind::Choice(HALF_HOURS, 44))
+                            .from(Source::Words("notifications.schedule.from", HALF_HOURS))
                             .only("notifications.quiet", &[1]),
-                        item("notifications.quietUntil", "Until", Kind::Choice(HOURS, 7))
-                            .from(Source::Words("notifications.schedule.to", HOURS))
+                        item("notifications.quietUntil", "Until", Kind::Choice(HALF_HOURS, 14))
+                            .from(Source::Words("notifications.schedule.to", HALF_HOURS))
                             .only("notifications.quiet", &[1]),
                     ]),
                     section(
@@ -1674,12 +1673,23 @@ pub fn find(key: &str) -> Option<&'static Item> {
         .find(|item| item.key == key)
 }
 
-/// The hours night light's set times and do not disturb's schedule can start
-/// and end on, as Denial keeps them.
+/// The hours night light's set times can start and end on, as Denial keeps
+/// them.
 const HOURS: &[&str] = &[
     "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00",
     "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00",
     "20:00", "21:00", "22:00", "23:00",
+];
+
+/// The times do not disturb's schedule can start and end on: shifts and
+/// school do not all begin on the hour.
+#[rustfmt::skip]
+const HALF_HOURS: &[&str] = &[
+    "00:00", "00:30", "01:00", "01:30", "02:00", "02:30", "03:00", "03:30", "04:00", "04:30",
+    "05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30",
+    "10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30",
+    "15:00", "15:30", "16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30",
+    "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00", "23:30",
 ];
 
 /// The Display page's switch right under its brightness slider, on a device

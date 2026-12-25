@@ -817,6 +817,8 @@ pub struct Settings {
     /// starts at its top; one gone back to is where it was left.
     scrolls: HashMap<&'static str, ScrollHandle>,
     dialog: Overlay<Dialog>,
+    /// Where the options of a choice are scrolled to.
+    options_scroll: ScrollHandle,
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
     revealed: bool,
@@ -1173,6 +1175,7 @@ impl Settings {
             appeared: Default::default(),
             top_away: ScrollAway::default(),
             top_bar_offset: ScrollHandle::new(),
+            options_scroll: ScrollHandle::new(),
             scrolls: HashMap::new(),
             dialog: Overlay::default(),
             password,
@@ -1806,6 +1809,17 @@ impl Settings {
     fn show(&mut self, dialog: Dialog, cx: &mut Context<Self>) {
         if let Some(Dialog::RecordShortcut { _recording, .. }) = self.dialog.shown_mut() {
             *_recording = None;
+        }
+        if let Dialog::Pick {
+            options, picked, ..
+        } = &dialog
+        {
+            // A long list opens at what is picked, with some of what follows.
+            self.options_scroll = ScrollHandle::new();
+            if *picked < options.len() {
+                self.options_scroll
+                    .scroll_to_item((picked + 2).min(options.len() - 1));
+            }
         }
         self.dialog.open_with(dialog, motion::DIM, &self.look);
         cx.notify();

@@ -97,6 +97,7 @@ impl Settings {
                                 (self.window_pixels.1 as f32 / self.scale * 0.6).min(420.0)
                             ))
                             .overflow_y_scroll()
+                            .track_scroll(&self.options_scroll)
                             .children(rows),
                     )
             }
