@@ -2314,7 +2314,10 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Power off and restart", "关机和重启"),
     ("Hold the power button", "按住电源键"),
     ("Emergency call", "紧急呼叫"),
-    ("On the lock screen. Never tried out", "在锁屏上。从未试过"),
+    (
+        "On the lock screen, or hold the power button. Never tried out",
+        "在锁屏上，或按住电源键。从未试过",
+    ),
     ("Notifications of one Android app", "单个安卓应用的通知"),
     (
         "On the page Android (Droidloom): the app, then In Android's settings",
@@ -5700,8 +5703,8 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Hold the power button", "Ein-/Aus-Taste gedrückt halten"),
     ("Emergency call", "Notruf"),
     (
-        "On the lock screen. Never tried out",
-        "Auf dem Sperrbildschirm. Nie ausprobiert",
+        "On the lock screen, or hold the power button. Never tried out",
+        "Auf dem Sperrbildschirm oder Ein-/Aus-Taste gedrückt halten. Nie ausprobiert",
     ),
     (
         "Notifications of one Android app",

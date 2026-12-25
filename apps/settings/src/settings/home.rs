@@ -9,9 +9,10 @@ use gpui::{Context, Div, SharedString, div, prelude::*, px};
 
 use super::parts::{ICON, ROW_GAP, TILE};
 use super::{Layer, Screen, Settings};
+use crate::battery::Charge;
 use crate::catalog::{self, Content, GROUPS, Page};
 use crate::location::{self, Gps};
-use crate::mobile;
+use crate::mobile::{self, Calls};
 use crate::search::{Hit, Index, Row};
 
 /// A row's tile where the list is the whole window; beside a page it is
@@ -214,6 +215,7 @@ impl Settings {
     fn drawn(&self, row: &Row) -> bool {
         let power = self.power.state.as_ref();
         let battery = power.and_then(|state| state.battery.as_ref());
+        let calls = self.mobile.state.calls;
         match (row.page, row.title) {
             ("battery", "Charging options") => {
                 power.is_some_and(|state| !state.charge_limits.is_empty() || state.can_hold)
@@ -223,11 +225,51 @@ impl Settings {
             ("battery", "Temperature") => {
                 battery.is_some_and(|battery| battery.temperature.is_some())
             }
+            ("battery", "Into the battery") => {
+                battery.is_some_and(|battery| battery.charge == Charge::Charging)
+            }
+            ("battery", "Using") => {
+                battery.is_some_and(|battery| battery.charge == Charge::Draining)
+            }
+            ("battery", "Plugged into") => power.is_some_and(|state| state.plugged),
+            ("wifi", "Private address for new networks") => self.offers_private_address(),
+            // Of the network the phone is on.
+            ("wifi", "Show as a QR code") => {
+                let wifi = &self.wifi;
+                wifi.link
+                    .as_ref()
+                    .is_some_and(|link| link.hosts().is_some())
+                    && wifi.state.current.is_some()
+            }
+            ("bluetooth", "Visible to others") => {
+                let adapter = self.bluetooth.state.adapter.as_ref();
+                adapter.is_some_and(|adapter| adapter.powered)
+            }
+            ("hotspot", title) => {
+                let hotspot = self.wifi.state.hotspot.as_ref();
+                hotspot.is_some_and(|hotspot| match title {
+                    "Band" => hotspot.five,
+                    "Show as a QR code" => hotspot.saved.is_some(),
+                    _ => true,
+                })
+            }
             ("location", "Locate this device") => {
                 self.location.link.is_some() && self.location.state.gps != Gps::Unavailable
             }
             ("location", "Wi-Fi location") => {
                 self.location.state.wifi.is_some() && location::geoclue()
+            }
+            ("mobile", "Modem lock") => self.links.modem.is_some(),
+            // Without dmail the page says why, and nothing else.
+            ("mobile", _) if self.mobile.link.is_none() => false,
+            ("mobile", "Calls do not work on this phone yet") => {
+                matches!(calls, Calls::Unproven | Calls::Silent)
+            }
+            ("mobile", "Emergency calls: never tested") => {
+                calls != Calls::Unsaid && self.mobile.state.emergency_untested
+            }
+            ("mobile", "First day of the month" | "Warn at" | "Switch off at") => {
+                self.links.data_use.counted != Some(false)
             }
             ("mobile", "Address" | "DNS" | "MTU" | "Data link" | "Connected for") => {
                 self.mobile.state.data == mobile::Data::Connected

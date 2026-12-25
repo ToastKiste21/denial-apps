@@ -28,7 +28,7 @@ pub(super) struct DataUse {
     ledger: Ledger,
     plan: Plan,
     /// The service counts; None until asked.
-    counted: Option<bool>,
+    pub counted: Option<bool>,
     reading: Option<Task<()>>,
 }
 

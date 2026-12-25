@@ -226,9 +226,7 @@ impl Settings {
                 hidden.map(|hidden| div().child(self.separator(SEPARATOR)).child(hidden)),
             ),
         );
-        // Only NetworkManager can, and there is nothing to choose where
-        // every network sees a private address anyway.
-        if manager == Manager::NetworkManager && state.default_address != Some(Address::Random) {
+        if self.offers_private_address() {
             parts.push(island(&self.look).child(self.setting(
                 &catalog::PRIVATE_ADDRESS,
                 true,
@@ -690,6 +688,15 @@ impl Settings {
         } else {
             "Not connected".into()
         })
+    }
+
+    /// Whether new networks can be given a private address: only
+    /// NetworkManager can, and there is nothing to choose where every network
+    /// sees one anyway.
+    pub(super) fn offers_private_address(&self) -> bool {
+        let state = &self.wifi.state;
+        state.manager == Some(Manager::NetworkManager)
+            && state.default_address != Some(Address::Random)
     }
 
     /// The manager and the device, while there are both.

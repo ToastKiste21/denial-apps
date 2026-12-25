@@ -252,10 +252,6 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("privacy", "privatsphäre, private"),
     (
-        "privacy.android",
-        "kamera, mikrofon, kontakte, camera access",
-    ),
-    (
         "privacy.reveal",
         "passwort anzeigen, sternchen, punkte, password dots",
     ),
@@ -268,7 +264,7 @@ const WORDS: &[(&str, &str)] = &[
     ),
     (
         "permissions.android",
-        "kamera, mikrofon, kontakte, zugriff verbieten, deny",
+        "kamera, mikrofon, kontakte, zugriff verbieten, camera access, deny",
     ),
     (
         "remote-control",
@@ -375,6 +371,16 @@ pub static ROWS: &[Row] = &[
     ),
     row(
         "wifi",
+        "Private address for new networks",
+        "mac-adresse, tracking, mac address, random address",
+    ),
+    row(
+        "wifi",
+        "Show as a QR code",
+        "wlan-passwort zeigen, wlan teilen, passwort teilen, qr-code, share wifi, show password",
+    ),
+    row(
+        "wifi",
         "Sign in to the network",
         "anmeldeseite, hotel-wlan, captive portal, login page",
     ),
@@ -387,8 +393,34 @@ pub static ROWS: &[Row] = &[
     ),
     row(
         "mobile",
+        "Calls do not work on this phone yet",
+        "telefonieren, anrufen, anruf, telefon, call, phone",
+    ),
+    row(
+        "mobile",
+        "Emergency calls: never tested",
+        "notruf, 112, 110, emergency",
+    ),
+    row(
+        "mobile",
         "SIM used",
         "zweite sim, dual sim, sim wechseln, sim 2",
+    ),
+    row(
+        "mobile",
+        "Data used",
+        "datenverbrauch, datenvolumen, verbrauchte daten, data usage",
+    ),
+    row(
+        "mobile",
+        "First day of the month",
+        "abrechnungsmonat, tarif, billing cycle",
+    ),
+    row("mobile", "Warn at", "datenwarnung, data warning"),
+    row(
+        "mobile",
+        "Switch off at",
+        "datenlimit, datengrenze, data limit",
     ),
     row("mobile", "Network type", "netztyp, 3g, 4g, 5g, lte"),
     row(
@@ -399,11 +431,6 @@ pub static ROWS: &[Row] = &[
     row("mobile", "Roaming", "ausland, abroad, datenroaming"),
     row("mobile", "VoLTE", "telefonieren über lte, voice over lte"),
     row("mobile", "APN", "zugangspunkt, access point name"),
-    row(
-        "mobile",
-        "Received and sent",
-        "datenverbrauch, datenvolumen, data usage",
-    ),
     row("mobile", "Address", ""),
     row("mobile", "DNS", ""),
     row("mobile", "MTU", ""),
@@ -424,7 +451,17 @@ pub static ROWS: &[Row] = &[
         "Start the modem over",
         "modem neu starten, restart modem",
     ),
+    row(
+        "mobile",
+        "Modem lock",
+        "schutzsperre, modem gesperrt, kein mobilfunk, modem blocked",
+    ),
     row("bluetooth", "Phone name", "bluetooth-name, gerätename"),
+    row(
+        "bluetooth",
+        "Visible to others",
+        "sichtbarkeit, auto koppeln, discoverable, visibility",
+    ),
     row(
         "bluetooth",
         "Paired devices",
@@ -434,6 +471,19 @@ pub static ROWS: &[Row] = &[
         "bluetooth",
         "Devices nearby",
         "koppeln, kopfhörer koppeln, auto verbinden, neues gerät, pairing, pair",
+    ),
+    row(
+        "hotspot",
+        "Use the hotspot",
+        "hotspot einschalten, hotspot ausschalten, turn on hotspot",
+    ),
+    row("hotspot", "Network name", "hotspot-name, ssid"),
+    row("hotspot", "Password", "hotspot-passwort, hotspot password"),
+    row("hotspot", "Band", "2,4 ghz, 5 ghz"),
+    row(
+        "hotspot",
+        "Show as a QR code",
+        "hotspot-passwort zeigen, gäste ins internet, qr-code",
     ),
     row(
         "display",
@@ -511,6 +561,21 @@ pub static ROWS: &[Row] = &[
         "sound",
         "Application audio",
         "lautstärke einzelner apps, app lauter, mixer",
+    ),
+    row(
+        "battery",
+        "Into the battery",
+        "ladeleistung, watt, lädt langsam, schnellladen, schnell laden, charging speed",
+    ),
+    row(
+        "battery",
+        "Using",
+        "stromverbrauch, akkuverbrauch, watt, akku schnell leer, battery drain",
+    ),
+    row(
+        "battery",
+        "Plugged into",
+        "netzteil, ladegerät, ladekabel, usb, charger",
     ),
     row(
         "battery",
@@ -646,7 +711,7 @@ static PLACES: &[Place] = &[
     Place {
         title: "Emergency call",
         icon: Icon::Phone,
-        place: "On the lock screen. Never tried out",
+        place: "On the lock screen, or hold the power button. Never tried out",
         opens: None,
         words: "notruf, 112, 110, sos, notfall",
         needs: Needs::Modem,
@@ -855,8 +920,9 @@ impl Index {
             ));
             for (_, section, item) in catalog::settings_on(page) {
                 // A row that only leads to another page's setting would find
-                // that setting twice.
-                if matches!(item.source, Source::At(_)) {
+                // that setting twice, as would the Privacy page's own row for
+                // Android's permissions.
+                if matches!(item.source, Source::At(_)) || item.key == "privacy.android" {
                     continue;
                 }
                 let mut rest: Vec<&'static str> = Vec::new();
@@ -1027,7 +1093,18 @@ mod tests {
         ("Blaulichtfilter", "display.nightLight"),
         ("Kamera", "permissions.android"),
         ("PIN ändern", "security.pin"),
-        ("Datenverbrauch", "Received and sent"),
+        ("Datenverbrauch", "Data used"),
+        ("Datenvolumen", "Data used"),
+        ("WLAN Passwort zeigen", "Show as a QR code"),
+        ("QR-Code", "Show as a QR code"),
+        ("Telefonieren", "Calls do not work on this phone yet"),
+        ("Notruf", "Emergency calls: never tested"),
+        ("Auto koppeln", "Visible to others"),
+        ("Internet teilen", "hotspot"),
+        ("Hotspot Passwort", "Password"),
+        ("schnell laden", "Into the battery"),
+        ("Ladegerät", "Plugged into"),
+        ("Schutzsperre", "Modem lock"),
         ("Neustart", "Power off and restart"),
         ("Nachtruhe", "notifications.quiet"),
         ("Umgebungslicht", "display.autoBrightness"),
