@@ -41,6 +41,7 @@ mod plugins;
 mod position;
 mod power;
 mod profile;
+mod share;
 mod shortcuts;
 mod system;
 mod wallpapers;

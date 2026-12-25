@@ -27,6 +27,7 @@ mod plugins;
 mod presence;
 mod props;
 mod push;
+mod qr;
 mod settings;
 mod supply;
 mod values;

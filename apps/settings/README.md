@@ -92,6 +92,10 @@ NetworkManager's configuration files, which it does not repeat over D-Bus. A
 switch at the page's end gives networks saved from then on a private
 address (`assigned-mac-address` stable); Settings keeps it itself, so that
 networks already saved, and what a router knows them by, stay as they are.
+The network the phone is on, and its hotspot, can be shown as a QR code
+(`src/qr.rs`, `src/settings/share.rs`), with the password in letters under
+it: read from NetworkManager only when asked for, and dropped when the
+screen is left. Enterprise networks have none.
 Hidden networks are added by name. Enterprise
 (802.1X) networks cannot be joined yet. Changes need polkit's yes, which
 NetworkManager gives the user's seat session: Settings started from Denial

@@ -496,6 +496,29 @@ impl Settings {
             );
         }
 
+        // The network the phone is on, where its password alone joins it.
+        let shares = leave
+            && self
+                .wifi
+                .link
+                .as_ref()
+                .is_some_and(|link| link.hosts().is_some())
+            && matches!(
+                saved.security,
+                Security::Open | Security::Personal | Security::Sae
+            );
+        if shares {
+            let protected = saved.security.password();
+            parts.push(self.share_island(
+                &saved.id,
+                &saved.ssid,
+                saved.hidden,
+                protected,
+                live,
+                cx,
+            ));
+        }
+
         parts.push(self.chip_row("Joining"));
         let mut rows: Vec<gpui::Stateful<Div>> = Vec::new();
         let autoconnect = saved.autoconnect;

@@ -156,6 +156,10 @@ impl Settings {
 
         parts.push(self.chip_row("For your guests"));
         parts.push(self.hotspot_setup(state, live && !moving, cx));
+        if let Some(saved) = &state.saved {
+            let live = live && !moving;
+            parts.push(self.share_island(&saved.id, &saved.ssid, false, true, live, cx));
+        }
         parts
     }
 
@@ -347,6 +351,8 @@ impl Settings {
         };
         let state = self.wifi.state.hotspot.clone().unwrap_or_default();
         let now = self.hotspot_now();
+        // Its code would no longer join it.
+        self.hide_shared(cx);
         self.links.hotspot.busy = true;
         self.links.hotspot.failed = None;
         cx.notify();

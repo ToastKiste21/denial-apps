@@ -1640,6 +1640,21 @@ pub static CHINESE: &[(&str, &str)] = &[
         "By default the network sees a private, made-up address",
         "默认情况下，网络会看到一个随机生成的私有地址",
     ),
+    // A network as a QR code.
+    ("Show as a QR code", "显示为二维码"),
+    (
+        "Whoever scans it joins the network. The password is in it",
+        "扫描即可加入网络。二维码中包含密码",
+    ),
+    ("Whoever scans it joins the network", "扫描即可加入网络"),
+    (
+        "Point the other device's camera at it",
+        "将另一台设备的相机对准它",
+    ),
+    (
+        "NetworkManager keeps no password for it",
+        "NetworkManager 没有保存它的密码",
+    ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4765,6 +4780,24 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "By default the network sees a private, made-up address",
         "Standard heißt hier: Das Netzwerk sieht eine private, erfundene Adresse",
+    ),
+    // A network as a QR code.
+    ("Show as a QR code", "Als QR-Code zeigen"),
+    (
+        "Whoever scans it joins the network. The password is in it",
+        "Wer ihn scannt, kommt ins Netzwerk. Das Passwort steckt darin",
+    ),
+    (
+        "Whoever scans it joins the network",
+        "Wer ihn scannt, kommt ins Netzwerk",
+    ),
+    (
+        "Point the other device's camera at it",
+        "Halte die Kamera des anderen Geräts darauf",
+    ),
+    (
+        "NetworkManager keeps no password for it",
+        "NetworkManager hat dafür kein Passwort gespeichert",
     ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),
