@@ -185,8 +185,9 @@ droidloomd's control socket, `{"command": "nfc"}` and `{"command":
 "set_nfc"}`, asked when the page opens and, after the switch, every second
 until Android has followed, ten seconds at most. The page says in plain
 words why there is nothing to switch (Android is off, the chip's driver is
-off, Android started before the chip was there), and always that no real
-card has been read yet and that paying does not work.
+off, Android started before the chip was there), and always that Android
+looks for cards only while the screen is on and unlocked, that it takes an
+app to read one, and that paying does not work.
 
 Display is real (`src/display.rs`, `src/settings/panel.rs`), through
 Denial's control socket (`$DENIAL_SOCKET`, else

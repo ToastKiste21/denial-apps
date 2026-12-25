@@ -2203,13 +2203,16 @@ pub static CHINESE: &[(&str, &str)] = &[
     ),
     ("NFC did not switch", "NFC 未能切换"),
     ("Good to know", "须知"),
-    ("For reading cards and tags", "用于读取卡片和标签"),
+    ("The screen has to be on and unlocked", "屏幕须亮起并已解锁"),
     (
-        "Android apps read them, with the screen on and unlocked",
-        "屏幕亮起并解锁时，由安卓应用读取",
+        "Only then are cards found. Hold them against the back of the phone",
+        "只有这样才能找到卡片。请将卡片贴在手机背面",
     ),
-    ("Not tried with a real card yet", "尚未用真实卡片测试"),
-    ("It may not work the way it should", "可能无法正常工作"),
+    ("Android apps read the card", "卡片由安卓应用读取"),
+    (
+        "Without an app for it nothing happens",
+        "没有相应的应用就不会有反应",
+    ),
     ("Paying does not work", "无法用于支付"),
     (
         "The phone cannot stand in for a bank card",
@@ -5565,20 +5568,17 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("NFC did not switch", "NFC ließ sich nicht umschalten"),
     ("Good to know", "Gut zu wissen"),
     (
-        "For reading cards and tags",
-        "Zum Lesen von Karten und Aufklebern",
+        "The screen has to be on and unlocked",
+        "Bildschirm an und entsperrt",
     ),
     (
-        "Android apps read them, with the screen on and unlocked",
-        "Android-Apps lesen sie, wenn der Bildschirm an und entsperrt ist",
+        "Only then are cards found. Hold them against the back of the phone",
+        "Nur dann findet das Handy eine Karte. Halte sie an die Rückseite",
     ),
+    ("Android apps read the card", "Android-Apps lesen die Karte"),
     (
-        "Not tried with a real card yet",
-        "Noch mit keiner echten Karte ausprobiert",
-    ),
-    (
-        "It may not work the way it should",
-        "Vielleicht klappt es noch nicht richtig",
+        "Without an app for it nothing happens",
+        "Ohne passende App passiert nichts",
     ),
     ("Paying does not work", "Bezahlen geht nicht"),
     (

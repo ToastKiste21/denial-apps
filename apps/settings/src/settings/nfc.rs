@@ -21,12 +21,12 @@ const TRIES: usize = 10;
 /// What the page always says, a title and the line under it.
 const FACTS: [(&str, &str); 3] = [
     (
-        "For reading cards and tags",
-        "Android apps read them, with the screen on and unlocked",
+        "The screen has to be on and unlocked",
+        "Only then are cards found. Hold them against the back of the phone",
     ),
     (
-        "Not tried with a real card yet",
-        "It may not work the way it should",
+        "Android apps read the card",
+        "Without an app for it nothing happens",
     ),
     (
         "Paying does not work",
