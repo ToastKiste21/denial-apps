@@ -2406,6 +2406,20 @@ pub static CHINESE: &[(&str, &str)] = &[
         "在重新设置 PIN 码前，指纹将无法解锁",
     ),
     ("Enter the PIN again to add it", "请再次输入 PIN 码以添加指纹"),
+    // Shuffled digits on the PIN pads.
+    ("Shuffle the digits", "打乱数字顺序"),
+    (
+        "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower",
+        "PIN 键盘每次都以新的顺序显示数字，SIM 卡 PIN 码也一样。这样更难被偷看，但盲打会变慢",
+    ),
+    (
+        "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower. Right after the phone starts, the order is still the usual one",
+        "PIN 键盘每次都以新的顺序显示数字，SIM 卡 PIN 码也一样。这样更难被偷看，但盲打会变慢。手机刚启动时仍为普通顺序",
+    ),
+    (
+        "The screen has no PIN, so this is only for the SIM PIN. The pad shows the digits in a new order each time. That makes the PIN harder to spy on, but typing by feel gets slower",
+        "屏幕没有设置 PIN 码，因此只用于 SIM 卡 PIN 码。键盘每次都以新的顺序显示数字。这样更难被偷看，但盲打会变慢",
+    ),
     // Accessibility.
     ("Accessibility", "无障碍"),
     ("Motion, text, contrast", "动态效果、文字、对比度"),
@@ -5842,6 +5856,20 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Enter the PIN again to add it",
         "Gib zum Hinzufügen die PIN noch einmal ein",
+    ),
+    // Shuffled digits on the PIN pads.
+    ("Shuffle the digits", "Ziffern mischen"),
+    (
+        "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower",
+        "Das PIN-Feld zeigt sie jedes Mal in neuer Reihenfolge, auch bei der SIM-PIN. Das erschwert das Abschauen, aber blind tippen geht langsamer",
+    ),
+    (
+        "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower. Right after the phone starts, the order is still the usual one",
+        "Das PIN-Feld zeigt sie jedes Mal in neuer Reihenfolge, auch bei der SIM-PIN. Das erschwert das Abschauen, aber blind tippen geht langsamer. Direkt nach dem Einschalten gilt noch die normale Reihenfolge",
+    ),
+    (
+        "The screen has no PIN, so this is only for the SIM PIN. The pad shows the digits in a new order each time. That makes the PIN harder to spy on, but typing by feel gets slower",
+        "Der Bildschirm hat keine PIN, das gilt also nur für die SIM-PIN. Das Feld zeigt die Ziffern jedes Mal in neuer Reihenfolge. Das erschwert das Abschauen, aber blind tippen geht langsamer",
     ),
     // Accessibility.
     ("Accessibility", "Bedienungshilfen"),

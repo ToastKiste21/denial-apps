@@ -226,6 +226,10 @@ impl Settings {
         {
             return false;
         }
+        // The pads are the phone shell's; its row leaves when none asks.
+        if item.key == "security.shufflePin" {
+            return denial::phone_shell() && self.shuffled().is_some();
+        }
         // The editor is hosted by the mobile shell. Window size alone
         // also matches large desktop windows, whose shell ignores the action.
         if item.key == "style.lockLayout" {
@@ -245,6 +249,18 @@ impl Settings {
                 })
                 .is_some_and(|picked| options.contains(&picked))
         })
+    }
+
+    /// What shuffling the digits on the PIN pads does here; None when no
+    /// pad asks for a PIN.
+    fn shuffled(&self) -> Option<&'static str> {
+        lock::shuffled(
+            self.lock.pin_length,
+            catalog::page("mobile").is_some(),
+            self.lock
+                .encryption
+                .is_some_and(|encryption| encryption.home),
+        )
     }
 
     fn own_picked(&self, item: &Item) -> Option<usize> {
@@ -374,6 +390,9 @@ impl Settings {
         // Droidloom follows the switch for all of Android.
         if item.key == "notifications.dnd" && droidloom::installed() {
             return Some("No popups, sounds or vibration. Alarms still ring. Holds for Android's apps too, their calls included".into());
+        }
+        if item.key == "security.shufflePin" {
+            return self.shuffled().map(SharedString::from);
         }
         if item.key == "privacy.reveal"
             && let Some(why) = self.letters_held()

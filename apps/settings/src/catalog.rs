@@ -1189,6 +1189,15 @@ pub static GROUPS: &[Group] = &[
                             item("security.pin", "Change PIN", Kind::Opens)
                                 .from(Source::Own)
                                 .only("security.lock", &[0]),
+                            // For the SIM's PIN too, so not only with a
+                            // PIN for the screen.
+                            item(
+                                "security.shufflePin",
+                                "Shuffle the digits",
+                                Kind::Toggle(false),
+                            )
+                            .detail(crate::lock::SHUFFLED)
+                            .denial("lockScreen.shufflePinPad"),
                             item("security.fingerprint", "Fingerprint", Kind::Opens)
                                 .icon(Icon::Fingerprint)
                                 .from(Source::Own),

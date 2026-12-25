@@ -122,6 +122,26 @@ pub fn may_be_pin(pin: &str) -> bool {
     (4..=12).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// What shuffling the digits on Denial's PIN pads does.
+pub const SHUFFLED: &str = "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower";
+
+/// What shuffling the digits does on this phone: `pin_length` is the lock
+/// PIN's, `modem` whether there is one whose SIM may ask for a PIN, and
+/// `home` whether the person's home is encrypted, so that Denial knows their
+/// settings only after the first PIN. None when no pad asks for a PIN here.
+pub fn shuffled(pin_length: Option<u32>, modem: bool, home: bool) -> Option<&'static str> {
+    match pin_length {
+        Some(0) if !modem => None,
+        Some(0) => Some(
+            "The screen has no PIN, so this is only for the SIM PIN. The pad shows the digits in a new order each time. That makes the PIN harder to spy on, but typing by feel gets slower",
+        ),
+        _ if home => Some(
+            "The PIN pad shows them in a new order each time, for the SIM PIN too. That makes the PIN harder to spy on, but typing by feel gets slower. Right after the phone starts, the order is still the usual one",
+        ),
+        _ => Some(SHUFFLED),
+    }
+}
+
 /// What the helper made of a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -272,6 +292,24 @@ mod tests {
         assert!(may_be_pin("1234"));
         assert!(may_be_pin("123456789012"));
         assert!(!may_be_pin("123"));
+    }
+
+    #[test]
+    fn shuffling_says_which_pads_it_is_for() {
+        assert_eq!(shuffled(Some(6), true, false), Some(SHUFFLED));
+        // The helper did not answer: there may be a PIN.
+        assert_eq!(shuffled(None, false, false), Some(SHUFFLED));
+        let encrypted = shuffled(Some(6), true, true).unwrap();
+        assert!(encrypted.starts_with(SHUFFLED) && encrypted.len() > SHUFFLED.len());
+        // Without a PIN for the screen the SIM's is left, or none.
+        let sim_only = shuffled(Some(0), true, false).unwrap();
+        assert!(sim_only.contains("no PIN") && sim_only.contains("SIM PIN"));
+        assert_eq!(shuffled(Some(0), false, false), None);
+        for said in ["Shuffle the digits", SHUFFLED, encrypted, sim_only] {
+            for table in [crate::words::GERMAN, crate::words::CHINESE] {
+                assert!(table.iter().any(|(each, _)| *each == said), "{said:?}");
+            }
+        }
     }
 
     #[test]
