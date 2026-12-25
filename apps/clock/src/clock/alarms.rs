@@ -227,12 +227,13 @@ impl Clock {
     fn next_alarm_hero(&self) -> Div {
         let look = self.look.clone();
         let has_next = self.snapshot.next_alarm_epoch > 0;
-        let wake_badge = {
-            let (dot_color, text) = if self.snapshot.s2idle_wake_available {
-                (solid(look.palette.success), tr("Wakes from sleep"))
-            } else {
-                (secondary(&look), tr("While awake"))
-            };
+        // A device that never sleeps rings anyway: nothing to say about it.
+        let wake = if self.snapshot.s2idle_wake_available {
+            Some((solid(look.palette.success), tr("Wakes from sleep")))
+        } else {
+            (self.snapshot.sleeps).then(|| (secondary(&look), tr("While awake")))
+        };
+        let wake_badge = wake.map(|(dot_color, text)| {
             div()
                 .flex_none()
                 .px(px(10.))
@@ -250,7 +251,7 @@ impl Clock {
                         .text_color(solid(look.palette.foreground))
                         .child(text),
                 )
-        };
+        });
 
         island(&look)
             .p(px(18.))
@@ -283,7 +284,7 @@ impl Clock {
                             .child(self.next_alarm_detail.clone())
                     })),
             )
-            .child(wake_badge)
+            .children(wake_badge)
     }
 
     fn empty_alarms_card(&self) -> Div {

@@ -312,6 +312,8 @@ struct Daemon {
     activation_token: Option<(u32, String)>,
     /// Whether `denial-clock-wake` currently reports `CLOCK_REALTIME_ALARM` ready.
     s2idle_wake_available: bool,
+    /// Whether the device sleeps at all.
+    sleeps: bool,
     /// Earliest wake epoch currently armed with `denial-clock-wake`.
     next_wake_epoch: i64,
     /// `org.freedesktop.ScreenSaver` cookie held while ringing.
@@ -349,6 +351,7 @@ impl Daemon {
             snooze_notifs: HashMap::new(),
             activation_token: None,
             s2idle_wake_available: false,
+            sleeps: false,
             next_wake_epoch: 0,
             screensaver_cookie: None,
             haptic_playing: None,
@@ -396,6 +399,7 @@ impl Daemon {
             ringing: self.state.ringing.clone(),
             cities: self.state.cities.clone(),
             s2idle_wake_available: self.s2idle_wake_available,
+            sleeps: self.sleeps,
             next_wake_epoch: self.next_wake_epoch,
             next_alarm_id: next.as_ref().map(|(id, _)| id.clone()),
             next_alarm_epoch: next.map_or(0, |(_, ts)| ts),
@@ -804,6 +808,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut daemon = Daemon::new(move || {
         let _ = preview_over.try_send(LoopEvent::PreviewOver);
     });
+    daemon.sleeps = can_sleep(system.as_ref()).await;
     let iface_ref = session
         .object_server()
         .interface::<_, ClockInterface>(CLOCK_PATH)
@@ -1564,6 +1569,26 @@ async fn session_locked(system: Option<&Connection>) -> bool {
     locked.await.unwrap_or(false)
 }
 
+/// Whether this device ever sleeps, by logind: then an alarm needs
+/// `denial-clock-wake`.
+async fn can_sleep(system: Option<&Connection>) -> bool {
+    let answer = async {
+        let manager = zbus::Proxy::new(
+            system?,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+        )
+        .await
+        .ok()?;
+        manager.call::<_, _, String>("CanSuspend", &()).await.ok()
+    };
+    // "challenge" is a yes that asks for a password.
+    answer
+        .await
+        .is_some_and(|answer| matches!(answer.as_str(), "yes" | "challenge"))
+}
+
 fn launch_clock_app(ringing: bool, token: Option<String>) {
     let sibling = std::env::current_exe()
         .ok()
@@ -1622,6 +1647,7 @@ mod tests {
             snooze_notifs: HashMap::new(),
             activation_token: None,
             s2idle_wake_available: false,
+            sleeps: false,
             next_wake_epoch: 0,
             screensaver_cookie: None,
             haptic_playing: None,

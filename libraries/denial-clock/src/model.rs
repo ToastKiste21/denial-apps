@@ -325,6 +325,10 @@ pub struct ClockSnapshot {
     /// True when `denial-clock-wake` (`CLOCK_REALTIME_ALARM`) is connected and
     /// supports waking the device from `s2idle`.
     pub s2idle_wake_available: bool,
+    /// Whether the device sleeps at all. One that never does rings without
+    /// `denial-clock-wake`.
+    #[serde(default)]
+    pub sleeps: bool,
     /// Earliest UTC Unix timestamp armed with `denial-clock-wake` (0 if none).
     pub next_wake_epoch: i64,
     /// ID of the soonest active or snoozed alarm, if any.

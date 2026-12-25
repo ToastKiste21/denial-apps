@@ -181,6 +181,7 @@ impl Clock {
                 .collect(),
             cities: disk.cities,
             s2idle_wake_available: false,
+            sleeps: false,
             next_wake_epoch: 0,
             next_alarm_id: None,
             next_alarm_epoch: 0,
