@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use denial_look::words::{fill, numeral};
-use denial_look_gpui::{Icon, island, say};
-use gpui::{Context, Div, Task, prelude::*};
+use denial_look_gpui::{Icon, say};
+use gpui::{Context, Div, Stateful, Task, prelude::*};
 use serde_json::{Value, json};
 
 use super::{Dialog, Layer, Settings};
@@ -188,60 +188,62 @@ impl Settings {
             })
     }
 
+    /// The brightness of the display picked; nothing while none is known.
     pub(super) fn display_level_parts(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
-        let Some(output) = self.display_controls.selected() else {
+        let controls = &self.display_controls;
+        let (Some(targets), Some(output)) = (&controls.targets, controls.selected()) else {
             return Vec::new();
         };
         let live = layer.live();
-        let row = self
-            .row(
-                "brightness-display",
-                Some(Icon::Display),
-                "Display",
-                None,
-                (true, false),
-            )
-            .child(self.value(output.label.clone()))
-            .child(self.chevron());
-        let mut group = island(&self.look).child(self.live(row, live, cx, |this, _, cx| {
-            this.choose_brightness_display(cx)
-        }));
-        let panel = self.uses_panel_brightness();
-        if panel && let Some(row) = self.panel_brightness_row(live, cx) {
-            group = group.child(self.separator(0.)).child(row);
+        let mut rows: Vec<Stateful<Div>> = Vec::new();
+        // One display leaves nothing to choose.
+        if targets.outputs.len() > 1 {
+            let row = self
+                .row(
+                    "brightness-display",
+                    Some(Icon::Display),
+                    "Display",
+                    None,
+                    (true, false),
+                )
+                .child(self.value(output.label.clone()))
+                .child(self.chevron());
+            rows.push(self.live(row, live, cx, |this, _, cx| {
+                this.choose_brightness_display(cx)
+            }));
         }
-        let levels = self
-            .display_controls
-            .levels
-            .filter(|(id, ..)| *id == output.id);
+        let panel = self.uses_panel_brightness();
+        if panel {
+            rows.extend(self.panel_brightness_row(live, cx));
+        }
+        let levels = controls.levels.filter(|(id, ..)| *id == output.id);
         if let Some((_, brightness, _)) = levels.filter(|_| !panel) {
-            group = group.child(self.separator(0.));
-            group = match brightness {
-                Some(brightness) => group.child(self.display_level_slider(
-                    output,
-                    Control::Brightness,
-                    brightness,
-                    live,
-                    cx,
-                )),
-                None => group.child(self.row(
+            rows.push(match brightness {
+                Some(brightness) => {
+                    self.display_level_slider(output, Control::Brightness, brightness, live, cx)
+                }
+                None => self.row(
                     "brightness-unavailable",
                     None,
                     "Hardware brightness unavailable",
                     None,
                     (false, false),
-                )),
-            };
+                ),
+            });
         }
-        if self.display_controls.follows_light(output) {
-            group = self.with_automatic_brightness(group, layer, cx);
+        if controls.follows_light(output) {
+            rows.extend(self.automatic_brightness_row(layer, cx));
         }
         if let Some((_, _, Some(dimming))) = levels {
-            group = group
-                .child(self.separator(0.))
-                .child(self.display_level_slider(output, Control::Dimming, dimming, live, cx));
+            rows.push(self.display_level_slider(output, Control::Dimming, dimming, live, cx));
         }
-        vec![self.chip_row("Display brightness"), group]
+        if rows.is_empty() {
+            return Vec::new();
+        }
+        vec![
+            self.chip_row("Display brightness"),
+            self.rows_island(rows.into_iter(), 0., |row, _| row),
+        ]
     }
 
     fn choose_brightness_display(&mut self, cx: &mut Context<Self>) {

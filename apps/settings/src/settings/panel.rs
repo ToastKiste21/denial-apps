@@ -7,7 +7,7 @@ use denial_look::words::fill;
 use std::rc::Rc;
 
 use denial_look_gpui::{Icon, island, say};
-use gpui::{Context, Div, SharedString, Window, prelude::*};
+use gpui::{Context, Div, SharedString, Stateful, Window, prelude::*};
 
 use super::monitor::{percent, same};
 use super::{Dialog, Layer, Settings};
@@ -56,8 +56,9 @@ impl Settings {
         if levels.is_empty()
             && let Some(row) = self.panel_brightness_row(live, cx)
         {
-            let group = island(&self.look).child(row);
-            parts.push(self.with_automatic_brightness(group, layer, cx));
+            let mut rows = vec![row];
+            rows.extend(self.automatic_brightness_row(layer, cx));
+            parts.push(self.rows_island(rows.into_iter(), 0., |row, _| row));
         }
         parts.extend(levels);
 
@@ -155,24 +156,15 @@ impl Settings {
         parts
     }
 
-    /// `group`, which ends with the brightness slider, and the switch for
-    /// automatic brightness under it where the device has a light sensor.
-    pub(super) fn with_automatic_brightness(
+    /// The switch for automatic brightness, which goes under the brightness
+    /// slider, where the device has a light sensor.
+    pub(super) fn automatic_brightness_row(
         &self,
-        group: Div,
         layer: Layer,
         cx: &mut Context<Self>,
-    ) -> Div {
-        if !self.applies(&AUTOMATIC_BRIGHTNESS) {
-            return group;
-        }
-        group.child(self.separator(0.)).child(self.setting(
-            &AUTOMATIC_BRIGHTNESS,
-            false,
-            false,
-            layer,
-            cx,
-        ))
+    ) -> Option<Stateful<Div>> {
+        self.applies(&AUTOMATIC_BRIGHTNESS)
+            .then(|| self.setting(&AUTOMATIC_BRIGHTNESS, false, false, layer, cx))
     }
 
     pub(super) fn panel_brightness_row(
