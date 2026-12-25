@@ -68,10 +68,17 @@ impl Calls {
                 tr("Contacts are read from the vCard files in ~/.local/share/contacts."),
                 action,
             );
+            let standing = self.standing_island();
             return div()
                 .px(px(CONTENT_EDGE))
                 .pt(px(self.screen_top()))
-                .child(place(island, self.item_motion(layer, 0, false, now)))
+                .flex()
+                .flex_col()
+                .gap(px(ISLAND_GAP))
+                .children(
+                    (standing.into_iter().chain([island]).enumerate())
+                        .map(|(ix, island)| place(island, self.item_motion(layer, ix, false, now))),
+                )
                 .into_any_element();
         }
         let first = self.contacts.logical_scroll_top().item_ix;
@@ -104,7 +111,10 @@ impl Calls {
                 place(
                     div()
                         .px(px(CONTENT_EDGE))
-                        .when(ix == 0, |item| item.pt(px(this.first_item_top())))
+                        .when(ix == 0, |item| {
+                            item.pt(px(this.first_item_top()))
+                                .children(this.standing_over_list())
+                        })
                         .when(ix + 1 == count, |item| item.pb(px(bottom)))
                         .child(item),
                     motion,

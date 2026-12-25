@@ -13,6 +13,13 @@ the session bus; each call starts unmuted, on the earpiece. Hold puts a call
 that has connected on hold through dmail, and takes it off again; the call
 shows On hold once dmail lists it held.
 
+While calls do not work an island on every tab says so and why, from the
+sound in `org.dmail.Emergency1`'s `Status` (AT modems only, whose calls go
+through the phone's own sound): unproven or none, or dmail not running. A
+number is dialled all the same: dmail takes an emergency number whatever
+state calls are in. The island also says that nobody has tested emergency
+calls, until `/etc/denial/emergency-calls-tested` exists.
+
 It is drawn to Denial's mobile materials, Islands
 (denial/docs/MOBILE_APP_MATERIALS.md), as Messages is, and shares its
 structure: one screen stack with the same motion, the keyboard inset, and

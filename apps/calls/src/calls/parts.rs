@@ -18,8 +18,9 @@ use gpui::{
     ObjectFit, SharedString, Stateful, TouchPhase, Window, canvas, div, img, prelude::*, px,
 };
 
-use super::{Back, Calls, Confirm, Held, Layer, Motion};
+use super::{Back, Calls, Confirm, Held, Layer, Motion, NO_CALLS};
 use crate::data;
+use crate::voice::Standing;
 
 /// Size of an icon in a button.
 pub(super) const ICON: f32 = 22.0;
@@ -396,6 +397,68 @@ impl Calls {
                     .text_color(solid(palette.secondary))
                     .child(detail),
             )
+    }
+
+    /// What the tabs say while calls do not work, or while nobody has tested
+    /// an emergency call: why, and what to do instead. None once both are
+    /// settled, or where the modem service says nothing of it.
+    pub(super) fn standing_island(&self) -> Option<Div> {
+        let (title, why) = match self.standing {
+            Standing::Unsaid => return None,
+            Standing::Works if !self.emergency_untested => return None,
+            Standing::Works => ("Emergency calls: never tested", None),
+            Standing::NoService => (
+                "Calls do not work right now",
+                Some("The modem service is not running"),
+            ),
+            Standing::Unproven => (
+                NO_CALLS,
+                Some("The sound between phone and modem is not tested yet."),
+            ),
+            Standing::Silent => (
+                NO_CALLS,
+                Some("The sound has no way between phone and modem."),
+            ),
+        };
+        // Under calls that do not work it says so of emergency calls too.
+        let untested = (self.emergency_untested && self.standing != Standing::Works)
+            .then_some("Emergency calls: never tested.");
+        let instead = self
+            .emergency_untested
+            .then_some("If there is another phone, use that one for an emergency call.");
+        let said: Vec<&str> = [why, untested, instead]
+            .into_iter()
+            .flatten()
+            .map(tr)
+            .collect();
+        let palette = &self.look.palette;
+        Some(
+            island(&self.look)
+                .flex()
+                .gap(px(ROW_GAP))
+                .px(px(ROW_PAD))
+                .py(px(12.))
+                .child(div().flex_none().pt(px(1.)).child(icon(
+                    Icon::Alert,
+                    px(ICON),
+                    solid(palette.error),
+                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .text_color(solid(palette.secondary))
+                                .child(said.join(" ")),
+                        ),
+                ),
+        )
     }
 
     /// The one island of a state that blocks the whole screen, with its

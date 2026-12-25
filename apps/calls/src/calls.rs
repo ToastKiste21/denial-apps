@@ -38,7 +38,10 @@ use crate::local::{Favourites, Flag};
 use crate::people::People;
 use crate::samples;
 use crate::session;
-use crate::voice::{CallAudio1Proxy, CallRow, LoggedCall, Voice1Proxy};
+use crate::voice::{
+    CallAudio1Proxy, CallRow, Emergency1Proxy, LoggedCall, Standing, Voice1Proxy,
+    emergency_untested,
+};
 
 actions!(calls, [Back]);
 
@@ -46,6 +49,8 @@ actions!(calls, [Back]);
 const STAGGERED: usize = 12;
 /// Emoji the UI font lacks are drawn from this font first, as in Messages.
 const EMOJI_FONT: &str = "Noto Color Emoji";
+/// What the tabs, and a call that dmail turned down, say while it takes none.
+const NO_CALLS: &str = "Calls do not work on this phone yet";
 /// A call that ended stays on screen this long.
 const ENDED_FOR: Duration = Duration::from_millis(1200);
 /// Recent calls shown on a contact.
@@ -445,6 +450,10 @@ pub struct Calls {
     locked: bool,
     /// dmail's Voice1, while dmail is reachable.
     voice: Option<Voice1Proxy<'static>>,
+    /// Whether calls work at all, which the tabs say while they do not.
+    standing: Standing,
+    /// dmail places emergency calls, and nobody has said they were tested.
+    emergency_untested: bool,
     /// dmail's calls as last told.
     rows: Vec<CallRow>,
     /// dmail's id of the call last taken off the screen, while dmail still
@@ -550,6 +559,8 @@ impl Calls {
             live: None,
             locked: false,
             voice: None,
+            standing: Standing::default(),
+            emergency_untested: false,
             rows: Vec::new(),
             gone: None,
             overlay: None,
@@ -632,6 +643,7 @@ impl Calls {
             eprintln!("calls: dmail: {error}");
         }
         let _ = this.update_in(cx, |view, window, cx| {
+            view.take_standing(Standing::NoService);
             view.take_calls(None, Vec::new(), window, cx)
         });
     }
@@ -642,25 +654,36 @@ impl Calls {
     ) -> gpui::Result<()> {
         let bus = zbus::Connection::system().await?;
         let voice = Voice1Proxy::new(&bus).await?;
+        let emergency = Emergency1Proxy::new(&bus).await?;
         // Each change reads the calls and the log afresh: dmail coming back
         // has its own.
         let owners = voice.inner().receive_owner_changed().await?.map(|_| ());
         let changes = voice.receive_calls_changed().await.map(|_| ());
         let logged = voice.receive_call_logged().await?.map(|_| ());
         let deleted = voice.receive_call_log_deleted().await?.map(|_| ());
-        let mut events = pin!(owners.or(changes).or(logged).or(deleted));
+        let sound = emergency.receive_status_changed().await.map(|_| ());
+        let mut events = pin!(owners.or(changes).or(logged).or(deleted).or(sound));
         loop {
             let read = async {
                 let rows = voice.inner().get_property::<Vec<CallRow>>("Calls").await?;
                 zbus::Result::Ok((rows, voice.list_call_log(0, LOG).await?))
             };
             let read = read.await;
-            this.update_in(cx, |view, window, cx| match read {
-                Ok((rows, log)) => {
-                    view.take_log(log);
-                    view.take_calls(Some(&voice), rows, window, cx)
+            let standing = match (&read, emergency.status().await) {
+                (Err(_), _) => Standing::NoService,
+                (Ok(_), Ok(status)) => Standing::parse(&status.5),
+                // This modem's calls bring their own sound.
+                (Ok(_), Err(_)) => Standing::Unsaid,
+            };
+            this.update_in(cx, |view, window, cx| {
+                view.take_standing(standing);
+                match read {
+                    Ok((rows, log)) => {
+                        view.take_log(log);
+                        view.take_calls(Some(&voice), rows, window, cx)
+                    }
+                    Err(_) => view.take_calls(None, Vec::new(), window, cx),
                 }
-                Err(_) => view.take_calls(None, Vec::new(), window, cx),
             })?;
             if events.next().await.is_none() {
                 return Ok(());
@@ -683,6 +706,22 @@ impl Calls {
                 return Ok(());
             }
         }
+    }
+
+    /// Takes whether calls work. The lists hold it over their first item,
+    /// so they are measured again.
+    fn take_standing(&mut self, standing: Standing) {
+        let said = matches!(
+            standing,
+            Standing::Works | Standing::Unproven | Standing::Silent
+        );
+        let untested = said && emergency_untested();
+        if (self.standing, self.emergency_untested) == (standing, untested) {
+            return;
+        }
+        (self.standing, self.emergency_untested) = (standing, untested);
+        self.recents.reset(0);
+        self.contacts.reset(0);
     }
 
     /// Takes dmail's call log, keeping the samples.
@@ -869,7 +908,7 @@ impl Calls {
                 if let Some(live) = live.filter(|live| !live.ended()) {
                     live.phase = Phase::Ended(Instant::now(), 0);
                     self.restart_clock(window, cx);
-                    self.note(tr("The call could not be placed"), cx);
+                    self.note(tr(refusal(&error)), cx);
                 }
             }
         }
@@ -1461,7 +1500,7 @@ impl Calls {
             }
             Screen::Recents => self.recents_list(layer, now, cx),
             Screen::Contacts => self.contacts_list(layer, now, cx),
-            Screen::Keypad => div().into_any_element(),
+            Screen::Keypad => self.keypad_standing(layer, now),
             Screen::Person(who) => self.person(who, layer, now, cx),
             Screen::Call => self.call_screen(layer, now),
         };
@@ -1783,6 +1822,16 @@ impl Calls {
                 state.splice(0..state.item_count(), count);
             }
         }
+    }
+}
+
+/// Why dmail did not place a call, for a note.
+fn refusal(error: &zbus::Error) -> &'static str {
+    match error {
+        zbus::Error::MethodError(name, _, _) if name.as_str() == "org.dmail.Error.NotSupported" => {
+            NO_CALLS
+        }
+        _ => "The call could not be placed",
     }
 }
 

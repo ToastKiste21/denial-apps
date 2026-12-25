@@ -1,9 +1,14 @@
 //! dmail's `org.dmail.Voice1`, the modem's calls, and callaudio's
 //! `org.callaudio.CallAudio1`, which mutes the microphone during one and
-//! moves it to the loudspeaker. See
+//! moves it to the loudspeaker; and `org.dmail.Emergency1`, by which dmail
+//! says whether a call would have sound. See
 //! Phonewave's services/modem/dmail/DESIGN.md and services/audio/callaudio.
 
 use zbus::proxy;
+
+/// Someone has tested emergency calls on this phone the proper way, and
+/// said so with this file; Denial's shell reads it too.
+const EMERGENCY_TESTED: &str = "/etc/denial/emergency-calls-tested";
 
 /// Id, number (empty when withheld), direction (`in` or `out`), state, and
 /// the Unix time it connected (0 until then).
@@ -57,6 +62,55 @@ pub trait Voice1 {
     fn call_log_deleted(&self, id: u64) -> zbus::Result<()>;
 }
 
+/// `Emergency1.Status`: state, number, rehearsal, attempt, reason, sound,
+/// asked for, connected, and radio kept until.
+type EmergencyStatus = (String, String, bool, u32, String, String, i64, i64, i64);
+
+/// Emergency calls. dmail has it for AT modems only, whose calls go through
+/// the phone's own sound.
+#[proxy(
+    interface = "org.dmail.Emergency1",
+    default_service = "org.dmail",
+    default_path = "/org/dmail"
+)]
+pub trait Emergency1 {
+    #[zbus(property)]
+    fn status(&self) -> zbus::Result<EmergencyStatus>;
+}
+
+/// Whether the phone can place calls, as dmail last said.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Standing {
+    /// Nothing was heard yet, or dmail does not say: a modem that carries
+    /// the sound itself.
+    #[default]
+    Unsaid,
+    /// dmail does not run.
+    NoService,
+    /// The way of the sound was tested.
+    Works,
+    /// It was not, and dmail turns calls down.
+    Unproven,
+    /// There is none, and dmail turns calls down.
+    Silent,
+}
+
+impl Standing {
+    /// From the word for the sound in `Emergency1.Status`.
+    pub fn parse(sound: &str) -> Self {
+        match sound {
+            "ready" => Standing::Works,
+            "unproven" => Standing::Unproven,
+            _ => Standing::Silent,
+        }
+    }
+}
+
+/// Whether nobody has said that emergency calls were tested.
+pub fn emergency_untested() -> bool {
+    !std::path::Path::new(EMERGENCY_TESTED).exists()
+}
+
 #[proxy(
     interface = "org.callaudio.CallAudio1",
     default_service = "org.callaudio",
@@ -77,4 +131,18 @@ pub trait CallAudio1 {
 
     #[zbus(property)]
     fn set_speaker(&self, speaker: bool) -> zbus::Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Standing;
+
+    #[test]
+    fn calls_work_only_where_dmail_says_so() {
+        assert_eq!(Standing::parse("ready"), Standing::Works);
+        assert_eq!(Standing::parse("unproven"), Standing::Unproven);
+        assert_eq!(Standing::parse("none"), Standing::Silent);
+        // A word a later dmail may say is no promise.
+        assert_eq!(Standing::parse("something-new"), Standing::Silent);
+    }
 }
