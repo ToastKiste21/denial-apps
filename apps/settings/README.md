@@ -245,8 +245,19 @@ wallpaper file (`outputs`, `outputAlignments`, `outputZooms`).
 
 Accessibility and Updates are kept in the catalog but not listed.
 
-Hotspot is listed but not on the phone yet: its row shows faint and opens
-nothing.
+Hotspot is real (`src/hotspot.rs`, `src/settings/hotspot.rs`), through
+NetworkManager alone: listed where the Wi-Fi hardware can be an access
+point. It is one saved connection, known by a UUID that never changes, so
+the quick settings tile in Denial's shell finds the same one. Settings makes
+it the first time it is switched on or changed, with the phone's name and a
+password made up on the phone (60 random bits, read out in groups of four);
+the password stays with NetworkManager. The page has the switch, how many
+devices are on it (`iw`, where the driver says), the name, the password and
+the band. NetworkManager runs one connection per device, so the phone leaves
+its own Wi-Fi network meanwhile, and the page says so; the hotspot's own
+connection is never listed as a network to join. Guests get their addresses
+from dnsmasq: without that package the switch is faint and the page says
+why.
 
 The other pages are tables in `src/catalog.rs`; each setting there says
 where its value lives (`src/settings/bound.rs`):

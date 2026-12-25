@@ -1465,6 +1465,64 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("The network did not answer", "网络没有响应"),
     ("The network gave no address", "网络没有分配地址"),
     ("Could not connect", "无法连接"),
+    // Hotspot.
+    ("Hotspot is not available", "热点不可用"),
+    (
+        "This Wi-Fi hardware, or its manager, offers none",
+        "Wi-Fi 硬件或其管理程序不支持热点",
+    ),
+    ("The program dnsmasq is missing", "缺少程序 dnsmasq"),
+    (
+        "Guests get their addresses from it. The hotspot works once the package dnsmasq is installed",
+        "它为访客分配地址。安装软件包 dnsmasq 后热点才能使用",
+    ),
+    ("Use the hotspot", "使用热点"),
+    ("Switching…", "正在切换…"),
+    ("Not set up yet", "尚未设置"),
+    ("On, no device connected", "已开启，没有设备连接"),
+    ("1 device connected", "已连接 1 台设备"),
+    (
+        "While it is on, this phone leaves its own Wi-Fi network. Guests use your mobile data.",
+        "开启期间，这部手机会离开自己的 Wi-Fi 网络。访客使用你的移动数据。",
+    ),
+    (
+        "Mobile data is off: guests get no internet.",
+        "移动数据已关闭：访客无法上网。",
+    ),
+    ("For your guests", "给访客"),
+    ("Tap to see or change it", "轻点以查看或更改"),
+    ("2.4 GHz", "2.4 GHz"),
+    ("5 GHz", "5 GHz"),
+    (
+        "2.4 GHz reaches further, 5 GHz is faster",
+        "2.4 GHz 覆盖更远，5 GHz 更快",
+    ),
+    (
+        "What your guests' devices list. Up to 32 characters",
+        "访客设备上显示的名称。最多 32 个字符",
+    ),
+    (
+        "8 to 63 letters, digits or signs, no umlauts. After a change your guests join again",
+        "8 到 63 个字母、数字或符号。更改后访客需要重新加入",
+    ),
+    ("Could not read the password: {why}", "无法读取密码：{why}"),
+    (
+        "Could not turn the hotspot on: {why}",
+        "无法打开热点：{why}",
+    ),
+    (
+        "Could not turn the hotspot off: {why}",
+        "无法关闭热点：{why}",
+    ),
+    ("no password could be made up", "无法生成密码"),
+    ("dnsmasq did not start", "dnsmasq 未能启动"),
+    ("Wi-Fi did not come on", "Wi-Fi 未能打开"),
+    ("Wi-Fi could not start it", "Wi-Fi 无法启动热点"),
+    ("The hotspot uses it", "热点正在使用"),
+    (
+        "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+        "热点开启期间，这部手机不会加入 Wi-Fi 网络。要使用网络，请关闭热点。",
+    ),
     // WPA Enterprise (802.1X).
     ("Enterprise sign-in", "企业级网络登录"),
     ("EAP method", "EAP 方法"),
@@ -4388,6 +4446,79 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "The phone stops joining it, and its sign-in details are deleted. Certificate files stay.",
         "Das Handy verbindet sich nicht mehr damit, und die Anmeldedaten werden gelöscht. Zertifikatsdateien bleiben erhalten.",
+    ),
+    // Hotspot.
+    ("Hotspot is not available", "Hotspot nicht verfügbar"),
+    (
+        "This Wi-Fi hardware, or its manager, offers none",
+        "Die WLAN-Hardware oder ihr Dienst bietet keinen an",
+    ),
+    (
+        "The program dnsmasq is missing",
+        "Das Programm dnsmasq fehlt",
+    ),
+    (
+        "Guests get their addresses from it. The hotspot works once the package dnsmasq is installed",
+        "Es gibt den Gästen ihre Adressen. Der Hotspot geht erst, wenn das Paket dnsmasq installiert ist",
+    ),
+    ("Use the hotspot", "Hotspot verwenden"),
+    ("Switching…", "Wird geschaltet\u{a0}…"),
+    ("Not set up yet", "Noch nicht eingerichtet"),
+    ("On, no device connected", "An, kein Gerät verbunden"),
+    ("1 device connected", "1 Gerät verbunden"),
+    (
+        "While it is on, this phone leaves its own Wi-Fi network. Guests use your mobile data.",
+        "Solange er an ist, ist dieses Handy selbst nicht im WLAN. Gäste nutzen deine mobilen Daten.",
+    ),
+    (
+        "Mobile data is off: guests get no internet.",
+        "Mobile Daten sind aus: Gäste kommen nicht ins Internet.",
+    ),
+    ("For your guests", "Für deine Gäste"),
+    (
+        "Tap to see or change it",
+        "Antippen zum Ansehen oder Ändern",
+    ),
+    ("2.4 GHz", "2,4 GHz"),
+    ("5 GHz", "5 GHz"),
+    (
+        "2.4 GHz reaches further, 5 GHz is faster",
+        "2,4 GHz reicht weiter, 5 GHz ist schneller",
+    ),
+    (
+        "What your guests' devices list. Up to 32 characters",
+        "So erscheint er auf den Geräten deiner Gäste. Höchstens 32 Zeichen",
+    ),
+    (
+        "8 to 63 letters, digits or signs, no umlauts. After a change your guests join again",
+        "8 bis 63 Buchstaben, Ziffern oder Zeichen, keine Umlaute. Nach einer Änderung müssen sich deine Gäste neu verbinden",
+    ),
+    (
+        "Could not read the password: {why}",
+        "Passwort konnte nicht gelesen werden: {why}",
+    ),
+    (
+        "Could not turn the hotspot on: {why}",
+        "Hotspot konnte nicht eingeschaltet werden: {why}",
+    ),
+    (
+        "Could not turn the hotspot off: {why}",
+        "Hotspot konnte nicht ausgeschaltet werden: {why}",
+    ),
+    (
+        "no password could be made up",
+        "es ließ sich kein Passwort erzeugen",
+    ),
+    ("dnsmasq did not start", "dnsmasq ist nicht gestartet"),
+    ("Wi-Fi did not come on", "das WLAN ging nicht an"),
+    (
+        "Wi-Fi could not start it",
+        "das WLAN konnte ihn nicht starten",
+    ),
+    ("The hotspot uses it", "Der Hotspot benutzt es"),
+    (
+        "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+        "Solange der Hotspot an ist, verbindet sich dieses Handy mit keinem WLAN. Schalte ihn dafür aus.",
     ),
     // Plugins and Developer.
     ("Included automatically", "Automatisch enthalten"),

@@ -233,6 +233,11 @@ pub struct State {
     pub networks: Vec<Network>,
     pub saved: Vec<Saved>,
     pub current: Option<Current>,
+    /// The device is an access point itself, for the hotspot, and joins no
+    /// network meanwhile.
+    pub hosting: bool,
+    /// None where the hardware cannot be an access point, and under iwd.
+    pub hotspot: Option<crate::hotspot::State>,
 }
 
 impl State {
@@ -361,7 +366,7 @@ fn gate(manager: Manager, network: &Network) -> Result<(), Failure> {
 pub enum Update {
     /// A manager to talk to, or none.
     Link(Option<Link>),
-    State(State),
+    State(Box<State>),
 }
 
 /// The way to the manager in charge.
@@ -482,6 +487,14 @@ impl Link {
         }
     }
 
+    /// The way to a hotspot, which NetworkManager alone runs.
+    pub fn hosts(&self) -> Option<&nm::Nm> {
+        match self {
+            Link::NetworkManager(nm) => Some(nm),
+            Link::Iwd(_) => None,
+        }
+    }
+
     pub async fn forget(&self, saved: &Saved) -> zbus::Result<()> {
         match self {
             Link::NetworkManager(nm) => nm.forget(&saved.id).await,
@@ -561,7 +574,7 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
         Some(Manager::Iwd) => (Link::Iwd(iwd::Iwd::new(bus.clone()).await?), IWD),
         None => {
             send(updates, Update::Link(None)).await?;
-            send(updates, Update::State(State::default())).await?;
+            send(updates, Update::State(Box::default())).await?;
             owners.next().await;
             return Ok(());
         }
@@ -594,7 +607,7 @@ async fn follow_manager(updates: &Sender<Update>) -> zbus::Result<()> {
         };
         state.manager = manager;
         state.settle();
-        send(updates, Update::State(state)).await?;
+        send(updates, Update::State(Box::new(state))).await?;
         // The next change, or the manager changing hands.
         let changed = async { signals.next().await.is_some() }
             .or(async {
@@ -771,7 +784,7 @@ fn read_system(time: Duration) -> (Option<Link>, Option<State>) {
     while let Ok(update) = receiver.try_recv() {
         match update {
             Update::Link(new) => link = new,
-            Update::State(new) => state = Some(new),
+            Update::State(new) => state = Some(*new),
         }
     }
     (link, state)

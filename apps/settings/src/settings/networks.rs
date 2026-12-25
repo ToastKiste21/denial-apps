@@ -42,7 +42,7 @@ fn signal(strength: u8) -> Icon {
 }
 
 /// Why the manager said no, for a note.
-fn refused(error: &zbus::Error) -> &'static str {
+pub(super) fn refused(error: &zbus::Error) -> &'static str {
     match error {
         zbus::Error::MethodError(name, _, _)
             if name.contains("PermissionDenied") || name.contains("NotAuthorized") =>
@@ -95,6 +95,8 @@ impl Settings {
                 "Off by airplane mode or a hardware switch"
             } else if !state.enabled {
                 "Wi-Fi is off"
+            } else if state.hosting {
+                "The hotspot uses it"
             } else {
                 state.connectivity.label()
             })),
@@ -167,7 +169,11 @@ impl Settings {
         ];
 
         if enabled {
-            if state.networks.is_empty() {
+            if state.hosting {
+                parts.push(self.remark(
+                    "While the hotspot is on, this phone joins no Wi-Fi network. Turn it off to use one.",
+                ));
+            } else if state.networks.is_empty() {
                 parts.push(self.chip_row(if state.scanning || wifi.joining.is_some() {
                     "Looking for networks…"
                 } else {
@@ -183,6 +189,8 @@ impl Settings {
             }
         }
 
+        // An access point joins no network, hidden or not.
+        let joins = enabled && !state.hosting;
         let count = state.saved.len();
         let saved = self
             .row(
@@ -194,13 +202,13 @@ impl Settings {
                     1 => "1 network".into(),
                     count => fill("{count} networks", &[("count", &count.to_string())]).into(),
                 }),
-                (true, !enabled),
+                (true, !joins),
             )
             .child(self.chevron());
         let saved = self.live(saved, live, cx, |this, window, cx| {
             this.open(Screen::SavedNetworks, window, cx)
         });
-        let hidden = enabled.then(|| {
+        let hidden = joins.then(|| {
             let row = self.row(
                 "hidden",
                 Some(Icon::New),
@@ -626,6 +634,8 @@ impl Settings {
             "No Wi-Fi hardware".into()
         } else if !state.enabled {
             "Off".into()
+        } else if state.hosting {
+            "The hotspot uses it".into()
         } else if let Some(current) = &state.current {
             match current.phase {
                 Some(Phase::Connected) => current.name.clone().into(),
