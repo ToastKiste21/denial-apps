@@ -430,6 +430,21 @@ pub fn prediction_languages() -> Vec<String> {
     order_prediction_languages(found)
 }
 
+/// What the globe key of Denial's keyboard does with this many `layouts` and
+/// suggestion `languages` on; without a choice it has no such key.
+pub fn globe_key(layouts: usize, languages: usize) -> Option<&'static str> {
+    match (layouts > 1, languages > 1) {
+        (true, true) => Some(
+            "The globe on the on-screen keyboard: a tap switches the layout, holding it the language of the suggestions",
+        ),
+        (true, false) => Some("The globe on the on-screen keyboard switches the layout"),
+        (false, true) => {
+            Some("The globe on the on-screen keyboard switches the language of the suggestions")
+        }
+        (false, false) => None,
+    }
+}
+
 /// Enabled suggestion languages parsed from `osk.predictionLanguages`,
 /// defaulting to English when the setting is absent.
 pub fn selected_prediction_languages(value: Option<&Value>) -> Vec<String> {
@@ -594,6 +609,17 @@ mod tests {
             order_prediction_languages(set),
             vec!["en", "de", "es", "fr", "it", "nl", "pt"]
         );
+    }
+
+    #[test]
+    fn the_globe_key_is_explained_in_german_too() {
+        let said = [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(l, s)| globe_key(l, s));
+        assert_eq!(said[0], None);
+        for text in said.into_iter().flatten() {
+            assert!(crate::words::GERMAN.iter().any(|(each, _)| *each == text));
+            assert!(crate::words::CHINESE.iter().any(|(each, _)| *each == text));
+        }
+        assert!(said[3].is_some_and(|text| text.contains("a tap switches the layout")));
     }
 
     #[test]

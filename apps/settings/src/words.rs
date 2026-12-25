@@ -1990,6 +1990,18 @@ pub static CHINESE: &[(&str, &str)] = &[
         "Up to 8 suggestion languages can be active at once",
         "最多可同时启用 8 种联想词语言",
     ),
+    (
+        "The globe on the on-screen keyboard: a tap switches the layout, holding it the language of the suggestions",
+        "屏幕键盘上的地球键：点按切换键盘布局，按住切换联想词语言",
+    ),
+    (
+        "The globe on the on-screen keyboard switches the layout",
+        "屏幕键盘上的地球键用于切换键盘布局",
+    ),
+    (
+        "The globe on the on-screen keyboard switches the language of the suggestions",
+        "屏幕键盘上的地球键用于切换联想词语言",
+    ),
     ("Keyboard layouts", "键盘布局"),
     (
         "Up to 4 keyboard layouts can be on at once",
@@ -5308,6 +5320,18 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Up to 8 suggestion languages can be active at once",
         "Höchstens 8 Sprachen für Vorschläge gleichzeitig",
+    ),
+    (
+        "The globe on the on-screen keyboard: a tap switches the layout, holding it the language of the suggestions",
+        "Weltkugel auf der Bildschirmtastatur: Tippen wechselt das Tastaturlayout, Halten die Sprache der Vorschläge",
+    ),
+    (
+        "The globe on the on-screen keyboard switches the layout",
+        "Die Weltkugel auf der Bildschirmtastatur wechselt das Tastaturlayout",
+    ),
+    (
+        "The globe on the on-screen keyboard switches the language of the suggestions",
+        "Die Weltkugel auf der Bildschirmtastatur wechselt die Sprache der Vorschläge",
     ),
     ("Keyboard layouts", "Tastaturlayouts"),
     (

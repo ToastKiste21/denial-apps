@@ -827,7 +827,8 @@ impl Settings {
                 codes.push(code.clone());
             }
         }
-        vec![self.rows_island(codes.into_iter(), 0., |code, ends| {
+        let mut parts = Vec::from_iter(self.globe_key());
+        parts.push(self.rows_island(codes.into_iter(), 0., |code, ends| {
             let enabled = selected.contains(&code);
             let name = language::prediction_language_name(&code).to_owned();
             let subtitle = (name != code).then(|| SharedString::from(code.to_uppercase()));
@@ -843,7 +844,23 @@ impl Settings {
             self.live(row, layer.live(), cx, move |this, _, cx| {
                 this.toggle_prediction_language(&code, cx);
             })
-        })]
+        }));
+        parts
+    }
+
+    /// What the keyboard's globe key switches, over the lists of what it
+    /// goes through.
+    fn globe_key(&self) -> Option<Div> {
+        let layouts = language::selected_keyboard_layouts(self.kept("keyboard.layouts"));
+        let languages =
+            language::selected_prediction_languages(self.kept("osk.predictionLanguages"));
+        language::globe_key(layouts.len(), languages.len()).map(|does| {
+            div()
+                .px(px(ROW_PAD))
+                .text_size(px(13.))
+                .text_color(solid(self.look.palette.secondary))
+                .child(say(does))
+        })
     }
 
     fn toggle_prediction_language(&mut self, code: &str, cx: &mut Context<Self>) {
@@ -915,6 +932,7 @@ impl Settings {
                 window.focus(&this.layout_field.focus_handle(cx), cx);
             }));
         let mut parts = vec![div().child(field)];
+        parts.extend(self.globe_key());
         if !choices.is_empty() {
             parts.push(self.rows_island(
                 choices.into_iter(),
