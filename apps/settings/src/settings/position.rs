@@ -131,6 +131,11 @@ impl Settings {
             }
         }
 
+        // Apps get their location from GeoClue: without it none can ask, and
+        // only answers from before are left to change.
+        if !location::geoclue() && self.permission_status().is_some() {
+            return parts;
+        }
         parts.push(self.chip_row("Apps"));
         let description = "Denial asks the first time an app wants your location. Apps that asked are listed here.";
         match self.permission_status() {
@@ -218,7 +223,9 @@ impl Settings {
     fn wifi_island(&self, layer: Layer, cx: &mut Context<Self>) -> Option<Div> {
         let location = &self.location;
         location.link.as_ref()?;
-        let on = location.state.wifi?;
+        // GeoClue asks the online service; without it the switch does
+        // nothing.
+        let on = location.state.wifi.filter(|_| location::geoclue())?;
         let detail =
             "Faster, indoors too. Sends the Wi-Fi networks nearby to Positon, an online service.";
         let switch = self

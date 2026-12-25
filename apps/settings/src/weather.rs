@@ -4,6 +4,7 @@
 //! when a provider already owns `org.denialwm.Weather` on the session bus.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use denial_look::words::tr;
 use zbus::Connection;
@@ -26,6 +27,25 @@ fn prop<T: TryFrom<OwnedValue>>(props: &HashMap<String, OwnedValue>, name: &str)
     props
         .get(name)
         .and_then(|value| value.try_clone().ok()?.try_into().ok())
+}
+
+/// Whether a weather provider is installed, as last found: without one the
+/// weather's settings, and the unit it is shown in, have nothing behind
+/// them.
+static PRESENT: AtomicBool = AtomicBool::new(false);
+
+pub fn present() -> bool {
+    PRESENT.load(Ordering::Relaxed)
+}
+
+/// Looks for a weather provider; it runs only while weather is on, so one
+/// that would start counts.
+pub async fn probe() {
+    let there = match Connection::session().await {
+        Ok(bus) => crate::service::there(&bus, NAME).await,
+        Err(_) => false,
+    };
+    PRESENT.store(there, Ordering::Relaxed);
 }
 
 /// Reads the active weather provider on the session bus without activating one.

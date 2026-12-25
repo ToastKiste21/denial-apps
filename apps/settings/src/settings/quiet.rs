@@ -24,7 +24,8 @@ fn days(on: [bool; 7]) -> String {
             let named: Vec<&str> = SHORT
                 .iter()
                 .zip(on)
-                .filter_map(|(day, on)| on.then(|| tr(day)))
+                .filter(|(_, on)| *on)
+                .map(|(day, _)| tr(day))
                 .collect();
             if named.is_empty() {
                 tr("No day, so never").to_owned()

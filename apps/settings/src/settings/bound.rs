@@ -174,7 +174,21 @@ impl Settings {
 
     /// Whether a row shows now: some only go with one option of another,
     /// or with a toggle off (0) or on (1).
+    ///
+    /// A row with nothing behind it does not show: one Denial does not
+    /// have yet, or one whose service or hardware is not here.
     pub(super) fn applies(&self, item: &Item) -> bool {
+        if matches!(item.source, Source::Fixed) {
+            return false;
+        }
+        if item.key.starts_with("notifications.push") && !crate::push::present() {
+            return false;
+        }
+        if (item.key.starts_with("time.weather") || item.key == "time.temperatureUnit")
+            && !crate::weather::present()
+        {
+            return false;
+        }
         if matches!(item.source, Source::CallVolume) {
             return self.call_volume.level().is_some();
         }

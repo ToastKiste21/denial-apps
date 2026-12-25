@@ -1,11 +1,13 @@
 //! Session D-Bus client for Phonewave's UnifiedPush distributor (`org.denialwm.Push1`).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use denial_look::words::{Language, fill, language, tr};
 use zbus::Connection;
-use zbus::fdo::DBusProxy;
 use zbus::zvariant::{OwnedValue, Value};
+
+use crate::service;
 
 const NAME: &str = "org.denialwm.Push";
 const PATH: &str = "/org/denialwm/Push";
@@ -95,26 +97,29 @@ fn parse_registration(map: HashMap<String, OwnedValue>) -> Option<Registration> 
     })
 }
 
-async fn service_available(bus: &Connection) -> bool {
-    let Ok(dbus) = DBusProxy::new(bus).await else {
-        return false;
+/// Whether a push service is installed, as last found: without one its rows
+/// have nothing behind them.
+static PRESENT: AtomicBool = AtomicBool::new(false);
+
+pub fn present() -> bool {
+    PRESENT.load(Ordering::Relaxed)
+}
+
+/// Looks for a push service.
+pub async fn probe() {
+    let there = match Connection::session().await {
+        Ok(bus) => service::there(&bus, NAME).await,
+        Err(_) => false,
     };
-    let Ok(name) = zbus::names::BusName::try_from(NAME) else {
-        return false;
-    };
-    if dbus.name_has_owner(name).await.unwrap_or(false) {
-        return true;
-    }
-    dbus.list_activatable_names()
-        .await
-        .map(|names| names.iter().any(|n| n.as_str() == NAME))
-        .unwrap_or(false)
+    PRESENT.store(there, Ordering::Relaxed);
 }
 
 /// Reads the UnifiedPush distributor state on the session bus if installed or running.
 pub async fn read() -> Option<Status> {
     let bus = Connection::session().await.ok()?;
-    if !service_available(&bus).await {
+    let there = service::there(&bus, NAME).await;
+    PRESENT.store(there, Ordering::Relaxed);
+    if !there {
         return None;
     }
     let reply = bus

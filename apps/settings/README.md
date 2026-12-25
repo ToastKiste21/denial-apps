@@ -25,7 +25,13 @@ its handle; it
 claims the touch, so the page does not scroll under the finger. A segmented
 choice slides its fill to the picked option on the switch's spring. The
 list leaves out what the machine has nothing of: Wi-Fi and Hotspot without
-Wi-Fi hardware, Mobile network without the modem service. Back and Escape run one Back action: the dialog closes, then
+Wi-Fi hardware, Mobile network without the modem service. Rows whose service
+is not here do not show either, nor does search find them: UnifiedPush without
+a push service, weather and its unit without a provider, Wi-Fi location and
+the apps that asked for one without GeoClue (`src/service.rs` asks the bus,
+starting nothing), and sleeping, also as a choice for the power button, where
+logind says it cannot. A page's line on the home screen then does not name
+them. Back and Escape run one Back action: the dialog closes, then
 search ends, then a page goes back home, and at home the window closes.
 
 Application environment is laid out as it was in Denial's own Settings: a
@@ -371,10 +377,9 @@ where its value lives (`src/settings/bound.rs`):
   the state every second while it shows.
 - In Settings' own code (`src/settings/system.rs`): date and time, the
   language, Android starting.
-- Not on the phone yet: the keyboard, default apps, the ringtone, vibrating for calls, touch sounds,
-  always showing the clock and the camera and microphone switches. They show faint, on
-  their values, and cannot be changed. "Recently sent" says it is not
-  available yet.
+- Not on the phone yet (`Source::Fixed`): the default apps for messages and
+  calls, the ringtone, vibrating for calls, touch sounds and the camera and
+  microphone switches. They stay in the catalog and do not show.
 - Made up: the rest. Changing one reaches nothing on the phone; the values
   are kept in `$XDG_STATE_HOME/denial/settings/values.json`
   (`src/values.rs`), so they stay across restarts.

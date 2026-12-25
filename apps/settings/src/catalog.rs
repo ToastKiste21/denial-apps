@@ -86,9 +86,9 @@ pub struct Section {
     pub title: Option<&'static str>,
     pub disclosure: Option<&'static str>,
     pub items: &'static [Item],
-    /// Not on the phone yet: the island says this instead of its items,
-    /// which stay here for when it is.
-    pub pending: Option<&'static str>,
+    /// Not on the phone yet: it does not show, and its items stay here for
+    /// when it is.
+    pub pending: bool,
 }
 
 pub struct Item {
@@ -110,8 +110,7 @@ pub struct Item {
 pub enum Source {
     /// Made up: kept by Settings, reaching nothing.
     Made,
-    /// Not on the phone yet: the row shows faint on its kind's start and
-    /// cannot be changed.
+    /// Not on the phone yet: the row does not show.
     Fixed,
     /// A key in Denial's settings document, by its path
     /// (`notifications.doNotDisturb`): a toggle's on or off.
@@ -236,7 +235,7 @@ const fn section(title: &'static str, items: &'static [Item]) -> Section {
     Section {
         title: Some(title),
         items,
-        pending: None,
+        pending: false,
         disclosure: None,
     }
 }
@@ -246,7 +245,7 @@ const fn lead(items: &'static [Item]) -> Section {
     Section {
         title: None,
         items,
-        pending: None,
+        pending: false,
         disclosure: None,
     }
 }
@@ -257,8 +256,8 @@ impl Section {
         self
     }
 
-    const fn pending(mut self, said: &'static str) -> Self {
-        self.pending = Some(said);
+    const fn pending(mut self) -> Self {
+        self.pending = true;
         self
     }
 }
@@ -569,7 +568,7 @@ pub static GROUPS: &[Group] = &[
                 id: "sound",
                 title: "Sound and vibration",
                 icon: Icon::Speaker,
-                summary: "Volume, ringtone, vibration",
+                summary: "Volume, vibration",
                 content: Content::Settings(&[
                     section(
                         "Volume",
@@ -744,7 +743,7 @@ pub static GROUPS: &[Group] = &[
                                 .icon(Icon::Phone),
                         ],
                     )
-                    .pending("Not available yet"),
+                    .pending(),
                 ]),
             },
             Page {
@@ -1583,6 +1582,33 @@ pub fn set_bluetooth(present: bool) {
     BLUETOOTH.store(present, Ordering::Relaxed);
 }
 
+/// Whether this machine can sleep, as logind last said.
+static SLEEPS: AtomicBool = AtomicBool::new(false);
+
+pub fn set_sleeps(can: bool) {
+    SLEEPS.store(can, Ordering::Relaxed);
+}
+
+/// What `page` holds here, under its title: without the services some of
+/// its rows need, it does not name those rows.
+pub fn summary(page: &Page) -> &'static str {
+    match page.id {
+        "display" if !crate::lock::always_on_display() => "Brightness, appearance, timeout",
+        "notifications" if !crate::push::present() => "Do not disturb, sound, lock screen",
+        "power" if !SLEEPS.load(Ordering::Relaxed) => "Screen timeout, power button",
+        "time" if !crate::weather::present() => "Time zone, 24-hour clock",
+        _ => page.summary,
+    }
+}
+
+/// `section`'s name here.
+pub fn heading(section: &Section) -> Option<&'static str> {
+    match section.title {
+        Some("Display and sleep") if !SLEEPS.load(Ordering::Relaxed) => Some("Screen"),
+        title => title,
+    }
+}
+
 /// Whether the home screen lists `page` now.
 pub fn shown(page: &Page) -> bool {
     match page.content {
@@ -1802,7 +1828,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
         controls
             .iter()
             .chain(sections)
-            .filter(|section| section.pending.is_none())
+            .filter(|section| !section.pending)
             .flat_map(move |section| section.items.iter().map(move |item| (page, section, item)))
     })
 }

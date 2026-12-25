@@ -319,7 +319,6 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("When a notification arrives", "收到通知时"),
     ("Recently sent", "最近发送"),
     ("Messages", "信息"),
-    ("Not available yet", "暂不可用"),
     // Style.
     ("Wallpaper", "壁纸"),
     ("Accent colour", "强调色"),
@@ -2077,6 +2076,10 @@ pub static CHINESE: &[(&str, &str)] = &[
         "Lock screen, passwords, Android apps",
         "锁屏、密码、安卓应用",
     ),
+    // Pages without the services some of their rows need.
+    ("Volume, vibration", "音量、振动"),
+    ("Do not disturb, sound, lock screen", "勿扰、声音、锁屏"),
+    ("Screen timeout, power button", "熄屏时间、电源键"),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "更改 PIN 码"),
     ("Change the PIN", "更改 PIN 码"),
@@ -2722,7 +2725,6 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     ("Recently sent", "Zuletzt gesendet"),
     ("Messages", "Nachrichten"),
-    ("Not available yet", "Noch nicht verfügbar"),
     // Style.
     ("Wallpaper", "Hintergrundbild"),
     ("Accent colour", "Akzentfarbe"),
@@ -5170,6 +5172,16 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "Lock screen, passwords, Android apps",
         "Sperrbildschirm, Passwörter, Android-Apps",
+    ),
+    // Pages without the services some of their rows need.
+    ("Volume, vibration", "Lautstärke, Vibration"),
+    (
+        "Do not disturb, sound, lock screen",
+        "Nicht stören, Ton, Sperrbildschirm",
+    ),
+    (
+        "Screen timeout, power button",
+        "Bildschirmabschaltung, Ein-/Aus-Taste",
     ),
     // Lock screen PIN and fingerprints.
     ("Change PIN", "PIN ändern"),

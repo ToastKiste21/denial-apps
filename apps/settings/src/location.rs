@@ -5,6 +5,7 @@
 //! leaves the bus.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -19,6 +20,23 @@ const LOCATION: &str = "org.dmail.Location1";
 /// A burst of changes is read once, this long after the first.
 const SETTLE: Duration = Duration::from_millis(150);
 const RETRY: Duration = Duration::from_secs(2);
+
+/// Whether GeoClue is installed, as last found. It is what looks up a
+/// position from the Wi-Fi networks nearby, and what apps get theirs from.
+static GEOCLUE: AtomicBool = AtomicBool::new(false);
+
+pub fn geoclue() -> bool {
+    GEOCLUE.load(Ordering::Relaxed)
+}
+
+/// Looks for GeoClue.
+pub async fn probe() {
+    let there = match Connection::system().await {
+        Ok(bus) => crate::service::there(&bus, "org.freedesktop.GeoClue2").await,
+        Err(_) => false,
+    };
+    GEOCLUE.store(there, Ordering::Relaxed);
+}
 
 /// Where the GPS is, as dmail names it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

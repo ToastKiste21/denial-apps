@@ -46,6 +46,7 @@ mod wallpapers;
 mod welcome;
 
 use std::collections::{HashMap, HashSet};
+use std::pin::Pin;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -1399,15 +1400,23 @@ impl Settings {
     }
 
     async fn follow_power(this: WeakEntity<Self>, cx: &mut AsyncApp) {
-        // Whether the Power page offers hibernating, asked beside the
-        // battery so a slow logind holds neither up.
-        let sleeps = this.clone();
-        cx.spawn(async move |cx| {
-            idle_power::probe_sleeps().await;
-            crate::light_sensor::probe().await;
-            let _ = sleeps.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+        // What some rows need to have anything behind them, each asked on
+        // its own beside the battery so a slow service holds nothing up.
+        let probes: [Pin<Box<dyn Future<Output = ()> + Send>>; 5] = [
+            Box::pin(idle_power::probe_sleeps()),
+            Box::pin(crate::light_sensor::probe()),
+            Box::pin(crate::push::probe()),
+            Box::pin(crate::weather::probe()),
+            Box::pin(location::probe()),
+        ];
+        for probe in probes {
+            let view = this.clone();
+            cx.spawn(async move |cx| {
+                cx.background_spawn(probe).await;
+                let _ = view.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
         let (updates, received) = async_channel::unbounded();
         let _follow = cx.background_spawn(battery::follow(updates));
         while let Ok(state) = received.recv().await {

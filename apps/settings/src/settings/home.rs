@@ -76,7 +76,7 @@ impl Settings {
                     let summary = if self.wide {
                         summary
                     } else {
-                        Some(summary.unwrap_or(page.summary.into()))
+                        Some(summary.unwrap_or(catalog::summary(page).into()))
                     };
                     self.page_row(
                         page,
@@ -201,7 +201,7 @@ impl Settings {
                     .is_some_and(|shown| shown.to_lowercase().contains(query))
         };
         let pages: Vec<&'static Page> = catalog::listed()
-            .filter(|page| has(page.title) || has(page.summary))
+            .filter(|page| has(page.title) || has(catalog::summary(page)))
             .collect();
         // A section's name finds its settings too: "always-on" finds the
         // switches under Always-on display.
@@ -222,7 +222,7 @@ impl Settings {
             let rows = pages.iter().enumerate().map(|(ix, page)| {
                 self.page_row(
                     page,
-                    Some(page.summary.into()),
+                    Some(catalog::summary(page).into()),
                     (self.wide && ix == 0, ix + 1 == count),
                     selected == Some(page.id),
                     layer,
@@ -240,7 +240,7 @@ impl Settings {
                 .iter()
                 .enumerate()
                 .map(|(ix, (page, section, item))| {
-                    let place = match section.title {
+                    let place = match catalog::heading(section) {
                         Some(section) => format!("{} · {}", say(page.title), say(section)),
                         None => say(page.title).to_string(),
                     };

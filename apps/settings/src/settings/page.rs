@@ -16,7 +16,7 @@ use gpui::{
 
 use super::parts::{CARD_INSET, ROW_GAP, ROW_PAD, TILE};
 use super::{Layer, OnPick, Settings};
-use crate::catalog::{Item, Kind, Section};
+use crate::catalog::{self, Item, Kind, Section};
 
 /// A setting that cannot be changed is drawn at this opacity.
 pub(super) const FAINT: f32 = 0.5;
@@ -49,7 +49,7 @@ impl Settings {
         let mut parts = Vec::new();
         for group in sections.chunk_by(|a, b| a.disclosure == b.disclosure) {
             let visible = group.iter().filter(|section| {
-                section.pending.is_some() || section.items.iter().any(|item| self.applies(item))
+                !section.pending && section.items.iter().any(|item| self.applies(item))
             });
             let disclosure = group[0].disclosure;
             if let Some(title) = disclosure {
@@ -110,7 +110,7 @@ impl Settings {
                 let rows = self.section_in(island(&self.look), section, layer, cx);
                 // A caption keeps the gutter to the island it names; the
                 // gap is between sections.
-                parts.push(match section.title {
+                parts.push(match catalog::heading(section) {
                     Some(title) => div()
                         .flex()
                         .flex_col()
@@ -132,23 +132,6 @@ impl Settings {
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Div {
-        if let Some(said) = section.pending {
-            return holder.child(
-                self.frame(
-                    section.items.first().map_or("pending", |item| item.key),
-                    (true, true),
-                )
-                .flex()
-                .items_center()
-                .gap(px(ROW_GAP))
-                .child(self.tile(Icon::Info, TILE))
-                .child(
-                    div()
-                        .text_color(solid(self.look.palette.secondary))
-                        .child(say(said)),
-                ),
-            );
-        }
         let items: Vec<&'static Item> = section
             .items
             .iter()

@@ -85,27 +85,43 @@ fn bounds(document: &Value, timer: (&'static str, u32)) -> (u32, u32) {
     }
 }
 
-/// Which deeper sleeps logind offers here, as Settings last found: one bit
-/// for hibernate, one for suspend then hibernate.
-static DEEPER_SLEEPS: AtomicU8 = AtomicU8::new(0);
+/// Which sleeps logind offers here, as Settings last found: one bit for
+/// each.
+static OFFERED: AtomicU8 = AtomicU8::new(0);
 const HIBERNATE: u8 = 1;
 const SUSPEND_THEN_HIBERNATE: u8 = 2;
+const PLAIN_SUSPEND: u8 = 4;
 
-/// Asks logind once which deeper sleeps it offers.
+/// Whether this machine can sleep at all.
+fn sleeps() -> bool {
+    OFFERED.load(Ordering::Relaxed) != 0
+}
+
+/// Whether it can do more than suspend.
+fn sleeps_deeper() -> bool {
+    OFFERED.load(Ordering::Relaxed) & (HIBERNATE | SUSPEND_THEN_HIBERNATE) != 0
+}
+
+/// Asks logind once which sleeps it offers.
 pub(super) async fn probe_sleeps() {
     let mut found = 0;
+    if can("CanSuspend").await {
+        found |= PLAIN_SUSPEND;
+    }
     if can("CanHibernate").await {
         found |= HIBERNATE;
     }
     if can("CanSuspendThenHibernate").await {
         found |= SUSPEND_THEN_HIBERNATE;
     }
-    DEEPER_SLEEPS.store(found, Ordering::Relaxed);
+    OFFERED.store(found, Ordering::Relaxed);
+    catalog::set_sleeps(sleeps());
 }
 
 fn offered(word: &str) -> bool {
-    let sleeps = DEEPER_SLEEPS.load(Ordering::Relaxed);
+    let sleeps = OFFERED.load(Ordering::Relaxed);
     match word {
+        "suspend" => sleeps & PLAIN_SUSPEND != 0,
         "hibernate" => sleeps & HIBERNATE != 0,
         "suspendThenHibernate" => sleeps & SUSPEND_THEN_HIBERNATE != 0,
         _ => true,
@@ -193,19 +209,19 @@ impl Settings {
             "power.lock" | "power.lockTimeout" if self.phone_alone() => false,
             "power.hold" => !self.phone_alone(),
             "power.idleSource" => self.has_battery(),
-            "power.display" | "power.displayTimeout" | "power.suspend" | "power.suspendTimeout" => {
-                !on_battery_tab()
-            }
-            "power.batteryDisplay"
-            | "power.batteryDisplayTimeout"
-            | "power.batterySuspend"
-            | "power.batterySuspendTimeout" => on_battery_tab(),
+            "power.display" | "power.displayTimeout" => !on_battery_tab(),
+            "power.batteryDisplay" | "power.batteryDisplayTimeout" => on_battery_tab(),
+            // A machine that never sleeps has no use for these.
+            "power.suspend" | "power.suspendTimeout" => sleeps() && !on_battery_tab(),
+            "power.batterySuspend" | "power.batterySuspendTimeout" => sleeps() && on_battery_tab(),
+            "power.suspendMode" => sleeps(),
             // Only where logind offers more than suspend, or one is set.
             "power.idleSleep" => {
-                DEEPER_SLEEPS.load(Ordering::Relaxed) != 0
-                    || self
-                        .kept("power.idleSleep")
-                        .is_some_and(|value| value != "suspend")
+                sleeps_deeper()
+                    || (sleeps()
+                        && self
+                            .kept("power.idleSleep")
+                            .is_some_and(|value| value != "suspend"))
             }
             _ => return None,
         })
