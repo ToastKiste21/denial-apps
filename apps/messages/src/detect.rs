@@ -9,7 +9,7 @@ pub enum Kind {
     Link(String),
     /// A `mailto:` URL.
     Mail(String),
-    /// Copied; there is no dialer yet.
+    /// A number, as it is dialled.
     Phone(String),
     /// A one-time code, copied.
     Code(String),
@@ -29,10 +29,16 @@ const DOMAINS: [&str; 24] = [
     "es", "ch", "at", "be", "nl", "pt", "ly", "gl", "to", "tv",
 ];
 
-/// Words a message with a one-time code carries, as prefixes.
+/// Words a message with a one-time code carries, by how they begin.
 const CODE_WORDS: [&str; 10] = [
     "code", "codic", "codig", "códig", "otp", "pin", "password", "passcode", "verif", "token",
 ];
+
+/// Such words that begin others too: "Tankstelle", "Tante".
+const CODE_WHOLE: [&str; 6] = ["tan", "mtan", "smstan", "pushtan", "phototan", "chiptan"];
+
+/// What German puts at the end of one: "Bestätigungscode", "Einmalkennwort".
+const CODE_ENDS: [&str; 3] = ["code", "passwort", "kennwort"];
 
 const CODE_DIGITS: Range<usize> = 4..9;
 const PHONE_DIGITS: Range<usize> = 9..16;
@@ -42,10 +48,7 @@ const PLUS_PHONE_DIGITS: Range<usize> = 7..16;
 /// Tappable parts of `text`, in order and never overlapping.
 pub fn spans(text: &str) -> Vec<Span> {
     let mut spans = phones(text);
-    let codes = text.split(|c: char| !c.is_alphabetic()).any(|word| {
-        let word = word.to_lowercase();
-        CODE_WORDS.iter().any(|prefix| word.starts_with(prefix))
-    });
+    let codes = code_words(text).next().is_some();
     for (start, word) in words(text) {
         let range = start..start + word.len();
         if spans
@@ -60,6 +63,36 @@ pub fn spans(text: &str) -> Vec<Span> {
     }
     spans.sort_by_key(|s| s.range.start);
     spans
+}
+
+/// Where the words are that a one-time code comes with.
+fn code_words(text: &str) -> impl Iterator<Item = usize> {
+    (text.split(|c: char| !c.is_alphabetic()))
+        .filter(|word| {
+            let word = word.to_lowercase();
+            CODE_WORDS.iter().any(|begin| word.starts_with(begin))
+                || CODE_ENDS.iter().any(|end| word.ends_with(end))
+                || CODE_WHOLE.contains(&word.as_str())
+        })
+        .map(|word| word.as_ptr() as usize - text.as_ptr() as usize)
+}
+
+/// The one-time code in `text`; of several numbers that could be one, the
+/// nearest to the word for it. An amount of money is none.
+pub fn code(text: &str) -> Option<String> {
+    let money = |end: usize| {
+        let after = text[end..].trim_start().to_lowercase();
+        ["€", "eur", "$", "£", "chf"]
+            .iter()
+            .any(|unit| after.starts_with(unit))
+    };
+    let codes = spans(text).into_iter().filter_map(|span| match span.kind {
+        Kind::Code(code) if !money(span.range.end) => Some((span.range.start, code)),
+        _ => None,
+    });
+    codes
+        .min_by_key(|(at, _)| code_words(text).map(|word| word.abs_diff(*at)).min())
+        .map(|(_, code)| code)
 }
 
 /// Whitespace-separated words with their offsets, without the punctuation
@@ -262,6 +295,38 @@ mod tests {
             [("1234", Kind::Code("1234".into()))]
         );
         assert!(kinds("See you in 2026, room 4821").is_empty());
+    }
+
+    #[test]
+    fn german_names_for_codes_are_known() {
+        for text in [
+            "Ihre TAN lautet 482913",
+            "mTAN: 482913 für Ihre Überweisung",
+            "pushTAN 482913",
+            "Ihr Bestätigungscode ist 482913.",
+            "Sicherheitscode 482913",
+            "Einmalpasswort: 482913",
+            "Ihr Einmalkennwort: 482913",
+        ] {
+            assert_eq!(code(text).as_deref(), Some("482913"), "{text}");
+        }
+        for text in [
+            "Tankstelle 2026",
+            "Tante Anna kommt 1830",
+            "Betrag 4821 EUR",
+        ] {
+            assert_eq!(code(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_code_is_the_number_by_its_word() {
+        let text = "Überweisung von 1500 EUR im Jahr 2026: Ihre TAN ist 482913";
+        assert_eq!(code(text).as_deref(), Some("482913"));
+        assert_eq!(
+            code("482913 is your code. 1500 EUR").as_deref(),
+            Some("482913")
+        );
     }
 
     #[test]

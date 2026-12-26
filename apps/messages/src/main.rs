@@ -1,5 +1,4 @@
 mod data;
-mod detect;
 mod local;
 mod messages;
 mod people;
@@ -7,6 +6,7 @@ mod samples;
 mod segments;
 
 use ::messages::app::{self, AppProxy};
+use ::messages::detect;
 use async_channel::Sender;
 use futures_lite::future;
 use gpui::{
