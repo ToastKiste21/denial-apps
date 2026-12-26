@@ -19,6 +19,81 @@ use gpui::{Context, EventEmitter, FontWeight, Window, canvas, div, prelude::*, p
 use super::parts::ink;
 use crate::draw;
 
+const SNOOZE: f32 = 62.0;
+const DISMISS: f32 = 66.0;
+const GAP: f32 = 14.0;
+const BADGE: f32 = 44.0;
+/// The time, at its largest.
+const TIME: f32 = 76.0;
+const TIME_LINE: f32 = 1.2;
+const DATE: f32 = 26.0;
+
+/// How the parts are placed, so that every button is in the window whatever
+/// its size: large interfaces and a phone on its side leave little height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    /// The time on the left, the buttons on the right.
+    beside: bool,
+    top: f32,
+    bottom: f32,
+    /// Text size of the time.
+    time: f32,
+}
+
+impl Shape {
+    fn new(width: f32, height: f32, status: f32, more: bool, letters: usize) -> Self {
+        let buttons = Self::buttons(more);
+        let (top, bottom) = (status + 36.0, GESTURE_INSET + 28.0);
+        let read = |time: f32| BADGE + GAP + time * TIME_LINE + DATE;
+        // The largest time the width has room for, a digit being about 0.62
+        // of its height.
+        let by_width = |width: f32| (width / (letters.max(1) as f32 * 0.62)).clamp(28.0, TIME);
+        if top + read(by_width(width - 48.0)) + 24.0 + buttons + bottom <= height {
+            return Self {
+                beside: false,
+                top,
+                bottom,
+                time: by_width(width - 48.0),
+            };
+        }
+        // Upright but low, and too narrow for two columns: smaller, and
+        // closer to the edges.
+        let (top, bottom) = (status + 10.0, GESTURE_INSET + 8.0);
+        let room = |under: f32| {
+            ((height - top - bottom - under - BADGE - GAP - DATE) / TIME_LINE).max(0.0)
+        };
+        let beside = width > height;
+        let time = if beside {
+            by_width((width - 72.0) / 2.0).min(room(0.0))
+        } else {
+            by_width(width - 48.0).min(room(buttons + 12.0))
+        };
+        Self {
+            beside,
+            top,
+            bottom,
+            time,
+        }
+    }
+
+    fn buttons(more: bool) -> f32 {
+        SNOOZE + GAP + DISMISS + if more { GAP + TOUCH } else { 0.0 }
+    }
+
+    /// What the parts take in height.
+    #[cfg(test)]
+    fn height(self, more: bool) -> f32 {
+        let read = BADGE + GAP + self.time * TIME_LINE + DATE;
+        let buttons = Self::buttons(more);
+        let parts = if self.beside {
+            read.max(buttons)
+        } else {
+            read + buttons
+        };
+        self.top + parts + self.bottom
+    }
+}
+
 pub enum RingingEvent {
     Snooze(String),
     AddMinute(String),
@@ -126,7 +201,7 @@ impl Render for RingingView {
             .id("ringing-snooze")
             .w_full()
             .max_w(px(340.))
-            .h(px(62.))
+            .h(px(SNOOZE))
             .rounded_full()
             .bg(control_fill(&look))
             .border_1()
@@ -152,7 +227,7 @@ impl Render for RingingView {
             .id("ringing-dismiss")
             .w_full()
             .max_w(px(340.))
-            .h(px(66.))
+            .h(px(DISMISS))
             .rounded_full()
             .bg(solid(look.accent))
             .flex()
@@ -189,16 +264,86 @@ impl Render for RingingView {
                 .child(format!("{} (+{extra_count})", tr("Dismiss all")))
         });
 
-        div()
+        let viewport = window.viewport_size();
+        let shape = Shape::new(
+            f32::from(viewport.width),
+            f32::from(viewport.height),
+            self.status_top,
+            extra_count > 0,
+            big_time.chars().count(),
+        );
+
+        // Top badge.
+        let badge = div()
+            .relative()
+            .top(px(-rise))
+            .opacity(enter)
+            .max_w_full()
+            .child(
+                island(&look)
+                    .h(px(BADGE))
+                    .max_w_full()
+                    .px(px(18.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(icon(glyph, px(20.), solid(look.accent_text)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(solid(look.palette.foreground))
+                            .child(title),
+                    ),
+            );
+        // Center huge time display.
+        let time = div()
+            .relative()
+            .top(px(rise * 0.6))
+            .opacity(enter)
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .text_size(px(shape.time))
+                    .line_height(px(shape.time * TIME_LINE))
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(solid(look.palette.foreground))
+                    .child(big_time),
+            )
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .line_height(px(DATE))
+                    .text_color(solid(look.palette.secondary))
+                    .child(now.date_text()),
+            );
+        // Bottom action stack.
+        let actions = div()
+            .relative()
+            .top(px(look_motion::BOTTOM_TRAVEL * (1.0 - enter)))
+            .opacity(enter)
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(GAP))
+            .child(primary_action)
+            .child(dismiss_action)
+            .children(dismiss_all);
+
+        let screen = div()
             .size_full()
             .relative()
             .bg(backing(&look))
             .flex()
-            .flex_col()
             .items_center()
-            .justify_between()
-            .pt(px(self.status_top + 36.))
-            .pb(px(GESTURE_INSET + 28.))
+            .pt(px(shape.top))
+            .pb(px(shape.bottom))
             .px(px(24.))
             .child(
                 // Ambient breathing wave rings behind the clock readout.
@@ -217,69 +362,66 @@ impl Render for RingingView {
                         )
                         .size(px(420.)),
                     ),
-            )
-            .child(
-                // Top badge.
-                div()
-                    .relative()
-                    .top(px(-rise))
-                    .opacity(enter)
-                    .child(
-                        island(&look)
-                            .px(px(18.))
-                            .py(px(10.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .child(icon(glyph, px(20.), solid(look.accent_text)))
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(solid(look.palette.foreground))
-                                    .child(title),
-                            ),
-                    ),
-            )
-            .child(
-                // Center huge time display.
-                div()
-                    .relative()
-                    .top(px(rise * 0.6))
-                    .opacity(enter)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(76.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(solid(look.palette.foreground))
-                            .child(big_time),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .text_color(solid(look.palette.secondary))
-                            .child(now.date_text()),
-                    ),
-            )
-            .child(
-                // Bottom action stack.
-                div()
-                    .relative()
-                    .top(px(look_motion::BOTTOM_TRAVEL * (1.0 - enter)))
-                    .opacity(enter)
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(14.))
-                    .child(primary_action)
-                    .child(dismiss_action)
-                    .children(dismiss_all),
-            )
+            );
+        if shape.beside {
+            screen
+                .gap(px(24.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(GAP))
+                        .child(badge)
+                        .child(time),
+                )
+                .child(actions.flex_1().min_w_0())
+        } else {
+            screen
+                .flex_col()
+                .justify_between()
+                .child(badge)
+                .child(time)
+                .child(actions.w_full())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_is_in_the_window() {
+        // Upright and on its side, from the usual size up to 200 %.
+        for (width, height, status) in [
+            (548.0, 1218.0, 36.0),
+            (457.0, 1016.0, 36.0),
+            (343.0, 762.0, 36.0),
+            (762.0, 343.0, 0.0),
+            (1016.0, 457.0, 0.0),
+            (762.0, 343.0, 36.0),
+        ] {
+            for more in [false, true] {
+                for letters in ["05:30".len(), "12:30 PM".len()] {
+                    let shape = Shape::new(width, height, status, more, letters);
+                    assert!(shape.height(more) <= height, "{width}x{height} {shape:?}");
+                    assert!(shape.time >= 44.0, "{width}x{height} {shape:?}");
+                    assert!(if height < 400.0 {
+                        shape.beside
+                    } else {
+                        !shape.beside || width > height
+                    });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_room_enough_nothing_changes() {
+        let shape = Shape::new(548.0, 1218.0, 36.0, true, 5);
+        assert_eq!((shape.beside, shape.time, shape.top), (false, TIME, 72.0));
     }
 }
