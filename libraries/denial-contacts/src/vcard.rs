@@ -1,7 +1,10 @@
 //! vCard 3.0 (RFC 2426) and 4.0 (RFC 6350), as far as names, numbers and
-//! photos go. Everything else in a card is skipped.
+//! photos go, and the 2.1 that Android exports. Everything else in a card is
+//! skipped, and kept when the card is rewritten.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
+use std::ops::Range;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
@@ -9,7 +12,7 @@ use base64::Engine;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
-use crate::{Contact, Kind, Phone};
+use crate::{Contact, Draft, Kind, Phone};
 
 /// Cards in the wild pad base64 or leave it unpadded.
 const BASE64: GeneralPurpose = GeneralPurpose::new(
@@ -19,36 +22,206 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
 
 /// The cards in a file's text that have a name.
 pub fn parse(text: &str) -> Vec<Contact> {
-    let mut contacts = Vec::new();
-    let mut card: Option<Card> = None;
-    for line in unfold(text) {
-        let Some(property) = Property::parse(&line) else {
+    let blocks = blocks(text).into_iter();
+    blocks.filter_map(|block| block.contact).collect()
+}
+
+/// One card of a file.
+pub struct Block {
+    /// Where it is in the file's text, from BEGIN to the line after END.
+    pub range: Range<usize>,
+    /// The file's text there.
+    pub text: String,
+    /// None for a card without a name.
+    pub contact: Option<Contact>,
+}
+
+/// The whole cards in a file's text.
+pub fn blocks(text: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut open: Option<(usize, Card)> = None;
+    for line in lines(text) {
+        let Some(property) = Property::parse(&line.text) else {
             continue;
         };
-        let vcard = property.value.eq_ignore_ascii_case("VCARD");
         match property.name.as_str() {
-            "BEGIN" if vcard => card = Some(Card::default()),
-            "END" if vcard => contacts.extend(card.take().and_then(Card::finish)),
+            "BEGIN" if property.vcard() => open = Some((line.range.start, Card::default())),
+            "END" if property.vcard() => blocks.extend(open.take().map(|(start, card)| {
+                let range = start..line.range.end;
+                Block {
+                    text: text[range.clone()].to_owned(),
+                    range,
+                    contact: card.finish(),
+                }
+            })),
             _ => {
-                if let Some(card) = &mut card {
+                if let Some((_, card)) = &mut open {
                     card.take(property);
                 }
             }
         }
     }
-    contacts
+    blocks
 }
 
-/// Logical lines: a line break followed by a space or a tab continues the
-/// line before it.
-fn unfold(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for raw in text.split('\n') {
-        let raw = raw.strip_suffix('\r').unwrap_or(raw);
-        match (raw.strip_prefix([' ', '\t']), lines.last_mut()) {
-            (Some(rest), Some(line)) => line.push_str(rest),
-            _ => lines.push(raw.to_owned()),
+/// How many cards a file's text begins, whole or not.
+pub fn begun(text: &str) -> usize {
+    lines(text)
+        .iter()
+        .filter_map(|line| Property::parse(&line.text))
+        .filter(|property| property.name == "BEGIN" && property.vcard())
+        .count()
+}
+
+/// `card` with `uid`, which it had none of.
+pub fn with_uid(card: &str, uid: &str) -> String {
+    let mut out = String::with_capacity(card.len() + uid.len() + 8);
+    for line in lines(card) {
+        if line.ends_card() {
+            out.push_str(&format!("UID:{}\r\n", escape(uid)));
         }
+        out.push_str(&card[line.range]);
+    }
+    out
+}
+
+/// A new card.
+pub fn write(uid: &str, draft: &Draft) -> String {
+    let mut card = format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{}\r\n", escape(uid));
+    card.push_str(&name_lines(&draft.name));
+    draft
+        .phones
+        .iter()
+        .for_each(|phone| card.push_str(&phone_line(phone)));
+    card + "END:VCARD\r\n"
+}
+
+/// `card`, which holds `was`, changed to `draft`. Lines that say nothing
+/// else than before stay to the byte, and so do those of anything a draft
+/// does not have. REV goes: it told when the card was as before.
+pub fn rewrite(card: &str, was: &Contact, draft: &Draft) -> String {
+    let lines = lines(card);
+    // The numbers in the draft's order: the first is the one that is called.
+    let mut before: Vec<(Phone, &str)> = lines
+        .iter()
+        .filter_map(|line| {
+            let phone = Property::parse(&line.text)?.phone()?;
+            Some((phone, &card[line.range.clone()]))
+        })
+        .collect();
+    let mut phones = String::new();
+    for phone in &draft.phones {
+        match before.iter().position(|(old, _)| old == phone) {
+            Some(at) => phones.push_str(before.remove(at).1),
+            None => phones.push_str(&phone_line(phone)),
+        }
+    }
+    let mut name = if was.name == draft.name {
+        String::new()
+    } else {
+        name_lines(&draft.name)
+    };
+    let renamed = !name.is_empty();
+    let mut out = String::with_capacity(card.len() + phones.len() + name.len());
+    for line in &lines {
+        if line.ends_card() {
+            out.push_str(&std::mem::take(&mut name));
+            out.push_str(&std::mem::take(&mut phones));
+        } else if let Some(property) = Property::parse(&line.text) {
+            match property.name.as_str() {
+                "FN" | "N" if renamed => {
+                    out.push_str(&std::mem::take(&mut name));
+                    continue;
+                }
+                "TEL" if property.phone().is_some() => {
+                    out.push_str(&std::mem::take(&mut phones));
+                    continue;
+                }
+                "REV" => continue,
+                _ => {}
+            }
+        }
+        out.push_str(&card[line.range.clone()]);
+    }
+    out
+}
+
+/// FN, and the N that 3.0 asks for beside it: the last word is the family's.
+fn name_lines(name: &str) -> String {
+    let (given, family) = name.rsplit_once(' ').unwrap_or((name, ""));
+    format!(
+        "FN:{}\r\nN:{};{};;;\r\n",
+        escape(name),
+        escape(family),
+        escape(given.trim())
+    )
+}
+
+fn phone_line(phone: &Phone) -> String {
+    let kind = match phone.kind {
+        Kind::Mobile => "CELL",
+        Kind::Home => "HOME",
+        Kind::Work => "WORK",
+        Kind::Main => "MAIN",
+        Kind::Fax => "FAX",
+        Kind::Pager => "PAGER",
+        Kind::Other => "VOICE",
+    };
+    format!("TEL;TYPE={kind}:{}\r\n", escape(&phone.number))
+}
+
+/// A logical line: a line break followed by a space or a tab continues the
+/// line before it, and so does an equals sign at the end of a line in
+/// quoted-printable.
+pub struct Line {
+    /// The line as folded in the text, with its line breaks.
+    pub range: Range<usize>,
+    pub text: String,
+}
+
+impl Line {
+    fn ends_card(&self) -> bool {
+        Property::parse(&self.text).is_some_and(|line| line.name == "END" && line.vcard())
+    }
+}
+
+pub fn lines(text: &str) -> Vec<Line> {
+    let mut lines: Vec<Line> = Vec::new();
+    let mut soft = false;
+    let mut start = 0;
+    for whole in text.split_inclusive('\n') {
+        let range = start..start + whole.len();
+        start = range.end;
+        let raw = whole.strip_suffix('\n').unwrap_or(whole);
+        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        let folded = raw.strip_prefix([' ', '\t']);
+        let continued = if soft { Some(raw) } else { folded };
+        match (continued, lines.last_mut()) {
+            (Some(rest), Some(line)) => {
+                line.text.push_str(rest);
+                line.range.end = range.end;
+            }
+            _ => {
+                // A file from Windows starts with a byte order mark.
+                let mark = if range.start == 0 {
+                    raw.len() - raw.trim_start_matches('\u{feff}').len()
+                } else {
+                    0
+                };
+                lines.push(Line {
+                    range: range.start + mark..range.end,
+                    text: raw[mark..].to_owned(),
+                });
+            }
+        }
+        soft = lines.last_mut().is_some_and(|line| {
+            let soft = line.text.ends_with('=')
+                && Property::parse(&line.text).is_some_and(|line| line.quoted_printable());
+            if soft {
+                line.text.pop();
+            }
+            soft
+        });
     }
     lines
 }
@@ -60,7 +233,7 @@ struct Property<'a> {
     /// Each parameter value with its upper-case name. A bare value, as in
     /// `TEL;CELL:`, is a TYPE.
     params: Vec<(String, String)>,
-    value: &'a str,
+    value: Cow<'a, str>,
 }
 
 impl<'a> Property<'a> {
@@ -78,10 +251,45 @@ impl<'a> Property<'a> {
                 params.push((key.to_ascii_uppercase(), value.to_owned()));
             }
         }
-        Some(Self {
+        let mut property = Self {
             name,
             params,
-            value,
+            value: value.into(),
+        };
+        if property.quoted_printable() {
+            let bytes = decode(value, b'=');
+            property.value = String::from_utf8_lossy(&bytes).into_owned().into();
+        }
+        Some(property)
+    }
+
+    /// 2.1 writes what is not ASCII so.
+    fn quoted_printable(&self) -> bool {
+        self.params
+            .iter()
+            .any(|(_, value)| value.eq_ignore_ascii_case("QUOTED-PRINTABLE"))
+    }
+
+    /// The value of a card's BEGIN and END.
+    fn vcard(&self) -> bool {
+        self.value.trim_end().eq_ignore_ascii_case("VCARD")
+    }
+
+    /// The number of a TEL that has one.
+    fn phone(&self) -> Option<Phone> {
+        if self.name != "TEL" {
+            return None;
+        }
+        // 4.0 writes a tel: URI, maybe with ;ext= after the number.
+        let value = self.value.trim();
+        let number = value
+            .get(..4)
+            .filter(|scheme| scheme.eq_ignore_ascii_case("tel:"))
+            .map_or(value, |_| &value[4..]);
+        let number = number.split(';').next().unwrap_or(number).trim();
+        (!number.is_empty()).then(|| Phone {
+            number: number.to_owned(),
+            kind: kind(self.param("TYPE")),
         })
     }
 
@@ -138,6 +346,19 @@ fn unescape(text: &str) -> String {
     out
 }
 
+/// `text` as a text value; what `unescape` undoes.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\\' | ',' | ';' => out.extend(['\\', c]),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 struct Card {
     uid: Option<String>,
@@ -152,12 +373,12 @@ impl Card {
     fn take(&mut self, property: Property) {
         match property.name.as_str() {
             "UID" => {
-                let uid = unescape(property.value).trim().to_owned();
+                let uid = unescape(&property.value).trim().to_owned();
                 self.uid = (!uid.is_empty()).then_some(uid);
             }
-            "FN" => self.full_name = unescape(property.value).trim().to_owned(),
+            "FN" => self.full_name = unescape(&property.value).trim().to_owned(),
             "N" => {
-                self.name = split_escaped(property.value, ';')
+                self.name = split_escaped(&property.value, ';')
                     .into_iter()
                     .map(|part| {
                         let values = split_escaped(part, ',').into_iter().map(unescape);
@@ -165,21 +386,7 @@ impl Card {
                     })
                     .collect()
             }
-            "TEL" => {
-                // 4.0 writes a tel: URI, maybe with ;ext= after the number.
-                let value = property.value.trim();
-                let number = value
-                    .get(..4)
-                    .filter(|scheme| scheme.eq_ignore_ascii_case("tel:"))
-                    .map_or(value, |_| &value[4..]);
-                let number = number.split(';').next().unwrap_or(number).trim();
-                if !number.is_empty() {
-                    self.phones.push(Phone {
-                        number: number.to_owned(),
-                        kind: kind(property.param("TYPE")),
-                    });
-                }
-            }
+            "TEL" => self.phones.extend(property.phone()),
             "PHOTO" if self.photo.is_none() => self.photo = photo(&property),
             _ => {}
         }
@@ -202,6 +409,7 @@ impl Card {
             name,
             phones: self.phones,
             photo: self.photo,
+            file: None,
         })
     }
 }
@@ -252,8 +460,13 @@ fn photo(property: &Property) -> Option<Vec<u8>> {
 }
 
 /// A URI path with its `%XX` escapes decoded.
-pub(crate) fn percent_decode(path: &str) -> Vec<u8> {
-    let bytes = path.as_bytes();
+pub fn percent_decode(path: &str) -> Vec<u8> {
+    decode(path, b'%')
+}
+
+/// `text` with the bytes written as `mark` and two hex digits decoded.
+fn decode(text: &str, mark: u8) -> Vec<u8> {
+    let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
@@ -261,7 +474,7 @@ pub(crate) fn percent_decode(path: &str) -> Vec<u8> {
             .get(i + 1..i + 3)
             .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
         match (bytes[i], hex) {
-            (b'%', Some(byte)) => {
+            (found, Some(byte)) if found == mark => {
                 out.push(byte);
                 i += 3;
             }

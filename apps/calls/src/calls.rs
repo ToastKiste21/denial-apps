@@ -6,6 +6,7 @@
 
 mod call;
 mod contacts;
+mod editor;
 mod keypad;
 mod parts;
 mod recents;
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::time::{Duration, Instant};
 
-use denial_contacts::{Contacts, Watch, dialable, same_number};
+use denial_contacts::{Contacts, Offered, Watch, dialable, same_number};
 use denial_look::mobile::{
     GESTURE_INSET, GROUP_HEIGHT, ISLAND_GAP, KEYBOARD_GAP, ScrollAway, TAB_BAR, bottom_inset,
     content_bottom, content_top,
@@ -73,6 +74,8 @@ enum Screen {
     Contacts,
     Keypad,
     Person(Who),
+    /// A contact being made or changed, `Calls::editor`.
+    Edit,
     /// The call, while there is one.
     Call,
 }
@@ -89,7 +92,7 @@ impl Screen {
             Screen::Recents => Some(0),
             Screen::Contacts => Some(1),
             Screen::Keypad => Some(2),
-            Screen::Person(_) | Screen::Call => None,
+            Screen::Person(_) | Screen::Edit | Screen::Call => None,
         }
     }
 
@@ -112,6 +115,8 @@ enum Held {
 #[derive(Clone, PartialEq)]
 enum Confirm {
     DeleteCall(u64),
+    /// Leaves the editor with what is typed in it unsaved.
+    LeaveEditor,
 }
 
 /// What sits over the screen and dims the rest of it.
@@ -122,6 +127,10 @@ enum Overlay {
     /// The menu, under the top group.
     Menu,
     Confirm(Confirm),
+    /// The files contacts can be taken from.
+    Files(Vec<Offered>),
+    /// What a number of the editor, by its place, can be for.
+    Kinds(usize),
 }
 
 /// Which of the screens drawn at once: the one shown, or the one leaving
@@ -424,6 +433,8 @@ pub struct Calls {
     /// The contacts folder, and what is in it with the samples.
     folder: Option<PathBuf>,
     people: People,
+    /// The contact last opened to be made or changed.
+    editor: Option<editor::Editor>,
     /// The call log, newest first: dmail's, with the samples while they are
     /// shown.
     log: Vec<Call>,
@@ -547,6 +558,7 @@ impl Calls {
             },
             folder,
             people,
+            editor: None,
             log,
             next_id: 0,
             favourites: Favourites::load(samples::FAVOURITES),
@@ -627,6 +639,9 @@ impl Calls {
                 view.font = Self::font(&look, cx);
                 view.search
                     .update(cx, |search, cx| search.restyle(&look, cx));
+                for field in view.editor.iter().flat_map(|editor| editor.fields()) {
+                    field.update(cx, |field, cx| field.restyle(&look, cx));
+                }
                 view.look = look;
                 cx.notify();
             });
@@ -1294,6 +1309,8 @@ impl Calls {
             self.end_search(window, cx);
         } else if self.screen.tab() {
             window.remove_window();
+        } else if self.screen == Screen::Edit {
+            self.leave_editor(window, cx);
         } else {
             self.go_back(window, cx);
         }
@@ -1340,10 +1357,11 @@ impl Calls {
         }
     }
 
-    fn confirmed(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+    fn confirmed(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
         match confirm {
             Confirm::DeleteCall(id) => self.delete_call(id, cx),
+            Confirm::LeaveEditor => self.go_back(window, cx),
         }
         cx.notify();
     }
@@ -1503,6 +1521,7 @@ impl Calls {
             Screen::Contacts => self.contacts_list(layer, now, cx),
             Screen::Keypad => self.keypad_standing(layer, now),
             Screen::Person(who) => self.person(who, layer, now, cx),
+            Screen::Edit => self.editor_screen(layer, now, cx),
             Screen::Call => self.call_screen(layer, now),
         };
         let bottom = match layer {
@@ -1539,7 +1558,14 @@ impl Calls {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> Div {
-        let confirming = layer.live() && matches!(self.overlay, Some((Overlay::Confirm(_), _)));
+        let confirming = layer.live()
+            && matches!(
+                self.overlay,
+                Some((
+                    Overlay::Confirm(_) | Overlay::Files(_) | Overlay::Kinds(_),
+                    _
+                ))
+            );
         let content = match screen {
             _ if confirming => None,
             Screen::Keypad => Some(self.keypad(layer, cx).into_any_element()),
@@ -1583,14 +1609,18 @@ impl Calls {
             .children(content)
     }
 
-    /// A confirmation, over everything: a sheet on the window's edge, the
+    /// A confirmation or a choice, over everything: a sheet on the window's edge, the
     /// whole width, running on under the gesture zone while what it shows
     /// stays above it, on a clear layer that takes the touches around it,
     /// so the tap that closes it never also presses what is under the
     /// finger. The screen under it dims itself.
     fn confirm_sheet(&self, now: Instant, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let Some((Overlay::Confirm(confirm), lift)) = &self.overlay else {
-            return None;
+        let (overlay, lift) = self.overlay.as_ref()?;
+        let contents = match overlay {
+            Overlay::Confirm(confirm) => self.dialog(confirm, cx),
+            Overlay::Files(files) => self.files_dialog(files, cx),
+            Overlay::Kinds(number) => self.kinds_dialog(*number, cx),
+            Overlay::Held(_) | Overlay::Menu => return None,
         };
         let appear = decelerate(lift.segment(0, motion::DIM).progress(now));
         Some(
@@ -1609,7 +1639,7 @@ impl Calls {
                         .px(px(INSET))
                         .pb(px(bottom_inset(self.keyboard.height(now))))
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(self.dialog(confirm, cx)),
+                        .child(contents),
                 ),
         )
     }
@@ -1809,6 +1839,7 @@ impl Calls {
     fn top_contents(&self, screen: &Screen, layer: Layer, cx: &mut Context<Self>) -> Div {
         match screen {
             Screen::Person(who) => self.person_top(who, layer, cx),
+            Screen::Edit => self.editor_top(layer, cx),
             Screen::Call => self.titled_top(tr("Phone call"), layer, cx),
             Screen::Recents | Screen::Contacts | Screen::Keypad => self.top_row(),
         }

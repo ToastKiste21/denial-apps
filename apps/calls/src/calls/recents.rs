@@ -362,7 +362,7 @@ impl Calls {
         self.round_group(button, GROUP_HEIGHT)
     }
 
-    /// The menu under the top group: a made-up incoming call, and the sample
+    /// The menu under the top group: contacts to bring in, and the sample
     /// contacts and calls shown or hidden.
     pub(super) fn menu(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         if !matches!(self.overlay, Some((Overlay::Menu, _))) {
@@ -388,6 +388,18 @@ impl Calls {
                         .flex_col()
                         .items_stretch()
                         .p(px(4.))
+                        .child(item(
+                            "menu-new",
+                            Face::Both(Icon::Plus, tr("New contact")),
+                            cx,
+                            |this, window, cx| this.new_contact("", window, cx),
+                        ))
+                        .child(item(
+                            "menu-file",
+                            Face::Both(Icon::Document, tr("Contacts from a file")),
+                            cx,
+                            |this, _, cx| this.offer_files(cx),
+                        ))
                         .child(item(
                             "samples",
                             Face::Both(

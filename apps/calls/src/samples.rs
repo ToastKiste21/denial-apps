@@ -157,6 +157,7 @@ pub fn contacts() -> Vec<Contact> {
                 })
                 .collect(),
             photo: None,
+            file: None,
         })
         .collect()
 }

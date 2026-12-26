@@ -66,7 +66,10 @@ other screens show it as a bar, over the tab bar on the tabs, with End, and a
 tap on the bar goes back to it. One call at a time.
 
 Contacts come from the contacts folder, `~/.local/share/contacts`, through
-`libraries/denial-contacts`, and follow its changes. The menu shows 18
+`libraries/denial-contacts`, and follow its changes. From a file, on the empty
+list and in the menu, lists the vCard files in Downloads and Documents and
+takes one in; New contact makes one, and the pencil on a contact changes its
+name and numbers in its card. A number no one has can be added. The menu shows 18
 sample contacts and a sample call log to try Calls with, and hides them
 again; they are hidden at first, and the choice is kept in
 `$XDG_STATE_HOME/denial/calls/samples-shown`. Their numbers are in the ranges Ofcom keeps for
@@ -79,7 +82,8 @@ Delete takes a call off it there.
 Message opens Messages on the number: `messages <number>`, from beside the
 Calls binary, else from the PATH. A running Messages takes it.
 
-`calls <number>` opens the keypad with the number on it. One Calls runs at a
+`calls <number>`, or a `tel:` link with digits and a leading plus in it, opens
+the keypad with the number on it; it calls no one. One Calls runs at a
 time: it owns `org.denialwm.Calls` on the session bus, and a second `calls
 <number>` hands the number and its activation token to it through `Open` and
 exits.

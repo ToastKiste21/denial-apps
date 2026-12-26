@@ -462,14 +462,16 @@ impl Calls {
     }
 
     /// The one island of a state that blocks the whole screen, with its
-    /// action.
+    /// actions.
     pub(super) fn state_island(
         &self,
         glyph: Icon,
         title: &'static str,
         body: &'static str,
-        action: Option<Stateful<Div>>,
+        actions: impl IntoIterator<Item = Stateful<Div>>,
     ) -> Div {
+        let mut actions = actions.into_iter().peekable();
+        let any = actions.peek().is_some();
         island(&self.look)
             .flex()
             .flex_col()
@@ -500,7 +502,16 @@ impl Calls {
                     .text_color(solid(self.look.palette.secondary))
                     .child(body),
             )
-            .children(action.map(|action| div().pt(px(6.)).child(action)))
+            .when(any, |island| {
+                island.child(
+                    div()
+                        .pt(px(6.))
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(INSET))
+                        .children(actions),
+                )
+            })
     }
 
     /// The dialog that asks before something that cannot be undone, in the
@@ -512,6 +523,12 @@ impl Calls {
                 tr("It is removed from Recents on this phone."),
                 tr("Delete"),
                 Icon::Delete,
+            ),
+            Confirm::LeaveEditor => (
+                tr("Leave without saving?"),
+                tr("What you changed on this contact is lost."),
+                tr("Leave"),
+                Icon::Close,
             ),
         };
         let shown = confirm.clone();
@@ -554,7 +571,7 @@ impl Calls {
                         Fill::Destructive,
                         true,
                         cx,
-                        move |this, _, cx| this.confirmed(shown.clone(), cx),
+                        move |this, window, cx| this.confirmed(shown.clone(), window, cx),
                     )),
             )
     }

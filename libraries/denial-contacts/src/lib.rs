@@ -1,10 +1,11 @@
-//! The phone's contacts: a folder of vCard files, `~/.local/share/contacts`,
-//! read-only here. Messages names its peers with them; a Contacts app will
-//! write them, and vdirsyncer can sync the folder with a CardDAV server.
+//! The phone's contacts: a folder of vCard files, `~/.local/share/contacts`.
+//! Messages names its peers with them; Calls writes them too (`edit`), and
+//! vdirsyncer can sync the folder with a CardDAV server.
 //!
 //! Numbers match as dmail files conversations, so a contact names the
 //! conversation its number lands in.
 
+mod edit;
 mod vcard;
 mod watch;
 
@@ -12,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+pub use edit::{Draft, Failure, Imported, Offered, change, create, import, offered};
 pub use watch::Watch;
 
 /// Numbers name the same phone when this many last digits match, as on
@@ -21,6 +23,7 @@ const MATCH_DIGITS: usize = 9;
 /// Numbers shorter than this must match whole.
 const MIN_DIGITS: usize = 7;
 
+#[derive(Clone)]
 pub struct Contact {
     /// The card's UID: the same contact in two collections has the same one.
     pub uid: Option<String>,
@@ -30,8 +33,11 @@ pub struct Contact {
     /// The picture's file as stored: a JPEG or PNG, usually. Read from the
     /// card, or from the file its URI names.
     pub photo: Option<Vec<u8>>,
+    /// The file its card is in; none for a made-up contact.
+    pub file: Option<PathBuf>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Phone {
     /// As written in the card.
     pub number: String,
@@ -51,6 +57,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub const ALL: [Kind; 7] = [
+        Kind::Mobile,
+        Kind::Home,
+        Kind::Work,
+        Kind::Main,
+        Kind::Fax,
+        Kind::Pager,
+        Kind::Other,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Mobile => "Mobile",
@@ -100,6 +116,10 @@ impl Contacts {
                                 .uid
                                 .as_ref()
                                 .is_none_or(|uid| uids.insert(uid.clone()))
+                        })
+                        .map(|contact| Contact {
+                            file: Some(path.clone()),
+                            ..contact
                         }),
                 ),
                 Err(error) => eprintln!("denial-contacts: {}: {error}", path.display()),
@@ -151,7 +171,8 @@ impl Contacts {
 
 /// The vCard files in `folder` and in its subfolders one level down, hidden
 /// ones left out. Sorted, so a contact in two collections is taken from the
-/// same one every time.
+/// same one every time, and the folder's own first: there a contact that was
+/// taken in and then changed is as changed.
 fn cards(folder: &Path) -> Vec<PathBuf> {
     let entries = |dir: &Path| {
         std::fs::read_dir(dir)
@@ -173,7 +194,7 @@ fn cards(folder: &Path) -> Vec<PathBuf> {
         })
         .filter(|path| is_card(path))
         .collect();
-    cards.sort();
+    cards.sort_by_cached_key(|path| (path.parent() != Some(folder), path.clone()));
     cards
 }
 

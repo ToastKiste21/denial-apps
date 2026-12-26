@@ -1,15 +1,26 @@
 # denial-contacts
 
-The phone's contacts, read from a folder of vCard files:
+The phone's contacts, a folder of vCard files:
 `$XDG_DATA_HOME/contacts`, else `~/.local/share/contacts`. Messages names its
-conversations with them; the Contacts app will write them, and vdirsyncer can
-sync the folder with a CardDAV server later. Read-only for now.
+conversations with them, Calls shows and writes them, and vdirsyncer can sync
+the folder with a CardDAV server later.
 
-- `Contacts::load` reads every `.vcf` file in the folder, vCard 3.0 and 4.0:
+- `Contacts::load` reads every `.vcf` file in the folder, vCard 3.0 and 4.0,
+  and the 2.1 in quoted-printable that Android exports:
   FN (else N), each TEL with its type, and PHOTO inline in base64 or from a
   `file:` URI. Several cards per file are fine. Subfolders one level down
   are read too, as vdirsyncer keeps one collection per subfolder; a contact
   in two collections, by UID, is taken once.
+- `offered` lists the vCard files in the user's Downloads and Documents, and
+  `import` takes one in, to `import/` under its own name: the same file again
+  replaces it. It takes whole cards with a name, up to 32 MiB, and gives a card
+  without a UID one made from what is in it.
+- `create` makes a contact, in a file of its own. `change` changes one in the
+  file its card is in and leaves every line alone that does not say the name or
+  a number; REV goes. One from `import/` moves to a file of its own, which
+  counts before the imported one. Files are 0600, folders 0700, and a file is
+  written whole or not at all.
+- Nothing deletes a contact yet.
 - `Contacts::find` gives the contact a number reaches. `same_number` is the
   rule, the one dmail files conversations by: the last 9 digits match, or the
   whole numbers when either has fewer than 7. `dialable` turns a written
@@ -20,6 +31,6 @@ sync the folder with a CardDAV server later. Read-only for now.
   and removal too, and wakes once per burst of changes, so a sync rereads the
   folder once.
 
-No dependency parses vCards: the subset above is about 270 lines in
+No dependency parses vCards: the subset above is about 450 lines in
 `src/vcard.rs`. `async-io` drives the inotify descriptor, so `Watch` works
 under GPUI's executors and under `futures_lite::future::block_on`.

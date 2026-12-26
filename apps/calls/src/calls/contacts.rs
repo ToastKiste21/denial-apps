@@ -52,11 +52,29 @@ impl Calls {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.entries.is_empty() {
-            let action = (!self.samples_shown.on()).then(|| {
+            let own = [
+                self.button(
+                    "from-file",
+                    Face::Both(Icon::Document, tr("From a file")),
+                    Fill::Accent,
+                    layer.live(),
+                    cx,
+                    |this, _, cx| this.offer_files(cx),
+                ),
+                self.button(
+                    "first-contact",
+                    Face::Both(Icon::Plus, tr("New contact")),
+                    Fill::Control,
+                    layer.live(),
+                    cx,
+                    |this, window, cx| this.new_contact("", window, cx),
+                ),
+            ];
+            let samples = (!self.samples_shown.on()).then(|| {
                 self.button(
                     "show-samples",
                     Face::Both(Icon::Person, tr("Show sample contacts")),
-                    Fill::Accent,
+                    Fill::Control,
                     layer.live(),
                     cx,
                     |this, _, cx| this.show_samples(true, cx),
@@ -65,8 +83,8 @@ impl Calls {
             let island = self.state_island(
                 Icon::Person,
                 tr("No contacts"),
-                tr("Contacts are read from the vCard files in ~/.local/share/contacts."),
-                action,
+                tr("Take them in from a vCard file (.vcf), as Google, iCloud and Nextcloud export it, or add them here."),
+                own.into_iter().chain(samples),
             );
             let standing = self.standing_island();
             return div()
@@ -492,7 +510,8 @@ impl Calls {
         self.segment(segment, label, None, None, row)
     }
 
-    /// A detail screen's top group: Back, and Favourite for a contact.
+    /// A detail screen's top group: Back, and for a contact Edit, when it
+    /// has a card, and Favourite.
     pub(super) fn person_top(&self, who: &Who, layer: Layer, cx: &mut Context<Self>) -> Div {
         let star = self.contact_of(who).map(|index| {
             let key = self.people.key(index).to_owned();
@@ -510,7 +529,20 @@ impl Calls {
                 move |this, _, cx| this.toggle_favourite(key.clone(), cx),
             )
         });
-        self.titled_top("", layer, cx).children(star)
+        let edit = self
+            .contact_of(who)
+            .filter(|&index| self.people.all()[index].file.is_some())
+            .map(|index| {
+                self.button(
+                    "edit",
+                    Face::Icon(Icon::New),
+                    Fill::Clear,
+                    layer.live(),
+                    cx,
+                    move |this, window, cx| this.edit_contact(index, window, cx),
+                )
+            });
+        self.titled_top("", layer, cx).children(edit).children(star)
     }
 
     /// The detail of a contact, or of a number no one has: who, the commands
@@ -555,6 +587,17 @@ impl Calls {
                     vec![self.secondary(tr("Not in your contacts"))],
                 ));
                 parts.push(self.commands(Some(number.clone()), None, live, cx));
+                if dialable(number).is_some() {
+                    let number = number.clone();
+                    parts.push(div().flex().justify_center().child(self.button(
+                        "add-contact",
+                        Face::Both(Icon::Plus, tr("Add to contacts")),
+                        Fill::Control,
+                        live,
+                        cx,
+                        move |this, window, cx| this.new_contact(&number, window, cx),
+                    )));
+                }
             }
         }
         if !history.is_empty() {
