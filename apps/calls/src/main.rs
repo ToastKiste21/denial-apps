@@ -24,8 +24,11 @@ fn main() {
     denial_look::words::register_german(words::GERMAN, &[]);
     // The window's title is said before anything has a look.
     denial_look::words::load();
-    // `calls <number>` opens the keypad with the number on it.
-    let number = std::env::args().nth(1);
+    // `calls <number>`, or a tel: link, opens the keypad with the number on
+    // it. Only the user calls it.
+    let number = std::env::args()
+        .nth(1)
+        .and_then(|asked| denial_contacts::asked_number(&asked, &["tel"]));
     let (opener, opens) = async_channel::unbounded();
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {

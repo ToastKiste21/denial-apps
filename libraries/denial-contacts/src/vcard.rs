@@ -252,7 +252,7 @@ fn photo(property: &Property) -> Option<Vec<u8>> {
 }
 
 /// A URI path with its `%XX` escapes decoded.
-fn percent_decode(path: &str) -> Vec<u8> {
+pub(crate) fn percent_decode(path: &str) -> Vec<u8> {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

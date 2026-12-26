@@ -128,6 +128,8 @@ enum Overlay {
     /// The list's menu, under the top group.
     Menu,
     Confirm(Confirm),
+    /// A phone number tapped in a message, and what to do with it.
+    Number(String),
     /// A message's picture, by message id and index, over the whole screen.
     Picture(u64, u32),
 }
@@ -1744,10 +1746,31 @@ impl Messages {
             .map(|span| span.kind.clone());
         match kind {
             Some(Kind::Link(url) | Kind::Mail(url)) => cx.open_url(&url),
-            Some(Kind::Phone(number)) => self.copy(number, tr("Number copied"), cx),
+            Some(Kind::Phone(number)) => self.show(Overlay::Number(number), cx),
             Some(Kind::Code(code)) => self.copy(code, tr("Code copied"), cx),
             None if message.failed() => self.retry(id, cx),
             None => {}
+        }
+    }
+
+    /// Opens Calls with `number` on its keypad. It calls no one: that is the
+    /// user's to do there.
+    fn to_keypad(&mut self, number: &str, cx: &mut Context<Self>) {
+        self.dismiss(cx);
+        // Installed beside Messages, else on the PATH. A running Calls takes
+        // the number and raises its window.
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("calls")))
+            .filter(|calls| calls.exists());
+        let program = beside.unwrap_or_else(|| "calls".into());
+        match std::process::Command::new(program).arg(number).spawn() {
+            // Waited for, so it leaves no zombie when it exits.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => {
+                eprintln!("messages: starting Calls: {error}");
+                self.note(tr("Phone is not installed"), cx);
+            }
         }
     }
 
@@ -1900,7 +1923,11 @@ impl Messages {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> Div {
-        let confirming = layer.live() && matches!(self.overlay.shown(), Some(Overlay::Confirm(_)));
+        let confirming = layer.live()
+            && matches!(
+                self.overlay.shown(),
+                Some(Overlay::Confirm(_) | Overlay::Number(_))
+            );
         let content = match confirming {
             true => None,
             false => match screen {
@@ -1989,14 +2016,16 @@ impl Messages {
         content_bottom(self.keyboard.height(now), 0.0, 0.0)
     }
 
-    /// A confirmation, over everything: a sheet on the window's edge, the
+    /// A confirmation, or what to do with a number, over everything: a sheet on the window's edge, the
     /// whole width, running on under the gesture zone and the keyboard
     /// while what it shows stays above them, on a clear layer that takes
     /// the touches around it, so the tap that closes it never also presses
     /// what is under the finger. The screen under it dims itself.
     fn confirm_sheet(&self, now: Instant, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let Some(Overlay::Confirm(confirm)) = self.overlay.shown() else {
-            return None;
+        let contents = match self.overlay.shown()? {
+            Overlay::Confirm(confirm) => self.dialog(confirm, cx),
+            Overlay::Number(number) => self.number_dialog(number, cx),
+            _ => return None,
         };
         let appear = self.overlay.progress(now);
         let live = self.overlay.is_open();
@@ -2018,7 +2047,7 @@ impl Messages {
                         .px(px(INSET))
                         .pb(px(bottom_inset(self.keyboard.height(now))))
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(self.dialog(confirm, cx)),
+                        .child(contents),
                 ),
         )
     }

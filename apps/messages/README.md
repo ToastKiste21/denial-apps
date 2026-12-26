@@ -21,7 +21,9 @@ actions under it; deleting and blocking ask first. Denial's Back gesture
 (`back`) and Escape run one Back action that undoes the innermost state, and
 on the list closes the window. The look follows Denial's settings live.
 
-`messages <peer>` opens on the conversation with that number or sender. One
+`messages <peer>` opens on the conversation with that number or sender; an
+`sms:` link does too. A number tapped in a message can go to Calls' keypad, get
+a message or be copied. One
 Messages runs at a time: it owns `org.denialwm.Messages` on the session bus
 (`src/app.rs`), and a second `messages <peer>` hands the peer and its
 activation token to it through `Open` and exits, so the open window shows the

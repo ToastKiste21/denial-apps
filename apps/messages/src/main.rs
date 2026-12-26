@@ -38,8 +38,11 @@ fn main() {
     denial_look::words::register_german(::messages::words::GERMAN, &[]);
     // The window's title is said before anything has a look.
     denial_look::words::load();
-    // A notification starts Messages with its conversation's peer.
-    let peer = std::env::args().nth(1);
+    // A notification starts Messages with its conversation's peer, a link
+    // with its number.
+    let peer = std::env::args()
+        .nth(1)
+        .and_then(|asked| denial_contacts::asked_number(&asked, &["sms", "smsto"]));
     let (opener, opens) = async_channel::unbounded();
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {

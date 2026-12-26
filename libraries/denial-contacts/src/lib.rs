@@ -220,6 +220,24 @@ pub fn dialable(text: &str) -> Option<String> {
     })
 }
 
+/// What an app started with `asked` is to show: the number in a link of one
+/// of `schemes`, such as `tel:+49%20351-851`, or `asked` itself when it is no
+/// such link. A link can come from any web page, so its number is digits and
+/// a leading plus or nothing: never a code with stars and hashes.
+pub fn asked_number(asked: &str, schemes: &[&str]) -> Option<String> {
+    let link = asked.trim().split_once(':').filter(|(scheme, _)| {
+        schemes
+            .iter()
+            .any(|known| scheme.eq_ignore_ascii_case(known))
+    });
+    let Some((_, rest)) = link else {
+        return Some(asked.to_owned()).filter(|asked| !asked.is_empty());
+    };
+    // What follows the number: an extension, or a message's text.
+    let number = rest.trim_start_matches('/').split([';', '?']).next()?;
+    dialable(&String::from_utf8(vcard::percent_decode(number)).ok()?)
+}
+
 /// Whether two numbers reach the same phone, as dmail files conversations:
 /// their last 9 digits match, or the whole numbers when either has fewer than
 /// 7. Sender names match only themselves.
@@ -248,6 +266,37 @@ mod tests {
         assert_eq!(dialable("Iliad"), None);
         assert_eq!(dialable("+"), None);
         assert_eq!(dialable("123456789012345678901"), None);
+    }
+
+    #[test]
+    fn links_bring_numbers_and_nothing_else() {
+        let tel = |asked| asked_number(asked, &["tel"]);
+        for link in [
+            "tel:+493023125123",
+            "TEL:+49-30-23125123",
+            "tel:%2B49%2030%2023125123",
+            "tel://+493023125123",
+            "tel:+493023125123;ext=12",
+            "tel:+493023125123;phone-context=example.org",
+        ] {
+            assert_eq!(tel(link).as_deref(), Some("+493023125123"), "{link}");
+        }
+        for link in [
+            "tel:*#06#",
+            "tel:*%2306%23",
+            "tel:%2A21%2A0351%23",
+            "tel:",
+            "tel:anna",
+            "tel:1,2",
+            "tel:%ff",
+        ] {
+            assert_eq!(tel(link), None, "{link}");
+        }
+        // As the phone's own programs start it.
+        assert_eq!(tel("0351 1234").as_deref(), Some("0351 1234"));
+        assert_eq!(tel(""), None);
+        let sms = asked_number("sms:+4935185?body=Hi", &["sms", "smsto"]);
+        assert_eq!(sms.as_deref(), Some("+4935185"));
     }
 
     #[test]

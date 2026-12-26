@@ -276,6 +276,67 @@ impl Messages {
             .children(action.map(|action| div().pt(px(6.)).child(action)))
     }
 
+    /// What to do with a number tapped in a message.
+    pub(super) fn number_dialog(&self, number: &str, cx: &mut Context<Self>) -> Div {
+        let (dial, write, copy) = (number.to_owned(), number.to_owned(), number.to_owned());
+        let name = self.people.name(number);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .px(px(20.))
+            .pt(px(21.))
+            .pb(px(16.))
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name.to_string()),
+            )
+            .children((name != number).then(|| {
+                div()
+                    .text_color(solid(self.look.palette.secondary))
+                    .child(number.to_owned())
+            }))
+            .child(
+                div()
+                    .pt(px(9.))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(INSET))
+                    .child(self.button(
+                        "to-keypad",
+                        Face::Both(Icon::Keypad, tr("To the keypad")),
+                        Fill::Control,
+                        true,
+                        cx,
+                        move |this, _, cx| this.to_keypad(&dial, cx),
+                    ))
+                    .child(self.button(
+                        "write",
+                        Face::Both(Icon::Message, tr("Message")),
+                        Fill::Control,
+                        true,
+                        cx,
+                        move |this, window, cx| {
+                            this.dismiss(cx);
+                            this.open_peer(write.clone(), window, cx)
+                        },
+                    ))
+                    .child(self.button(
+                        "copy-number",
+                        Face::Both(Icon::Copy, tr("Copy")),
+                        Fill::Control,
+                        true,
+                        cx,
+                        move |this, _, cx| {
+                            this.dismiss(cx);
+                            this.copy(copy.clone(), tr("Number copied"), cx)
+                        },
+                    )),
+            )
+    }
+
     /// The dialog that asks before something that cannot be undone, in the
     /// bottom zone.
     pub(super) fn dialog(&self, confirm: &Confirm, cx: &mut Context<Self>) -> Div {

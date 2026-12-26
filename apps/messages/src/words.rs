@@ -136,6 +136,8 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Open", "打开"),
     ("Mark as read", "标为已读"),
     ("Copy code", "复制验证码"),
+    ("To the keypad", "到拨号盘"),
+    ("Phone is not installed", "未安装“电话”"),
     ("Message not sent", "信息未发送"),
     ("Message not delivered", "信息未送达"),
     ("Open Messages to try again", "打开“信息”重试"),
@@ -331,6 +333,8 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Open", "Öffnen"),
     ("Mark as read", "Als gelesen markieren"),
     ("Copy code", "Code kopieren"),
+    ("To the keypad", "Ins Wählfeld"),
+    ("Phone is not installed", "„Telefon“ ist nicht installiert"),
     ("Message not sent", "Nachricht nicht gesendet"),
     ("Message not delivered", "Nachricht nicht zugestellt"),
     (
