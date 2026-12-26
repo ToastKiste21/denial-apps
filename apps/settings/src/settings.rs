@@ -622,6 +622,17 @@ struct Lock {
     encryption: Option<crate::lock::Encryption>,
     /// A change is on its way to the helper.
     busy: bool,
+    /// After too many wrong PINs, the seconds left until the next is taken,
+    /// and the task counting them down.
+    wait: u32,
+    waiting: Option<Task<()>>,
+}
+
+impl Lock {
+    /// Whether a PIN or password may go to the helper now.
+    fn takes(&self) -> bool {
+        !self.busy && self.wait == 0
+    }
 }
 
 /// The fingers as Settings knows them.

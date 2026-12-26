@@ -227,39 +227,39 @@ impl Settings {
                 .child(self.answers("Keep", Fill::Accent, true, cx)),
             Dialog::LockPin { error, fingers } => {
                 let ready = !self.password.read(cx).text().is_empty() && self.new_pin_typed(cx);
-                let said = error.unwrap_or(if *fingers {
+                let said = self.pin_said(*error, if *fingers {
                     "Fingerprints need a PIN. Your account password, then 6 digits twice"
                 } else {
                     "Your account password, then 6 digits twice"
                 });
                 self.form(island)
                     .child(self.dialog_title("Set a PIN"))
-                    .child(self.said(said, error.is_some()))
+                    .child(said)
                     .child(self.dialog_field(&self.password, true, cx))
                     .child(self.dialog_field(&self.new_pin, false, cx))
                     .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Set", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Set", Fill::Accent, ready && self.lock.takes(), cx))
             }
             Dialog::ChangePin { error } => {
                 let ready =
                     lock::may_be_pin(self.current_pin.read(cx).text()) && self.new_pin_typed(cx);
-                let said = error.unwrap_or("The PIN set now, then 6 new digits twice");
+                let said = self.pin_said(*error, "The PIN set now, then 6 new digits twice");
                 self.form(island)
                     .child(self.dialog_title("Change the PIN"))
-                    .child(self.said(said, error.is_some()))
+                    .child(said)
                     .child(self.dialog_field(&self.current_pin, true, cx))
                     .child(self.dialog_field(&self.new_pin, false, cx))
                     .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Change", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Change", Fill::Accent, ready && self.lock.takes(), cx))
             }
             Dialog::CheckPin { error } => {
                 let ready = lock::may_be_pin(self.current_pin.read(cx).text());
-                let said = error.unwrap_or("Fingerprints change only after the PIN");
+                let said = self.pin_said(*error, "Fingerprints change only after the PIN");
                 self.form(island)
                     .child(self.dialog_title("Enter the PIN"))
-                    .child(self.said(said, error.is_some()))
+                    .child(said)
                     .child(self.dialog_field(&self.current_pin, true, cx))
-                    .child(self.answers("Next", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Next", Fill::Accent, ready && self.lock.takes(), cx))
             }
             Dialog::ClearPin { error } => {
                 let ready = !self.password.read(cx).text().is_empty();
@@ -268,16 +268,16 @@ impl Settings {
                     .enrolled
                     .as_ref()
                     .is_some_and(|fingers| !fingers.is_empty());
-                let said = error.unwrap_or(if fingers {
+                let said = self.pin_said(*error, if fingers {
                     "Your account password. Fingerprints stop unlocking until a PIN is set"
                 } else {
                     "Your account password; the lock screen then asks for it"
                 });
                 self.form(island)
                     .child(self.dialog_title("Use the password"))
-                    .child(self.said(said, error.is_some()))
+                    .child(said)
                     .child(self.dialog_field(&self.password, true, cx))
-                    .child(self.answers("Remove PIN", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Remove PIN", Fill::Accent, ready && self.lock.takes(), cx))
             }
             Dialog::ProfilePhoto { image } => self
                 .form(island)
@@ -588,6 +588,21 @@ impl Settings {
             .when(on, |radio| {
                 radio.child(div().size(px(10.)).rounded_full().bg(solid(ink)))
             })
+    }
+
+    /// What a dialog for the lock's PIN says: how long it takes none, why it
+    /// asks again, or `otherwise`.
+    fn pin_said(&self, error: Option<&'static str>, otherwise: &'static str) -> Div {
+        match self.lock.wait {
+            0 => self.said(error.unwrap_or(otherwise), error.is_some()),
+            seconds => self.said(
+                fill(
+                    "Too many tries. Wait {count} s",
+                    &[("count", &seconds.to_string())],
+                ),
+                true,
+            ),
+        }
     }
 
     /// Picks option `option` of the pick dialog, which closes.

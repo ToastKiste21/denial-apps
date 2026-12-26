@@ -150,8 +150,16 @@ pub enum Outcome {
     WrongPassword,
     WrongPin,
     InvalidPin,
+    /// Too many wrong PINs: the next is taken after these seconds.
+    Wait(u32),
     /// The helper did not run, or said nothing it should.
     Failed,
+}
+
+/// The seconds to wait a `rate-limited` answer says, at least one.
+fn wait(answer: &serde_json::Value) -> u32 {
+    let ms = answer["retry_ms"].as_u64().unwrap_or(0);
+    ms.div_ceil(1000).clamp(1, u32::MAX.into()) as u32
 }
 
 /// What the lock holds.
@@ -196,17 +204,11 @@ pub enum Checked {
 
 /// Whether `pin` is the lock PIN.
 pub fn check_pin(pin: &str) -> Checked {
-    let answer = run(&["check", pin]);
-    match answer.as_ref().and_then(|answer| answer["event"].as_str()) {
+    let answer = run(&["check", pin]).unwrap_or_default();
+    match answer["event"].as_str() {
         Some("confirmed") => Checked::Confirmed,
         Some("wrong-pin") => Checked::WrongPin,
-        Some("rate-limited") => {
-            let ms = answer
-                .as_ref()
-                .and_then(|a| a["retry_ms"].as_u64())
-                .unwrap_or(0);
-            Checked::Wait(ms.div_ceil(1000).max(1) as u32)
-        }
+        Some("rate-limited") => Checked::Wait(wait(&answer)),
         _ => Checked::Failed,
     }
 }
@@ -234,12 +236,14 @@ pub fn clear_pin(password: &str) -> Outcome {
 }
 
 fn outcome(answer: Option<serde_json::Value>) -> Outcome {
-    match answer.as_ref().and_then(|answer| answer["event"].as_str()) {
+    let answer = answer.unwrap_or_default();
+    match answer["event"].as_str() {
         Some("saved") => Outcome::Saved,
         Some("cleared") => Outcome::Cleared,
         Some("authentication-failed") => Outcome::WrongPassword,
         Some("wrong-pin") => Outcome::WrongPin,
         Some("invalid-pin") => Outcome::InvalidPin,
+        Some("rate-limited") => Outcome::Wait(wait(&answer)),
         _ => Outcome::Failed,
     }
 }
@@ -292,6 +296,24 @@ mod tests {
         assert!(may_be_pin("1234"));
         assert!(may_be_pin("123456789012"));
         assert!(!may_be_pin("123"));
+    }
+
+    #[test]
+    fn too_many_tries_say_how_long_to_wait() {
+        let said = |answer| outcome(Some(answer));
+        let limited =
+            |ms: u64| said(serde_json::json!({ "event": "rate-limited", "retry_ms": ms }));
+        assert_eq!(limited(30_000), Outcome::Wait(30));
+        assert_eq!(limited(1), Outcome::Wait(1));
+        assert_eq!(
+            said(serde_json::json!({ "event": "rate-limited" })),
+            Outcome::Wait(1)
+        );
+        assert_eq!(
+            said(serde_json::json!({ "event": "wrong-pin" })),
+            Outcome::WrongPin
+        );
+        assert_eq!(outcome(None), Outcome::Failed);
     }
 
     #[test]

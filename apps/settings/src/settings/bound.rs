@@ -1137,7 +1137,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.lock.busy {
+        if !self.lock.takes() {
             return;
         }
         self.lock.busy = true;
@@ -1163,7 +1163,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.lock.busy {
+        if !self.lock.takes() {
             return;
         }
         self.lock.busy = true;
@@ -1194,14 +1194,8 @@ impl Settings {
             }
             Opened::WrongPin => again(self, "Wrong PIN", window, cx),
             Opened::Wait(seconds) => {
-                self.dismiss(window, cx);
-                self.note(
-                    fill(
-                        "Too many tries. Wait {count} s",
-                        &[("count", &seconds.to_string())],
-                    ),
-                    cx,
-                );
+                self.wait_for_pin(seconds, cx);
+                self.ask_pin_dialog(Dialog::CheckPin { error: None }, window, cx);
             }
             Opened::NoPin => {
                 self.lock.pin_length = Some(0);
@@ -1214,6 +1208,25 @@ impl Settings {
         }
     }
 
+    /// Counts `seconds` down in the PIN dialogs, which send nothing until
+    /// they are over: another try would only make the wait longer.
+    fn wait_for_pin(&mut self, seconds: u32, cx: &mut Context<Self>) {
+        self.lock.wait = seconds;
+        self.lock.waiting = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let left = this.update(cx, |view, cx| {
+                    view.lock.wait = view.lock.wait.saturating_sub(1);
+                    cx.notify();
+                    view.lock.wait
+                });
+                if !left.is_ok_and(|left| left > 0) {
+                    return;
+                }
+            }
+        }));
+    }
+
     fn pin_sent(
         &mut self,
         after: After,
@@ -1222,9 +1235,14 @@ impl Settings {
         cx: &mut Context<Self>,
     ) {
         let wrong = match outcome {
-            Outcome::WrongPassword => "Wrong password",
-            Outcome::WrongPin => "Wrong PIN",
-            Outcome::InvalidPin => "Use 6 digits",
+            Outcome::WrongPassword => Some("Wrong password"),
+            Outcome::WrongPin => Some("Wrong PIN"),
+            Outcome::InvalidPin => Some("Use 6 digits"),
+            // The dialog says how long, for as long as it is.
+            Outcome::Wait(seconds) => {
+                self.wait_for_pin(seconds, cx);
+                None
+            }
             Outcome::Failed => {
                 self.dismiss(window, cx);
                 self.note("Could not change the screen lock", cx);
@@ -1265,9 +1283,9 @@ impl Settings {
             }
         };
         match after {
-            After::Set { fingers, .. } => self.ask_lock_pin(Some(wrong), fingers, window, cx),
-            After::Change { .. } => self.ask_change_pin(Some(wrong), window, cx),
-            After::Clear => self.ask_clear_pin(Some(wrong), window, cx),
+            After::Set { fingers, .. } => self.ask_lock_pin(wrong, fingers, window, cx),
+            After::Change { .. } => self.ask_change_pin(wrong, window, cx),
+            After::Clear => self.ask_clear_pin(wrong, window, cx),
         }
     }
 }
