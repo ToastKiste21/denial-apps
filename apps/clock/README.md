@@ -12,7 +12,8 @@ anchored bottom tab bar with sliding accent pill) and a wide desktop layout
 - **Alarms**: one-shot and repeating weekday alarms, customizable label,
   built-in synthesized tones (Dawn, Chime, Bells, Pulse, Classic) with live
   preview, snooze duration, vibration (`hapticd`), and gradual volume fade-in.
-  A new one starts at 07:00; a finger held on + or - counts on.
+  A new one starts at 07:00; a finger held on + or - counts on. A deleted one
+  can be brought back for eight seconds.
   Shows the next upcoming alarm countdown, and on a device that sleeps whether
   hardware `s2idle` wake is armed.
 - **World Clock**: live analog clock face (`canvas`) and digital time with local

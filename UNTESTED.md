@@ -14,3 +14,12 @@ pass their tests on a PC, but nobody has used them for real yet:
 - **Copy code** on a message's notification, and what the notifier says after
   a restart: only against a made-up dmail.
 - **The wait after wrong PINs** in Settings: never waited out on the phone.
+- **Files and Gallery** in German, Trash, the note on HEIC and AVIF photos and
+  "Open with another app": only on a PC, not with the phone's portal.
+- **How much of the processor a video takes** in Gallery: never measured on
+  the phone.
+- **A tap of the motor on dialling keys**, and **bringing back an alarm**.
+- **How long the battery lasts**: worked out only from made-up books of
+  `battery-statsd`, not compared with a real day.
+- **Everything larger**: only against a made-up `deniald`. Whether the lock
+  screen's keypad fits at 225% with the phone on its side was not looked at.

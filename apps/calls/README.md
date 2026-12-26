@@ -34,8 +34,8 @@ tabs, which slide side by side:
   Tapping a row opens whom it was with; a long press lifts it with Call,
   Message, Copy and Delete, which asks first.
 - **Contacts**: a favourites island, then one island per initial letter with
-  the letter inside it. A long press lifts a contact with Call, Message and
-  Favourite.
+  the letter inside it. A long press lifts a contact with Call, Message,
+  Favourite and Delete, which asks first.
 - **Keypad**: from the bottom, the round green Call with backspace beside it
   (a long press clears the number), the keys, each an island in a run with
   its letters under the digit (a long press on 0 types +), and the number,

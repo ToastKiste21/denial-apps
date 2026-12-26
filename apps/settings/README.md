@@ -210,6 +210,10 @@ it: where `color.outputs.get` says so (`night_light`), or, from an older
 Denial, where the displays have neither a matrix nor curves in their
 hardware. Where no display can be tinted at all its settings stay away.
 
+Everything larger sets the scale of the phone's own panel, at 175, 200 or
+225%, and asks as Displays does. More would push the lock screen's keypad off
+a phone held sideways.
+
 Battery is real (`src/battery.rs`, `src/settings/power.rs`), through UPower
 (`org.freedesktop.UPower`), which starts when first asked. Only batteries
 that report the energy they hold when full count, so a firmware battery
@@ -269,6 +273,13 @@ words (`src/words.rs` here). The keyboard settings are not on the phone yet.
 timedated, localed and hostnamed change things only with polkit's yes: on the 12R
 Phonewave's `48-phone-settings.rules` gives it to the phone's owner at the
 phone; elsewhere Denial's polkit agent asks for the password.
+
+Accessibility has Reduce motion and Show notices longer
+(`accessibility.reduceMotion`, `accessibility.longerHints`), which the shell
+and the apps follow through `denial-look`; its other sections are pending.
+
+While less than 5 GB are free the home screen says so above its groups, and
+more urgently below 1 GB (`about::tight`).
 
 Storage is real: the space used and free on the root filesystem, then what
 uses it, the home folder (counted file by file, on its own filesystem only)
