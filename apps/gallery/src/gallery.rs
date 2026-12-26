@@ -1085,7 +1085,7 @@ impl Gallery {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
         let text: SharedString = text.into();
-        let stays = motion::notice_for(&text);
+        let stays = self.look.notice_for(&text);
         self.notice.show(text, &self.look);
         self._notice_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(stays).await;

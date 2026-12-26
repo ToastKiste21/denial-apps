@@ -1914,7 +1914,7 @@ impl Settings {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
         let note = say(note);
-        let stays = motion::notice_for(&note);
+        let stays = self.look.notice_for(&note);
         self.notice.show(note, &self.look);
         self._notice_timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(stays).await;

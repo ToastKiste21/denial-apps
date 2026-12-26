@@ -455,6 +455,8 @@ pub struct Look {
     pub interface_radius: f32,
     /// Denial's animation duration scale; zero means reduced motion.
     pub duration_scale: f32,
+    /// Notices stay longer (`accessibility.longerHints`).
+    pub longer_hints: bool,
     /// The user's font family, if they chose one.
     pub font: Option<String>,
 }
@@ -593,7 +595,14 @@ impl Look {
             panel_alpha: panel_alpha.clamp(0.0, 1.0),
             window_radius: BASE_RADIUS * window_roundness.max(0.0),
             interface_radius: BASE_RADIUS * interface_roundness.max(0.0),
-            duration_scale: number(&settings["animations"]["durationScale"], 1.0).clamp(0.0, 4.0),
+            // "Reduce motion" leaves the user's own speed as it is, for when it
+            // is off again.
+            duration_scale: if settings["accessibility"]["reduceMotion"] == true {
+                0.0
+            } else {
+                number(&settings["animations"]["durationScale"], 1.0).clamp(0.0, 4.0)
+            },
+            longer_hints: settings["accessibility"]["longerHints"] == true,
             font,
         }
     }
@@ -675,6 +684,21 @@ impl Look {
 
     pub fn reduced_motion(&self) -> bool {
         self.duration_scale == 0.0
+    }
+
+    /// How long a notice of `text` stays for this user: the time it takes to
+    /// read, and with longer hints two and a half times that.
+    pub fn notice_for(&self, text: &str) -> std::time::Duration {
+        self.hint_for(motion::notice_for(text))
+    }
+
+    /// How long something that goes by itself stays, for `usual` otherwise.
+    pub fn hint_for(&self, usual: std::time::Duration) -> std::time::Duration {
+        if self.longer_hints {
+            usual * 5 / 2
+        } else {
+            usual
+        }
     }
 
     /// The user's font if installed, otherwise the first installed fallback.
@@ -1052,6 +1076,30 @@ mod tests {
         let moving = Look::from_settings(&Value::Null).tween_at(start, 100, 200);
         assert_eq!(moving.progress(start), 0.0);
         assert_eq!(moving.progress(start + Duration::from_millis(200)), 0.5);
+    }
+
+    #[test]
+    fn accessibility_stills_the_motion_and_keeps_notices() {
+        let look = |accessibility: Value| {
+            Look::from_settings(&serde_json::json!({
+                "animations": { "durationScale": 2.0 },
+                "accessibility": accessibility
+            }))
+        };
+        let usual = look(Value::Null);
+        assert!(!usual.reduced_motion() && !usual.longer_hints);
+        assert_eq!(usual.duration_scale, 2.0);
+        assert_eq!(usual.notice_for("Saved"), motion::notice_for("Saved"));
+
+        let helped = look(serde_json::json!({ "reduceMotion": true, "longerHints": true }));
+        assert!(helped.reduced_motion());
+        assert_eq!(
+            helped.notice_for("Saved"),
+            motion::notice_for("Saved") * 5 / 2
+        );
+        // Anything but a plain yes is a no.
+        let odd = look(serde_json::json!({ "reduceMotion": "true", "longerHints": 1 }));
+        assert!(!odd.reduced_motion() && !odd.longer_hints);
     }
 
     #[test]

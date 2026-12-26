@@ -1372,7 +1372,7 @@ impl Calls {
     /// read, or until it is tapped.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
         let note: SharedString = note.into();
-        let stays = motion::notice_for(&note);
+        let stays = self.look.notice_for(&note);
         let hide = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
