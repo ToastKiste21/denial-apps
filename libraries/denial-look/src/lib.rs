@@ -473,6 +473,22 @@ fn settings() -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// How strongly Denial lets things vibrate, in percent up to 200: zero with
+/// `sound.vibration` off, else `sound.vibrationStrength`.
+pub fn vibration_strength() -> u8 {
+    vibration_in(&settings())
+}
+
+fn vibration_in(settings: &Value) -> u8 {
+    let sound = &settings["sound"];
+    if sound["vibration"] == false {
+        return 0;
+    }
+    sound["vibrationStrength"].as_f64().map_or(100, |strength| {
+        (strength.clamp(0.0, 2.0) * 100.0).round() as u8
+    })
+}
+
 /// Denial's apps scale (`apps.scale`, 1 to 3): how much larger than the
 /// shell apps are drawn. Read only through [`app_zoom`].
 fn apps_scale() -> f32 {

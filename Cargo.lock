@@ -708,6 +708,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "braun",
+ "denial-haptics",
  "denial-look",
  "denial-look-gpui",
  "futures-lite",
@@ -1069,6 +1070,14 @@ dependencies = [
  "base64 0.22.1",
  "futures-lite",
  "libc",
+]
+
+[[package]]
+name = "denial-haptics"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "zbus 5.19.0",
 ]
 
 [[package]]

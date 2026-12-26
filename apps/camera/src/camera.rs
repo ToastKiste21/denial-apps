@@ -10,6 +10,7 @@
 
 mod gallery;
 
+use denial_haptics::Haptics;
 use denial_look::words::{Language, fill, language, numeral, tr};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -266,6 +267,7 @@ impl Mark {
 
 pub struct Camera {
     look: Look,
+    haptics: Haptics,
     font: Font,
     focus_handle: FocusHandle,
     commands: Commands,
@@ -416,9 +418,12 @@ impl Camera {
         // under the status bar, and the bars sit below it.
         let (status_top, insets) = denial_look_gpui::under_status_bar(window, cx, |this: &mut Self| &mut this.status_top);
         let look = camera_look();
+        let (haptics, taps) = Haptics::start(denial_look::vibration_strength());
+        cx.background_spawn(taps).detach();
         let mut camera = Self {
             font: gpui::font(look.font_family(&cx.text_system().all_font_names())),
             look,
+            haptics,
             focus_handle: cx.focus_handle(),
             commands,
             recycle,
@@ -595,10 +600,13 @@ impl Camera {
             if let Err(error) = watch.changed().await {
                 return eprintln!("camera: following Denial's settings: {error}");
             }
-            let look = cx.background_spawn(async { camera_look() }).await;
+            let (look, strength) = cx
+                .background_spawn(async { (camera_look(), denial_look::vibration_strength()) })
+                .await;
             let taken = this.update(cx, |view, cx| {
                 view.font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
                 view.look = look;
+                view.haptics.set_strength(strength);
                 cx.notify();
             });
             if taken.is_err() {
@@ -608,6 +616,9 @@ impl Camera {
     }
 
     fn event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        if taps(&event) {
+            self.haptics.click();
+        }
         match event {
             // Opening lasts until the first frame: the last frame shown
             // stays blurred until then.
@@ -1937,6 +1948,12 @@ fn reads(locked: bool, films: bool, closed: bool) -> bool {
     !locked && !films && !closed
 }
 
+/// Whether the hand feels `event`: a photo is taken. Not before, since its
+/// frames are exposed until then, and the tap would shake them.
+fn taps(event: &Event) -> bool {
+    matches!(event, Event::Captured)
+}
+
 /// The exposure once a finger that started at `from` has moved up by `up`.
 fn stops(from: f32, up: f32) -> f32 {
     let stops = (from + up / STOP_LENGTH).clamp(-EXPOSURE_MOST, EXPOSURE_MOST);
@@ -2166,6 +2183,19 @@ mod tests {
         }
         for name in ["XF86AudioMute", "XF86Back", "Up", "space"] {
             assert!(!volume(&name.to_lowercase()));
+        }
+    }
+
+    #[test]
+    fn a_photo_is_felt_once_its_frames_are_in() {
+        assert!(taps(&Event::Captured));
+        for other in [
+            Event::Saved("a.jpg".into()),
+            Event::PhotoFailed(String::new()),
+            Event::Filming,
+            Event::Again,
+        ] {
+            assert!(!taps(&other));
         }
     }
 

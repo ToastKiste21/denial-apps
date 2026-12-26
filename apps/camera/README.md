@@ -53,6 +53,9 @@ it, with a private address if Settings says so for new networks. One the phone
 knows already is joined as it is kept. The camera over the lock screen reads no
 codes.
 
+The phone gives a short tap once a photo's frames are in, not while they are
+exposed, as strong as Settings has it, where Phonewave's `hapticd` runs.
+
 Where a camera says it has a lamp, the pill starts with a lightning bolt. For
 photos a tap turns the flash from off to automatic, an A beside the bolt, which
 flashes in the dark only, and to on; braun decides what is dark. The choice is
