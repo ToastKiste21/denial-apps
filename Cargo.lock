@@ -715,6 +715,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "libc",
+ "serde_json",
  "zbus 5.19.0",
 ]
 

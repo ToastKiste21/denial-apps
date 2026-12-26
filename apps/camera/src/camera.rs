@@ -21,7 +21,7 @@ use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
-    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, HitboxBehavior, KeyDownEvent, ListState,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, ClipboardItem, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, HitboxBehavior, KeyDownEvent, ListState,
     ObjectFit, PinchEvent, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
     canvas, div, img, prelude::*, px, radians, relative,
 };
@@ -29,11 +29,13 @@ use gpui::{
 use braun::client::Info;
 use braun::proto::{EXPOSURE_MOST, LIGHT_OFF, LIGHT_ON};
 
-use crate::codes::Code;
+use crate::clipboard;
+use crate::codes::{self, Code};
 use crate::engine::{Command, Commands, Event, Facing, exposes};
 use crate::flash::Flash;
 use crate::library::{self, Loaded, Request};
 use crate::turn;
+use crate::wifi::{self, Refused};
 
 use gallery::{GridRow, Picked, Viewer};
 
@@ -98,6 +100,10 @@ const SPIN: Duration = Duration::from_millis(900);
 const LEAVE: f32 = 56.0;
 /// A code's card stays this long after the code was last seen.
 const CODE_FOR: Duration = Duration::from_millis(4000);
+/// One that was tapped stays this long after the last tap.
+const CODE_HELD: Duration = Duration::from_secs(30);
+/// Joining a network is given up after this.
+const JOIN_FOR: Duration = Duration::from_secs(45);
 /// The title over photos, as deniald's `front_camera` has it.
 const PHOTOS_TITLE: &str = "Camera photos";
 const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
@@ -134,6 +140,46 @@ enum Filming {
     Asked,
     /// It has run since.
     Since(Instant),
+}
+
+/// What the code before the camera says.
+struct Card {
+    code: Code,
+    /// When it was last seen.
+    seen: Instant,
+    /// When the card was last tapped: it stays then, for whoever reads it.
+    held: Option<Instant>,
+    /// Asking whether to join the network.
+    asks: bool,
+}
+
+impl Card {
+    fn new(code: Code, now: Instant) -> Self {
+        Self {
+            code,
+            seen: now,
+            held: None,
+            asks: false,
+        }
+    }
+
+    fn holds(&self, now: Instant) -> bool {
+        self.held.is_some_and(|held| now - held < CODE_HELD)
+    }
+
+    fn gone(&self, now: Instant) -> bool {
+        !self.holds(now) && now - self.seen >= CODE_FOR
+    }
+
+    /// `code` is before the camera: true if this card gives way to it. A
+    /// card in someone's hands does not.
+    fn sees(&mut self, code: &Code, now: Instant) -> bool {
+        if self.code == *code {
+            self.seen = now;
+            return false;
+        }
+        !self.holds(now)
+    }
 }
 
 /// A sentence on a chip.
@@ -301,9 +347,11 @@ pub struct Camera {
     /// The last photo growing into its place when it is saved.
     arrival: Option<Tween>,
     notice: Option<Notice>,
-    /// What the code before the camera says, and when it was last seen.
-    code: Option<(Code, Instant)>,
-    _code: Option<Task<()>>,
+    card: Option<Card>,
+    _card: Option<Task<()>>,
+    /// A network being joined.
+    joining: bool,
+    _joining: Option<Task<()>>,
 
     /// Newest first.
     photos: Vec<PathBuf>,
@@ -417,8 +465,10 @@ impl Camera {
             turn: None,
             arrival: None,
             notice: None,
-            code: None,
-            _code: None,
+            card: None,
+            _card: None,
+            joining: false,
+            _joining: None,
             photos: if locked { Vec::new() } else { library::photos() },
             thumbnails: HashMap::new(),
             screens: HashMap::new(),
@@ -698,7 +748,7 @@ impl Camera {
             self.closed = closed;
             self.exposure = 0.0;
             self.mark = None;
-            self.code = None;
+            self.card = None;
             if closed {
                 // The timer would find no camera.
                 self.cancel_countdown();
@@ -973,6 +1023,12 @@ impl Camera {
     /// A tap on the preview: focus there, and with a braun that can, meter
     /// there and offer to change the exposure.
     fn focus_at(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        // Beside a card held, a tap lets go of it.
+        if let Some(card) = self.card.as_mut().filter(|card| card.holds(Instant::now())) {
+            card.held = None;
+            card.asks = false;
+            return cx.notify();
+        }
         let adjusts = exposes(&self.cameras);
         if !(self.lens || adjusts) || !matches!(self.state, State::Live) {
             return;
@@ -1026,34 +1082,104 @@ impl Camera {
         if !reads(self.locked, self.films(), self.closed) {
             return;
         }
-        let new = self.code.as_ref().is_none_or(|(shown, _)| *shown != code);
-        self.code = Some((code, Instant::now()));
-        if new {
-            self._code = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(500)).await;
-                    let shown = this.update(cx, |view, cx| {
-                        let gone = view.code.as_ref().is_none_or(|(_, seen)| seen.elapsed() >= CODE_FOR);
-                        if gone {
-                            view.code = None;
-                            cx.notify();
-                        }
-                        !gone
-                    });
-                    if !matches!(shown, Ok(true)) {
-                        return;
-                    }
-                }
-            }));
-            cx.notify();
+        let now = Instant::now();
+        if self.card.as_mut().is_some_and(|card| !card.sees(&code, now)) {
+            return;
         }
+        self.card = Some(Card::new(code, now));
+        self._card = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                let shown = this.update(cx, |view, cx| {
+                    let gone = view.card.as_ref().is_none_or(|card| card.gone(Instant::now()));
+                    if gone {
+                        view.card = None;
+                        cx.notify();
+                    }
+                    !gone
+                });
+                if !matches!(shown, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    /// The card, tapped: it stays from now on. None over the lock screen and
+    /// wherever else codes are not heeded, so nothing on it does anything
+    /// there.
+    fn tapped_card(&mut self) -> Option<&mut Card> {
+        let reads = reads(self.locked, self.films(), self.closed);
+        let card = self.card.as_mut().filter(|_| reads)?;
+        card.held = Some(Instant::now());
+        Some(card)
+    }
+
+    /// Copy on the card: the address or the text, or the network's password,
+    /// marked as one.
+    fn copy_code(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.tapped_card() else {
+            return;
+        };
+        let text = match card.code.clone() {
+            Code::Link { url, .. } => url,
+            Code::Text(text) => text,
+            Code::Wifi { password: None, .. } => return,
+            Code::Wifi { password: Some(password), .. } => {
+                let copying = cx.background_spawn(async move { clipboard::copy_secret(&password) });
+                return cx
+                    .spawn(async move |this, cx| {
+                        let copied = copying.await;
+                        let _ = this.update(cx, |view, cx| {
+                            view.note(tr(if copied { "Password copied" } else { "Not copied" }));
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+            }
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.note(tr("Copied"));
+        cx.notify();
+    }
+
+    /// Connect on a network's card: first it asks, and joins once that is
+    /// tapped too.
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let joining = self.joining;
+        let Some(card) = self.tapped_card().filter(|_| !joining) else {
+            return;
+        };
+        let Code::Wifi { name, password, join: Some(join) } = card.code.clone() else {
+            return;
+        };
+        cx.notify();
+        if !std::mem::replace(&mut card.asks, true) {
+            return;
+        }
+        self.card = None;
+        self.joining = true;
+        self.note(fill("Connecting to {name}", &[("name", &name)]));
+        self._joining = Some(cx.spawn(async move |this, cx| {
+            let limit = cx.background_executor().timer(JOIN_FOR);
+            let joined = wifi::join(&name, password.as_deref(), join, limit).await;
+            let _ = this.update(cx, |view, cx| {
+                view.joining = false;
+                view.note(match joined {
+                    Ok(()) => fill("Connected to {name}", &[("name", &name)]),
+                    Err(Refused(why)) => fill("Not connected: {error}", &[("error", tr(why))]),
+                });
+                cx.notify();
+            });
+        }));
     }
 
     /// The button on a link's card: the address goes to the browser. Never
     /// from over the lock screen.
     fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
         if reads(self.locked, self.films(), self.closed) {
-            self.code = None;
+            self.card = None;
             cx.open_url(url);
             cx.notify();
         }
@@ -1205,7 +1331,7 @@ impl Camera {
                     this.light = false;
                     this.note(tr(if this.video { "Video" } else { "Photo" }));
                     this.sync_light();
-                    this.code = None;
+                    this.card = None;
                     let _ = this.commands.try_send(Command::Photos(!this.video));
                     cx.notify();
                 }))
@@ -1409,27 +1535,60 @@ impl Camera {
     }
 
     /// What the code before the camera says, over the lenses: a link with its
-    /// host first and a button, a network with its password, or text.
+    /// host first, a network with its password, or text; and what can be done
+    /// with it.
     fn code_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let (code, _) = self.code.as_ref()?;
+        let card = self.card.as_ref()?;
         let look = &self.look;
-        let (title, lines, url) = match code {
+        let button = |id, label| self.pill(id, label).mt(px(6.));
+        let copy = |label| {
+            button("copy-code", label).on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.copy_code(cx);
+            }))
+        };
+        let connect = || {
+            button("connect", tr("Connect")).on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.connect(cx);
+            }))
+        };
+        let (title, lines, buttons) = match &card.code {
             Code::Link { url, host } => {
                 let mut whole: String = url.chars().take(LINK_SHOWN).collect();
                 if whole.len() < url.len() {
                     whole.push('…');
                 }
-                (host.clone(), vec![whole], Some(url.clone()))
+                let url = url.clone();
+                let open = button("open-link", tr("Open link")).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_link(&url, cx);
+                }));
+                (host.clone(), vec![whole], vec![open, copy(tr("Copy"))])
             }
-            Code::Wifi { name, password } => {
+            Code::Wifi { name, .. } if card.asks => {
+                let cancel = button("cancel", tr("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(card) = this.tapped_card() {
+                        card.asks = false;
+                    }
+                    cx.notify();
+                }));
+                let asks = fill("Connect to {name}?", &[("name", name)]);
+                (asks, Vec::new(), vec![connect(), cancel])
+            }
+            Code::Wifi { name, password, join } => {
                 let mut lines = vec![fill("Network: {name}", &[("name", name)])];
                 lines.push(match password {
                     Some(password) => fill("Password: {password}", &[("password", password)]),
                     None => tr("No password").into(),
                 });
-                (tr("Wi-Fi network").to_string(), lines, None)
+                let mut buttons = Vec::new();
+                buttons.extend(join.filter(|_| !self.joining).map(|_| connect()));
+                buttons.extend(password.as_ref().map(|_| copy(tr("Copy password"))));
+                (tr("Wi-Fi network").to_string(), lines, buttons)
             }
-            Code::Text(text) => (tr("QR code").to_string(), vec![text.clone()], None),
+            Code::Text(text) => (tr("QR code").to_string(), vec![codes::shown(text)], vec![copy(tr("Copy"))]),
         };
         Some(
             div()
@@ -1449,19 +1608,15 @@ impl Camera {
                         .flex_col()
                         .gap(px(6.))
                         .text_color(solid(look.palette.foreground))
-                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.tapped_card();
+                        }))
                         .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(title))
                         .children(lines.into_iter().map(|line| {
                             div().text_size(px(14.)).text_color(solid(look.palette.secondary)).child(line)
                         }))
-                        .children(url.map(|url| {
-                            div().mt(px(6.)).flex().child(self.pill("open-link", tr("Open link")).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.open_link(&url, cx);
-                                }),
-                            ))
-                        })),
+                        .child(div().flex().flex_wrap().gap(px(8.)).children(buttons)),
                 ),
         )
     }
@@ -2045,6 +2200,23 @@ mod tests {
             assert!(!reads(true, films, closed));
         }
         assert!(!reads(false, true, false) && !reads(false, false, true));
+    }
+
+    #[test]
+    fn a_card_tapped_stays_and_keeps_its_code() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let (menu, other) = (Code::Text("menu".into()), Code::Text("other".into()));
+        let mut card = Card::new(menu.clone(), start);
+        assert!(!card.gone(after(3)) && card.gone(after(4)));
+        assert!(!card.sees(&menu, after(3)));
+        assert!(!card.gone(after(6)) && card.gone(after(7)));
+        assert!(card.sees(&other, after(3)));
+
+        card.held = Some(after(5));
+        assert!(!card.gone(after(34)) && card.gone(after(35)));
+        assert!(!card.sees(&other, after(34)));
+        assert!(card.sees(&other, after(35)));
     }
 
     #[test]

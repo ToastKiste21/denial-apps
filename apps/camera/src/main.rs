@@ -1,4 +1,5 @@
 mod camera;
+mod clipboard;
 mod codes;
 mod engine;
 mod exif;
@@ -7,6 +8,7 @@ mod flash;
 mod library;
 mod qr;
 mod turn;
+mod wifi;
 mod words;
 
 use gpui::{

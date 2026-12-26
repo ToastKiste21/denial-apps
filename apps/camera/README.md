@@ -38,9 +38,20 @@ tap or another camera.
 A QR code before a back camera is read twice a second while the shutter takes
 photos (`src/qr.rs`, on a thread of its own), and a card says what is in it,
 until it has been gone for four seconds: text, a Wi-Fi network with its
-password, or a web address with its host first. Nothing happens by itself; an
-address has a button that opens it. Only a plain `http` or `https` address gets
-one. The camera over the lock screen reads no codes.
+password, or a web address with its host first. A card that was tapped stays
+for half a minute, or until a tap beside it. Nothing happens by itself. An
+address has a button that opens it, if it is a plain `http` or `https` one. Text
+and addresses can be copied, and so can the password, which `wl-copy` marks as
+one, so that Denial keeps it out of the clipboard history.
+
+Connect joins the network after a question, over NetworkManager with the calls
+Settings makes (`src/wifi.rs`). It is offered for open networks and for those
+with a WPA password, where the card shows name and password whole; the access
+point decides between WPA2 and WPA3, and one that is open where the code has a
+password is not joined. A new network is written down only once the phone is on
+it, with a private address if Settings says so for new networks. One the phone
+knows already is joined as it is kept. The camera over the lock screen reads no
+codes.
 
 Where a camera says it has a lamp, the pill starts with a lightning bolt. For
 photos a tap turns the flash from off to automatic, an A beside the bolt, which
