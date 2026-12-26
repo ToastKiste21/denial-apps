@@ -73,6 +73,12 @@ pub fn name(code: &str) -> &'static str {
     }
 }
 
+/// A country's names in English, Chinese and German.
+pub fn names(code: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let known = COUNTRIES.iter().find(|(each, ..)| *each == code);
+    known.map(|(_, english, chinese, german)| (*english, *chinese, *german))
+}
+
 /// The codes in the order of the countries' names: the table's, which is
 /// that of the English names, but German has an order of its own. Sorted
 /// once, the first time German asks.

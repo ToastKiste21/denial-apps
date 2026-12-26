@@ -824,14 +824,14 @@ pub enum Hit {
 /// two letters and with them as the plain one, so "groesse" and "grosse"
 /// find "Größe" too. All in small letters and without hyphens: "wifi" is
 /// "Wi-Fi".
-struct Text {
+pub struct Text {
     joined: [String; 3],
     /// The same with a space for a hyphen: "SIM-PIN" has the word "pin".
     apart: [String; 3],
 }
 
 impl Text {
-    fn new(text: &str) -> Self {
+    pub fn new(text: &str) -> Self {
         let small = text.to_lowercase();
         let spelled = |hyphen: &str| {
             let small = small.replace('-', hyphen);
@@ -872,7 +872,7 @@ impl Text {
         query.chars().count() <= 3 && query.chars().all(|c| c < '\u{250}')
     }
 
-    fn holds(&self, query: &Text) -> bool {
+    pub fn holds(&self, query: &Text) -> bool {
         let short = query.is_short();
         let holds = |texts: &[String; 3]| {
             texts.iter().zip(&query.joined).any(|(text, query)| {

@@ -19,7 +19,7 @@ use super::parts::{ICON, ROW_GAP, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
 use crate::countries::COUNTRIES;
-use crate::{about, apps, clock, country, denial, droidloom, language};
+use crate::{about, apps, clock, country, denial, droidloom, language, zones};
 
 /// An app's icon in the installed apps.
 pub(super) const APP_ICON: f32 = 36.0;
@@ -302,7 +302,7 @@ impl Settings {
         let twenty_four = self.on(catalog::find("time.24")?);
         match item.key {
             "time.zone" => Some(match &self.clock {
-                Some(state) => tr_city(&state.zone).into(),
+                Some(state) => zones::city(&state.zone).into(),
                 None => tr("Reading…").into(),
             }),
             "time.date" => Some(clock::long_date(&now).into()),
@@ -394,7 +394,11 @@ impl Settings {
     /// Opens the time zones, or asks for the date or the time.
     pub(super) fn own_open(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         match item.key {
-            "time.zone" if self.clock.is_some() => self.open(Screen::Zones, window, cx),
+            "time.zone" if self.clock.is_some() => {
+                self.zone_field.update(cx, |input, cx| input.clear(cx));
+                cx.background_spawn(async { zones::prepare() }).detach();
+                self.open(Screen::Zones, window, cx);
+            }
             "time.zone" => self.note(tr("The clock does not answer"), cx),
             "time.country" => {
                 self.country_field.update(cx, |input, cx| input.clear(cx));
@@ -487,28 +491,49 @@ impl Settings {
         .detach();
     }
 
-    /// The time zones to pick from, the phone's marked; one not among them
-    /// comes first.
+    /// The time zones to pick from, the phone's marked, the search field over
+    /// them: some large cities, one not among them first, until something is
+    /// typed, then every zone it stands for.
     pub(super) fn zones_screen(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let Some(state) = &self.clock else {
             return Vec::new();
         };
         let current = state.zone.clone();
+        let typed = self.zone_field.read(cx).text().to_owned();
         let mut zones: Vec<&str> = Vec::new();
-        if !clock::ZONES.iter().any(|(_, zone)| *zone == current) {
-            zones.push(&current);
+        if typed.trim().is_empty() {
+            if !clock::ZONES.iter().any(|(_, zone)| *zone == current) {
+                zones.push(&current);
+            }
+            zones.extend(clock::ZONES.iter().map(|(_, zone)| *zone));
+        } else {
+            zones = zones::find(&typed);
         }
-        zones.extend(clock::ZONES.iter().map(|(_, zone)| *zone));
-        let rows = zones.into_iter().map(|zone| zone.to_owned());
+        let zones: Vec<String> = zones.into_iter().map(str::to_owned).collect();
+        let field = div()
+            .id("zone-field")
+            .flex()
+            .child(self.field(
+                icon(Icon::Search, px(ICON), solid(self.look.palette.secondary)),
+                &self.zone_field,
+            ))
+            .on_click(cx.listener(|this, _, window, cx| {
+                window.focus(&this.zone_field.focus_handle(cx), cx);
+            }));
+        let field = div().child(field);
+        if zones.is_empty() {
+            return vec![field, self.notice_row("Nothing found")];
+        }
         vec![
-            self.rows_island(rows.collect::<Vec<_>>().into_iter(), 0., |zone, ends| {
+            field,
+            self.rows_island(zones.into_iter(), 0., |zone, ends| {
                 let picked = zone == current;
                 let row = self
                     .row(
                         SharedString::from(zone.clone()),
                         None,
-                        tr_city(&zone),
-                        Some(zone.clone().into()),
+                        zones::city(&zone),
+                        Some(zones::place(&zone).into()),
                         ends,
                     )
                     .child(self.radio(picked));
@@ -1116,13 +1141,5 @@ impl Settings {
             .when(last, |row| row.rounded_b(radius))
             .child(div().flex_none().size(px(APP_ICON)).child(picture))
             .child(div().flex_1().min_w_0().truncate().child(app.name.clone()))
-    }
-}
-
-/// A zone's city in the app's language.
-fn tr_city(zone: &str) -> String {
-    match clock::ZONES.iter().find(|(_, each)| *each == zone) {
-        Some((city, _)) => tr(city).to_owned(),
-        None => clock::city(zone),
     }
 }

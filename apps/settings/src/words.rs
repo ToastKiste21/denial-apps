@@ -495,6 +495,7 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Region", "地区"),
     ("Country or region", "国家或地区"),
     ("Search countries", "搜索国家或地区"),
+    ("Search cities and countries", "搜索城市、国家或地区"),
     (
         "Could not change the country: {why}",
         "无法更改国家或地区：{why}",
@@ -3298,6 +3299,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Fingerprint {number}", "Fingerabdruck {number}"),
     ("Add a fingerprint", "Fingerabdruck hinzufügen"),
     (
+    ("Search cities and countries", "Stadt oder Land suchen"),
         "A name to tell it from the others",
         "Ein Name zur Unterscheidung",
     ),

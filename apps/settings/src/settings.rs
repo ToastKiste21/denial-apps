@@ -862,6 +862,8 @@ pub struct Settings {
     wallhaven_field: Entity<TextInput>,
     /// What to look for among the countries.
     country_field: Entity<TextInput>,
+    /// The city or country whose time zone to look for.
+    zone_field: Entity<TextInput>,
     /// The city name for manual weather lookup.
     city_field: Entity<TextInput>,
     /// The ntfy server URL for UnifiedPush.
@@ -998,6 +1000,7 @@ impl Settings {
         let wallhaven_field = cx.new(|cx| TextInput::new("Search Wallhaven", &look, 1, cx));
         let input = input::Input::new(&look, cx);
         let country_field = cx.new(|cx| TextInput::new("Search countries", &look, 1, cx));
+        let zone_field = cx.new(|cx| TextInput::new("Search cities and countries", &look, 1, cx));
         let city_field = cx.new(|cx| TextInput::new("City name", &look, 1, cx));
         let push_server_field = cx.new(|cx| TextInput::new("https://ntfy.sh", &look, 1, cx));
         let layout_field = cx.new(|cx| TextInput::new("Search layouts", &look, 1, cx));
@@ -1045,6 +1048,7 @@ impl Settings {
             cx.observe(&clock_field, |_, _, cx| cx.notify()),
             cx.observe(&wallhaven_field, |this, _, cx| this.typed_wallhaven(cx)),
             cx.observe(&country_field, |_, _, cx| cx.notify()),
+            cx.observe(&zone_field, |_, _, cx| cx.notify()),
             cx.observe(&city_field, |_, _, cx| cx.notify()),
             cx.observe(&push_server_field, |_, _, cx| cx.notify()),
             cx.observe(&push_auth_field, |_, _, cx| cx.notify()),
@@ -1209,6 +1213,7 @@ impl Settings {
             output_field,
             wallhaven_field,
             country_field,
+            zone_field,
             city_field,
             push_server_field,
             push_auth_field,
@@ -1349,6 +1354,7 @@ impl Settings {
             &self.output_field,
             &self.wallhaven_field,
             &self.country_field,
+            &self.zone_field,
             &self.city_field,
             &self.push_server_field,
             &self.push_auth_field,
