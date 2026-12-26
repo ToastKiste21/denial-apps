@@ -367,6 +367,9 @@ impl Gallery {
                                     solid(palette::DARK.secondary),
                                 ))
                                 .into_any_element(),
+                            None if self.cannot_show(&item.path) => {
+                                cannot_show_tile(&item.path, secondary(look)).into_any_element()
+                            }
                             None => div().size_full().into_any_element(),
                         })
                         .children(is_video.then(|| {
@@ -503,4 +506,23 @@ impl Gallery {
             .child(div().flex().gap(px(ALBUM_GAP)).children(cards))
             .into_any_element()
     }
+}
+
+/// A picture's tile when it cannot be decoded: its format instead of nothing.
+fn cannot_show_tile(path: &std::path::Path, ink: gpui::Hsla) -> gpui::Div {
+    let format = path
+        .extension()
+        .map(|end| end.to_string_lossy().to_uppercase())
+        .unwrap_or_default();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .text_size(px(12.))
+        .text_color(ink)
+        .child(glyph(Glyph::Wallpaper, px(26.), ink))
+        .child(format)
 }

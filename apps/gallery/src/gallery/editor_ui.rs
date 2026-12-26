@@ -117,6 +117,9 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.cannot_show(&path) {
+            return self.show_notice(super::cannot_show_text(&path), cx);
+        }
         let fallback = self
             .screens
             .get(&path)

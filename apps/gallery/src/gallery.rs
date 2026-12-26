@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use denial_look::mobile::ScrollAway;
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, tr, why};
 use denial_look::{Look, SettingsWatch, Tween, decelerate, motion};
 use denial_look_gpui::input::TextInput;
 use denial_look_gpui::motion::{ContentEnter, Indicator, Notice, Overlay, Reveal};
@@ -306,6 +306,8 @@ pub struct Gallery {
     thumb_lru: VecDeque<PathBuf>,
     pub(super) asked_thumbnails: RefCell<HashSet<PathBuf>>,
     pub(super) no_thumbnail: HashSet<PathBuf>,
+    /// Pictures the decoder could not read for the viewer.
+    pub(super) unreadable: HashSet<PathBuf>,
     pub(super) screens: HashMap<PathBuf, Arc<RenderImage>>,
     asked_screens: HashSet<PathBuf>,
     pub(super) full: Option<(PathBuf, Arc<RenderImage>)>,
@@ -439,6 +441,7 @@ impl Gallery {
             thumb_lru: VecDeque::new(),
             asked_thumbnails: RefCell::new(HashSet::new()),
             no_thumbnail: HashSet::new(),
+            unreadable: HashSet::new(),
             screens: HashMap::new(),
             asked_screens: HashSet::new(),
             full: None,
@@ -561,6 +564,7 @@ impl Gallery {
                 self.notify_browse(cx);
             }
             DecodeResult::Screen(path, image) => {
+                self.unreadable.remove(&path);
                 if self.wanted_screens().contains(&path) {
                     if let Some(item) = self.items.iter_mut().find(|item| item.path == path)
                         && item.kind == MediaKind::Video
@@ -603,6 +607,8 @@ impl Gallery {
                 if self.asked_full.as_ref() == Some(&path) {
                     self.asked_full = None;
                 }
+                self.unreadable.insert(path);
+                cx.notify();
             }
         }
     }
@@ -1015,6 +1021,7 @@ impl Gallery {
         self.thumb_lru.retain(|p| p != path);
         self.asked_thumbnails.borrow_mut().remove(path);
         self.no_thumbnail.remove(path);
+        self.unreadable.remove(path);
         if let Some(img) = self.screens.remove(path) {
             let _ = window.drop_image(img);
         }
@@ -1106,7 +1113,16 @@ impl Gallery {
         });
     }
 
+    /// Whether the picture at `path` was tried and could not be decoded.
+    pub(super) fn cannot_show(&self, path: &Path) -> bool {
+        (self.no_thumbnail.contains(path) || self.unreadable.contains(path))
+            && library::media_kind(path) == Some(MediaKind::Photo)
+    }
+
     pub(super) fn set_wallpaper_for(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.cannot_show(&path) {
+            return self.show_notice(cannot_show_text(&path), cx);
+        }
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { crate::wallpaper::set_as_wallpaper(&path) })
@@ -1116,11 +1132,30 @@ impl Gallery {
                 Err(error) => view.show_notice(
                     fill(
                         "Could not set wallpaper: {error}",
-                        &[("error", &error.to_string())],
+                        &[("error", &why(error))],
                     ),
                     cx,
                 ),
             });
+        })
+        .detach();
+    }
+
+    /// Off the main thread: the portal is asked over the bus.
+    pub(super) fn open_with_another(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let opened = cx
+                .background_spawn(async move { crate::external::open_with_another(&path) })
+                .await;
+            if let Err(error) = opened {
+                let _ = this.update(cx, |view, cx| {
+                    let error = why(error);
+                    view.show_notice(
+                        fill("Could not open app: {error}", &[("error", &error)]),
+                        cx,
+                    );
+                });
+            }
         })
         .detach();
     }
@@ -1138,6 +1173,8 @@ impl Gallery {
         .detach();
     }
 
+    /// Moves `path` to the Trash. Off the main thread: from a card it is
+    /// copied there.
     pub(super) fn delete_path(
         &mut self,
         path: PathBuf,
@@ -1145,32 +1182,56 @@ impl Gallery {
         cx: &mut Context<Self>,
     ) {
         self.sheet.close(&self.look);
-        if let Err(error) = library::delete_media(&path) {
-            self.show_notice(
-                fill("Not deleted: {error}", &[("error", &error.to_string())]),
-                cx,
-            );
-            return;
-        }
-        self.invalidate_path_cache(&path, window);
-        self.favorites.remove(&path);
+        cx.spawn_in(window, async move |this, cx| {
+            let gone = path.clone();
+            let result = cx
+                .background_spawn(async move { library::trash_media(&gone) })
+                .await;
+            let _ = this.update_in(cx, |view, window, cx| match result {
+                Ok(()) => view.forget_path(&path, window, cx),
+                Err(error) => {
+                    view.show_notice(fill("Not deleted: {error}", &[("error", &why(error))]), cx)
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Takes a picture that is in the Trash now out of what is shown.
+    fn forget_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.viewer_current_path();
+        self.invalidate_path_cache(path, window);
+        self.favorites.remove(path);
         let favs = self.favorites.clone();
-        cx.background_spawn(async move { library::save_favorites(&favs) }).detach();
+        cx.background_spawn(async move { library::save_favorites(&favs) })
+            .detach();
 
         self.items.retain(|item| item.path != path);
         self.albums = library::build_albums(&self.items);
         self.rebuild_visible();
 
-        if let Some(viewer) = &mut self.viewer {
+        if self.viewer.is_some() {
             if self.visible.is_empty() {
                 self.close_viewer(window, cx);
             } else {
-                viewer.index = viewer.index.min(self.visible.len() - 1);
-                viewer.reset_zoom();
+                // The user may have gone on to another one meanwhile.
+                let still = shown.filter(|shown| shown != path).and_then(|shown| {
+                    self.visible
+                        .iter()
+                        .position(|&at| self.items[at].path == shown)
+                });
+                let last = self.visible.len() - 1;
+                if let Some(viewer) = &mut self.viewer {
+                    viewer.index = still.unwrap_or(viewer.index.min(last));
+                    if still.is_none() {
+                        viewer.reset_zoom();
+                    }
+                }
                 self.sync_viewer_images(window);
             }
         }
-        self.show_notice(tr("Deleted"), cx);
+        self.show_notice(tr("Moved to Trash"), cx);
         self.notify_browse(cx);
     }
 
@@ -1212,10 +1273,7 @@ impl Gallery {
                     if let Some(editor) = view.editor.active_mut() {
                         editor.saving = false;
                     }
-                    view.show_notice(
-                        fill("Save failed: {error}", &[("error", &error.to_string())]),
-                        cx,
-                    );
+                    view.show_notice(fill("Save failed: {error}", &[("error", &why(error))]), cx);
                 }
             });
         });
@@ -1448,6 +1506,17 @@ impl Gallery {
         } else {
             self.render_mobile_browse(width, now, cx)
         }
+    }
+}
+
+/// Why the picture at `path` is not shown.
+pub(super) fn cannot_show_text(path: &Path) -> String {
+    match library::unsupported(path) {
+        Some(format) => fill(
+            "Gallery cannot show {format} pictures",
+            &[("format", format)],
+        ),
+        None => tr("This picture cannot be read").to_owned(),
     }
 }
 

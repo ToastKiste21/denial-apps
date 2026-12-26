@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 
 /// Cap header reads so scanning thousands of photos stays fast.
 const MAX_HEADER_BYTES: usize = 256 * 1024;
@@ -136,9 +136,9 @@ impl ExifInfo {
             && f > 0.0
         {
             if (f * 10.0).fract().abs() < 0.05 {
-                parts.push(format!("f/{f:.1}"));
+                parts.push(format!("f/{}", numeral(format!("{f:.1}"))));
             } else {
-                parts.push(format!("f/{f:.2}"));
+                parts.push(format!("f/{}", numeral(format!("{f:.2}"))));
             }
         }
         if let Some((num, den)) = self.exposure_time
@@ -150,7 +150,7 @@ impl ExifInfo {
                 if (secs - secs.round()).abs() < 0.05 {
                     parts.push(format!("{} s", secs.round() as u32));
                 } else {
-                    parts.push(format!("{secs:.1} s"));
+                    parts.push(numeral(format!("{secs:.1} s")));
                 }
             } else {
                 let denom = (den as f32 / num as f32).round().max(1.0) as u32;
@@ -168,7 +168,7 @@ impl ExifInfo {
             if (fl - fl.round()).abs() < 0.05 {
                 parts.push(format!("{} mm", fl.round() as u32));
             } else {
-                parts.push(format!("{fl:.1} mm"));
+                parts.push(numeral(format!("{fl:.1} mm")));
             }
         }
         if parts.is_empty() {
@@ -178,13 +178,13 @@ impl ExifInfo {
                     &[
                         ("sensor", sensor),
                         ("speed", &shutter_speed(*micros)),
-                        ("gain", &format!("{gain:.1}")),
+                        ("gain", &numeral(format!("{gain:.1}"))),
                     ],
                 );
                 if *digital > 1.0 {
                     text.push_str(&fill(
                         " · digital {digital}×",
-                        &[("digital", &format!("{digital:.1}"))],
+                        &[("digital", &numeral(format!("{digital:.1}")))],
                     ));
                 }
                 return Some(text);
@@ -683,7 +683,7 @@ fn local_date(time: libc::time_t) -> [u32; 3] {
 
 fn shutter_speed(micros: f32) -> String {
     if micros >= 1e6 {
-        format!("{:.1} s", micros / 1e6)
+        numeral(format!("{:.1} s", micros / 1e6))
     } else {
         format!("1/{} s", (1e6 / micros.max(1.0)).round())
     }
@@ -691,9 +691,9 @@ fn shutter_speed(micros: f32) -> String {
 
 pub fn file_size(bytes: u64) -> String {
     if bytes >= 1 << 30 {
-        format!("{:.2} GB", bytes as f64 / (1u64 << 30) as f64)
+        numeral(format!("{:.2} GB", bytes as f64 / (1u64 << 30) as f64))
     } else if bytes >= 1 << 20 {
-        format!("{:.1} MB", bytes as f64 / (1u64 << 20) as f64)
+        numeral(format!("{:.1} MB", bytes as f64 / (1u64 << 20) as f64))
     } else {
         format!("{} KB", bytes.div_ceil(1 << 10))
     }

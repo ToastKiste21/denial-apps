@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_io::Async;
+use denial_look::words::translate;
 use gpui::{RenderImage, SharedString};
 use image::codecs::gif::GifDecoder;
 use image::imageops::FilterType;
@@ -100,7 +101,20 @@ pub fn media_kind(path: &Path) -> Option<MediaKind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
         "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff" => Some(MediaKind::Photo),
+        // Listed so that nothing seems lost, though Gallery cannot show them.
+        "heic" | "heif" | "hif" | "avif" | "jxl" => Some(MediaKind::Photo),
         "mp4" | "mkv" | "webm" | "mov" | "m4v" | "avi" | "3gp" => Some(MediaKind::Video),
+        _ => None,
+    }
+}
+
+/// The name of a picture's format when Gallery cannot decode it: what an
+/// iPhone takes, and newer formats from the web.
+pub fn unsupported(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "heic" | "heif" | "hif" => Some("HEIC"),
+        "avif" => Some("AVIF"),
+        "jxl" => Some("JPEG XL"),
         _ => None,
     }
 }
@@ -388,8 +402,8 @@ pub fn scan(extra_roots: &[PathBuf], favorites: &HashSet<PathBuf>) -> LibrarySna
             name_lower: name_str.to_lowercase(),
             name: name_str.into(),
             album_path,
-            album_lower: album_str.to_lowercase(),
-            album_name: album_str.into(),
+            album_lower: format!("{album_str} {}", album_name(&album_str)).to_lowercase(),
+            album_name: album_name(&album_str).into(),
             kind,
             taken,
             timestamp,
@@ -437,16 +451,31 @@ pub fn build_albums(items: &[MediaItem]) -> Vec<Album> {
     }
     let mut albums: Vec<Album> = by_path.into_values().collect();
     albums.sort_by(|a, b| {
-        album_rank(&a.name)
-            .cmp(&album_rank(&b.name))
+        album_rank(&a.path)
+            .cmp(&album_rank(&b.path))
             .then_with(|| b.newest.cmp(&a.newest))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     albums
 }
 
-fn album_rank(name: &str) -> u8 {
-    match name {
+/// An album's name: its folder's, or the user's word for a folder that is on
+/// every phone.
+fn album_name(folder: &str) -> String {
+    match folder {
+        "Camera" | "Screenshots" | "Pictures" | "Wallpapers" | "Videos" => {
+            translate(folder).unwrap_or(folder).to_owned()
+        }
+        _ => folder.to_owned(),
+    }
+}
+
+fn album_rank(path: &Path) -> u8 {
+    match path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+    {
         "Camera" => 0,
         "Screenshots" => 1,
         "Pictures" => 2,
@@ -456,12 +485,15 @@ fn album_rank(name: &str) -> u8 {
     }
 }
 
-/// Removes `path` from disk and deletes its cached thumbnail if present.
-pub fn delete_media(path: &Path) -> io::Result<()> {
-    if let Some(thumb) = thumbnail_cache_path(path) {
+/// Moves `path` to the Trash, where Files can bring it back from, and
+/// deletes its cached thumbnail if present.
+pub fn trash_media(path: &Path) -> io::Result<()> {
+    let thumb = thumbnail_cache_path(path);
+    denial_trash::put(path)?;
+    if let Some(thumb) = thumb {
         let _ = fs::remove_file(thumb);
     }
-    fs::remove_file(path)
+    Ok(())
 }
 
 fn thumbnail_cache_path(path: &Path) -> Option<PathBuf> {
@@ -878,6 +910,10 @@ mod tests {
         assert_eq!(media_kind(Path::new("b.webp")), Some(MediaKind::Photo));
         assert_eq!(media_kind(Path::new("c.mp4")), Some(MediaKind::Video));
         assert_eq!(media_kind(Path::new("d.MKV")), Some(MediaKind::Video));
+        assert_eq!(media_kind(Path::new("e.HEIC")), Some(MediaKind::Photo));
+        assert_eq!(unsupported(Path::new("e.HEIC")), Some("HEIC"));
+        assert_eq!(unsupported(Path::new("f.avif")), Some("AVIF"));
+        assert_eq!(unsupported(Path::new("a.JPG")), None);
         assert_eq!(media_kind(Path::new("notes.txt")), None);
         assert_eq!(media_kind(Path::new("frame.raw")), None);
     }

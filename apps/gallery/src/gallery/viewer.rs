@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use denial_look::mobile::{GESTURE_INSET, GROUP_HEIGHT};
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look::{INSET, Look, MIN_RADIUS, Tween, decelerate, lerp, motion, palette};
 use denial_look_gpui::{Icon, color, glass_group, icon, solid};
 use gpui::{
@@ -26,8 +26,8 @@ use super::playback::{self, Hole};
 use super::parts::{dark_glyph_button, dark_icon_button, dark_smoke};
 use super::{Gallery, SIDEBAR_WIDTH, Sheet};
 use crate::exif::{day_label, file_size, long_date};
-use crate::icons::Glyph;
-use crate::library::{DecodeRequest, MediaItem, MediaKind};
+use crate::icons::{Glyph, glyph};
+use crate::library::{self, DecodeRequest, MediaItem, MediaKind};
 
 const GAP: f32 = 20.0;
 pub(super) const BACKDROP: u32 = 0x0A0A0A;
@@ -1115,6 +1115,10 @@ impl Gallery {
                     return Some(page);
                 }
 
+                if self.cannot_show(&item.path) {
+                    return Some(page.child(cannot_show_page(&item.path)));
+                }
+
                 let screen = self.screens.get(&item.path).cloned();
                 let fallback = self.thumbnails.get(&item.path).cloned();
                 Some(match (step, fitted) {
@@ -1216,7 +1220,8 @@ impl Gallery {
         let has_prev = viewer.index > 0;
         let has_next = viewer.index + 1 < self.visible.len();
         let current_item = self.viewer_current_item();
-        let is_photo = current_item.is_some_and(|i| i.kind == MediaKind::Photo);
+        let is_photo =
+            current_item.is_some_and(|i| i.kind == MediaKind::Photo && !self.cannot_show(&i.path));
         let is_fav = current_item.is_some_and(|i| i.favorite);
         let current_path = current_item.map(|i| i.path.clone());
         let top_y = if self.wide {
@@ -1255,7 +1260,7 @@ impl Gallery {
                 }
                 None => (String::new(), String::new()),
             };
-            let zoom_pct = format!("{}%", (zview.scale * 100.0).round() as u32);
+            let zoom_pct = numeral(format!("{}%", (zview.scale * 100.0).round() as u32));
 
             let top_bar = dark_smoke(look)
                 .absolute()
@@ -1578,7 +1583,7 @@ impl Gallery {
         if let Some(d) = details {
             if let (Some(w), Some(h)) = (d.width, d.height) {
                 let mp = w as f32 * h as f32 / 1e6;
-                let mut dim = format!("{w} × {h} · {mp:.1} MP");
+                let mut dim = format!("{w} × {h} · {} MP", numeral(format!("{mp:.1}")));
                 if let Some(fmt) = &d.format {
                     dim.push_str(&format!(" · {fmt}"));
                 }
@@ -1647,4 +1652,38 @@ impl Gallery {
             )
             .child(body)
     }
+}
+
+/// In place of a picture Gallery cannot decode: what is wrong, and the way
+/// to an app that may.
+fn cannot_show_page(path: &Path) -> Div {
+    let hint = library::unsupported(path).map(|_| tr("Another app may open it: see More."));
+    div()
+        .absolute()
+        .inset_0()
+        .px(px(32.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .text_center()
+        .child(glyph(
+            Glyph::Wallpaper,
+            px(44.),
+            solid(palette::DARK.secondary),
+        ))
+        .child(
+            div()
+                .text_size(px(17.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(solid(palette::DARK.foreground))
+                .child(super::cannot_show_text(path)),
+        )
+        .children(hint.map(|hint| {
+            div()
+                .text_size(px(14.))
+                .text_color(solid(palette::DARK.secondary))
+                .child(hint)
+        }))
 }

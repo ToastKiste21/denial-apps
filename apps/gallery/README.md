@@ -35,7 +35,12 @@ Works on both wide desktop windows and phones:
   Darktable, etc.) or the system default handler.
 - **Denial wallpaper**: set any photo as Denial's wallpaper directly from the
   viewer (`$XDG_STATE_HOME/denial/wallpaper`), kicking off `wallpaper-depth` in
-  the background when installed.
+  the background when installed. As in Settings, the wallpaper is a copy in
+  `~/Pictures/Wallpapers`, so moving or deleting the photo does not change it.
+- **Deleting** asks and moves the photo or video to Trash, where Files can bring
+  it back.
+- **HEIC, AVIF and JPEG XL** photos are listed, but there is no decoder for
+  them: they show their format and can be opened in another app.
 - **Videos**: play in the viewer, with sound, a scrubber and mute, and the same
   swipes and zoom as photos. A video opened from another app starts by itself;
   the bars go after three seconds, and hiding the window pauses it. See "How

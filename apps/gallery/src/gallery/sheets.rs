@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use denial_look::mobile::bottom_inset;
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr, why};
 use denial_look::{INSET, motion, on, palette};
 use denial_look_gpui::{
     Icon, control_fill, control_radius, icon, modal_island, modal_layer, modal_sheet, solid,
@@ -187,7 +187,7 @@ impl Gallery {
                     .text_color(secondary(look))
                     .child(format!(
                         "{file_name}\n{}",
-                        tr("This removes the file from disk and cannot be undone.")
+                        tr("It goes to Trash. Files can bring it back until you empty Trash.")
                     )),
             )
             .child(
@@ -219,7 +219,8 @@ impl Gallery {
 
     fn sheet_more(&self, path: PathBuf, cx: &mut Context<Self>) -> Div {
         let look = &self.look;
-        let is_photo = crate::library::media_kind(&path) == Some(MediaKind::Photo);
+        let is_photo =
+            crate::library::media_kind(&path) == Some(MediaKind::Photo) && !self.cannot_show(&path);
         let fg = solid(look.palette.foreground);
         let wp_path = path.clone();
         let ext_path = path.clone();
@@ -273,15 +274,7 @@ impl Gallery {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.close_sheet(cx);
-                    if let Err(error) = crate::external::open_system_default(&open_path) {
-                        this.show_notice(
-                            fill(
-                                "Could not open app: {error}",
-                                &[("error", &error.to_string())],
-                            ),
-                            cx,
-                        );
-                    }
+                    this.open_with_another(open_path.clone(), cx);
                 })),
             )
             .child(
@@ -370,7 +363,7 @@ impl Gallery {
         if let Some(d) = details {
             if let (Some(w), Some(h)) = (d.width, d.height) {
                 let mp = w as f32 * h as f32 / 1e6;
-                let mut dim = format!("{w} × {h} · {mp:.1} MP");
+                let mut dim = format!("{w} × {h} · {} MP", numeral(format!("{mp:.1}")));
                 if let Some(fmt) = &d.format {
                     dim.push_str(&format!(" · {fmt}"));
                 }
@@ -442,10 +435,7 @@ impl Gallery {
                         this.close_sheet(cx);
                         if let Err(error) = crate::external::launch(&app_clone, &p) {
                             this.show_notice(
-                                fill(
-                                    "Could not open app: {error}",
-                                    &[("error", &error.to_string())],
-                                ),
+                                fill("Could not open app: {error}", &[("error", &why(error))]),
                                 cx,
                             );
                         }
@@ -464,15 +454,7 @@ impl Gallery {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.close_sheet(cx);
-                if let Err(error) = crate::external::open_system_default(&default_path) {
-                    this.show_notice(
-                        fill(
-                            "Could not open app: {error}",
-                            &[("error", &error.to_string())],
-                        ),
-                        cx,
-                    );
-                }
+                this.open_with_another(default_path.clone(), cx);
             })),
         );
 

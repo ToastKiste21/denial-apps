@@ -38,6 +38,7 @@ fn main() {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
     denial_look::words::register_chinese(words::CHINESE);
+    denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
 
     let target_arg = std::env::args()
         .nth(1)

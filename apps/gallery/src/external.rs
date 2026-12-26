@@ -1,7 +1,8 @@
 //! External editor and media player discovery via XDG desktop entries, plus
-//! launching files in a chosen desktop app or through `xdg-open`.
+//! launching files in a chosen desktop app or one the portal asks for.
 
 use std::collections::{HashMap, HashSet};
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -31,6 +32,9 @@ pub fn mime_for_path(path: &Path) -> &'static str {
         Some("gif") => "image/gif",
         Some("bmp") => "image/bmp",
         Some("tif" | "tiff") => "image/tiff",
+        Some("heic" | "heif" | "hif") => "image/heif",
+        Some("avif") => "image/avif",
+        Some("jxl") => "image/jxl",
         Some("mp4" | "m4v") => "video/mp4",
         Some("mkv") => "video/x-matroska",
         Some("webm") => "video/webm",
@@ -87,14 +91,35 @@ pub fn launch(app: &ExternalApp, path: &Path) -> std::io::Result<()> {
     spawn_detached(program, rest)
 }
 
-/// Opens `path` using the system's default handler (`xdg-open`, falling back
-/// to `gio open`).
-pub fn open_system_default(path: &Path) -> std::io::Result<()> {
-    let target = path.to_string_lossy().into_owned();
-    if spawn_detached("xdg-open", std::slice::from_ref(&target)).is_ok() {
+/// Opens `path` in an app the user picks: Gallery itself is what opens
+/// pictures by default, so the portal is told to ask. Without a portal the
+/// default handler has to do, `gio open` or `xdg-open`.
+pub fn open_with_another(path: &Path) -> std::io::Result<()> {
+    if ask_portal(path).is_ok() {
         return Ok(());
     }
-    spawn_detached("gio", &["open".to_owned(), target])
+    let target = path.to_string_lossy().into_owned();
+    if spawn_detached("gio", &["open".to_owned(), target.clone()]).is_ok() {
+        return Ok(());
+    }
+    spawn_detached("xdg-open", &[target])
+}
+
+fn ask_portal(path: &Path) -> zbus::Result<()> {
+    let file = std::fs::File::open(path)?;
+    let bus = zbus::blocking::Connection::session()?;
+    bus.call_method(
+        Some("org.freedesktop.portal.Desktop"),
+        "/org/freedesktop/portal/desktop",
+        Some("org.freedesktop.portal.OpenURI"),
+        "OpenFile",
+        &(
+            "",
+            zbus::zvariant::Fd::from(file.as_fd()),
+            HashMap::from([("ask", zbus::zvariant::Value::from(true))]),
+        ),
+    )?;
+    Ok(())
 }
 
 fn spawn_detached(program: &str, args: &[String]) -> std::io::Result<()> {

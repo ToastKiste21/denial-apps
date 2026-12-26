@@ -1,5 +1,5 @@
-//! Simplified Chinese strings for Gallery, registered with
-//! `denial_look::words::register_chinese`.
+//! Gallery's words in Simplified Chinese and in German, by their English
+//! (`denial_look::words`).
 
 pub const CHINESE: &[(&str, &str)] = &[
     ("Gallery", "图库"),
@@ -74,11 +74,9 @@ pub const CHINESE: &[(&str, &str)] = &[
     ("Could not set wallpaper: {error}", "无法设置壁纸：{error}"),
     ("Added to favorites", "已添加到收藏"),
     ("Removed from favorites", "已从收藏中移除"),
-    ("Deleted", "已删除"),
     ("Not deleted: {error}", "删除失败：{error}"),
     ("Delete this photo?", "要删除这张照片吗？"),
     ("Delete this video?", "要删除这个视频吗？"),
-    ("This removes the file from disk and cannot be undone.", "此操作将从磁盘中永久删除文件，无法撤销。"),
     ("Taken", "拍摄时间"),
     ("Dimensions", "尺寸"),
     ("File", "文件"),
@@ -119,4 +117,255 @@ pub const CHINESE: &[(&str, &str)] = &[
     ("Zoom out", "缩小"),
     ("Fit to window", "适应窗口"),
     ("Library", "媒体库"),
+    (
+        "It goes to Trash. Files can bring it back until you empty Trash.",
+        "它会移到回收站。清空回收站之前，可以在“文件”中还原。",
+    ),
+    ("Moved to Trash", "已移到回收站"),
+    (
+        "Gallery cannot show {format} pictures",
+        "图库无法显示 {format} 图片",
+    ),
+    ("This picture cannot be read", "无法读取此图片"),
+    (
+        "Another app may open it: see More.",
+        "其他应用也许可以打开：见“更多”。",
+    ),
+    ("Screenshots", "截图"),
+    ("Pictures", "图片"),
+    ("Wallpapers", "壁纸"),
+    ("No permission", "没有权限"),
+    ("It is not there any more", "该项目已不存在"),
+    ("The storage is full", "存储空间已满"),
+    ("The storage cannot be written to", "无法写入该存储设备"),
 ];
+
+/// Gallery's words in German.
+pub static GERMAN: &[(&str, &str)] = &[
+    ("Gallery", "Galerie"),
+    ("Photos", "Fotos"),
+    ("Albums", "Alben"),
+    ("Favorites", "Favoriten"),
+    ("Videos", "Videos"),
+    ("Search photos and albums", "Fotos und Alben suchen"),
+    ("Search", "Suche"),
+    ("All photos", "Alle Fotos"),
+    ("Today", "Heute"),
+    ("Yesterday", "Gestern"),
+    ("January", "Januar"),
+    ("February", "Februar"),
+    ("March", "März"),
+    ("April", "April"),
+    ("May", "Mai"),
+    ("June", "Juni"),
+    ("July", "Juli"),
+    ("August", "August"),
+    ("September", "September"),
+    ("October", "Oktober"),
+    ("November", "November"),
+    ("December", "Dezember"),
+    ("{day} {month}", "{day}. {month}"),
+    ("{day} {month} {year}", "{day}. {month} {year}"),
+    (
+        "{day} {month} {year}, {time}",
+        "{day}. {month} {year}, {time}",
+    ),
+    ("1 item", "1 Objekt"),
+    ("{count} items", "{count} Objekte"),
+    ("1 photo", "1 Foto"),
+    ("{count} photos", "{count} Fotos"),
+    ("1 video", "1 Video"),
+    ("{count} videos", "{count} Videos"),
+    ("{index} of {count}", "{index} von {count}"),
+    ("No photos yet", "Noch keine Fotos"),
+    (
+        "Photos and videos from Pictures and Videos appear here.",
+        "Fotos und Videos aus den Ordnern „Pictures“ und „Videos“ erscheinen hier.",
+    ),
+    ("No favorites yet", "Noch keine Favoriten"),
+    (
+        "Mark photos or videos with the heart button to find them quickly.",
+        "Markiere Fotos oder Videos mit dem Herz, dann findest du sie schnell wieder.",
+    ),
+    ("No videos yet", "Noch keine Videos"),
+    ("No albums yet", "Noch keine Alben"),
+    ("No matching photos", "Keine passenden Fotos"),
+    (
+        "Try another filename, folder or date.",
+        "Versuche einen anderen Dateinamen, Ordner oder ein anderes Datum.",
+    ),
+    ("Newest first", "Neueste zuerst"),
+    ("Oldest first", "Älteste zuerst"),
+    ("Info", "Info"),
+    ("Edit", "Bearbeiten"),
+    ("Favorite", "Favorit"),
+    ("Unfavorite", "Kein Favorit mehr"),
+    ("Delete", "Löschen"),
+    ("Cancel", "Abbrechen"),
+    ("Close", "Schließen"),
+    ("Done", "Fertig"),
+    ("Save", "Speichern"),
+    ("Save copy", "Kopie speichern"),
+    ("Replace", "Ersetzen"),
+    ("Reset", "Zurücksetzen"),
+    ("More", "Mehr"),
+    ("Set as wallpaper", "Als Hintergrundbild"),
+    ("Open in external editor", "In anderem Editor öffnen"),
+    ("External editor", "Anderer Editor"),
+    ("Open with system app", "Mit anderer App öffnen"),
+    (
+        "Could not play this video: {error}",
+        "Video lässt sich nicht abspielen: {error}",
+    ),
+    ("Copy path", "Pfad kopieren"),
+    ("Path copied", "Pfad kopiert"),
+    ("Wallpaper updated", "Hintergrundbild geändert"),
+    (
+        "Could not set wallpaper: {error}",
+        "Hintergrundbild nicht geändert: {error}",
+    ),
+    ("Added to favorites", "Zu Favoriten hinzugefügt"),
+    ("Removed from favorites", "Aus Favoriten entfernt"),
+    ("Not deleted: {error}", "Nicht gelöscht: {error}"),
+    ("Delete this photo?", "Dieses Foto löschen?"),
+    ("Delete this video?", "Dieses Video löschen?"),
+    ("Taken", "Aufgenommen"),
+    ("Dimensions", "Größe"),
+    ("File", "Datei"),
+    ("Folder", "Ordner"),
+    ("Camera", "Kamera"),
+    ("Lens", "Objektiv"),
+    ("Exposure", "Belichtung"),
+    (
+        "{sensor} · {speed} · gain {gain}×",
+        "{sensor} · {speed} · Verstärkung {gain}×",
+    ),
+    (" · digital {digital}×", " · digital {digital}×"),
+    ("Rotate left", "Nach links drehen"),
+    ("Rotate right", "Nach rechts drehen"),
+    ("Flip horizontal", "Waagerecht spiegeln"),
+    ("Flip vertical", "Senkrecht spiegeln"),
+    ("Crop", "Zuschneiden"),
+    ("Free", "Frei"),
+    ("Original", "Original"),
+    ("Saving...", "Wird gespeichert …"),
+    ("Saved copy", "Kopie gespeichert"),
+    ("Saved changes", "Änderungen gespeichert"),
+    ("Save failed: {error}", "Nicht gespeichert: {error}"),
+    ("Replace the original photo?", "Originalfoto ersetzen?"),
+    (
+        "The original file will be overwritten with your edits.",
+        "Die Originaldatei wird mit deinen Änderungen überschrieben.",
+    ),
+    ("Discard edits?", "Änderungen verwerfen?"),
+    (
+        "Your unsaved crop or rotation changes will be lost.",
+        "Nicht gespeicherte Änderungen gehen verloren.",
+    ),
+    ("Discard", "Verwerfen"),
+    ("Keep editing", "Weiter bearbeiten"),
+    ("Choose an external editor", "Anderen Editor wählen"),
+    (
+        "No image editors were found in your applications. You can still open the file with the system default handler.",
+        "Unter deinen Apps ist kein Bildeditor. Du kannst die Datei trotzdem mit der dafür eingestellten App öffnen.",
+    ),
+    (
+        "Could not open app: {error}",
+        "App lässt sich nicht öffnen: {error}",
+    ),
+    ("Refresh", "Aktualisieren"),
+    ("Zoom in", "Vergrößern"),
+    ("Zoom out", "Verkleinern"),
+    ("Fit to window", "An Fenster anpassen"),
+    ("Library", "Mediathek"),
+    (
+        "It goes to Trash. Files can bring it back until you empty Trash.",
+        "Es kommt in den Papierkorb. Mit „Dateien“ kannst du es zurückholen, bis du ihn leerst.",
+    ),
+    ("Moved to Trash", "In den Papierkorb gelegt"),
+    (
+        "Gallery cannot show {format} pictures",
+        "Die Galerie kann keine {format}-Bilder zeigen",
+    ),
+    (
+        "This picture cannot be read",
+        "Dieses Bild lässt sich nicht lesen",
+    ),
+    (
+        "Another app may open it: see More.",
+        "Vielleicht kann es eine andere App: siehe „Mehr“.",
+    ),
+    ("Screenshots", "Bildschirmfotos"),
+    ("Pictures", "Bilder"),
+    ("Wallpapers", "Hintergrundbilder"),
+    ("No permission", "Keine Berechtigung"),
+    ("It is not there any more", "Es ist nicht mehr da"),
+    ("The storage is full", "Der Speicher ist voll"),
+    (
+        "The storage cannot be written to",
+        "Auf diesen Speicher lässt sich nicht schreiben",
+    ),
+];
+
+/// German sentences in the form they take when a value is 1, for
+/// `denial_look::words::fill`.
+pub static GERMAN_ONE: &[(&str, &str)] = &[];
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{CHINESE, GERMAN, GERMAN_ONE};
+
+    fn has(table: &[(&str, &str)], english: &str) -> bool {
+        table.iter().any(|(each, _)| *each == english)
+    }
+
+    #[test]
+    fn tables_are_sound() {
+        for table in [CHINESE, GERMAN, GERMAN_ONE] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
+        for (english, _) in CHINESE {
+            assert!(has(GERMAN, english), "no German for {english:?}");
+        }
+        for (english, _) in GERMAN_ONE {
+            assert!(has(GERMAN, english), "German for one only: {english:?}");
+        }
+    }
+
+    /// Every sentence the sources hand to `tr` or `fill` has its German.
+    #[test]
+    fn every_sentence_shown_has_german() {
+        fn look(folder: &Path, missing: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    look(&path, missing);
+                } else if path.extension().is_some_and(|end| end == "rs")
+                    && !path.ends_with("words.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for call in ["tr(", "fill(", "say("] {
+                        for (at, _) in text.match_indices(call) {
+                            let rest = text[at + call.len()..].trim_start();
+                            let Some(rest) = rest.strip_prefix('"') else {
+                                continue;
+                            };
+                            let english = &rest[..rest.find('"').unwrap()];
+                            if !has(GERMAN, english) {
+                                missing.push(format!("{}: {english:?}", path.display()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        look(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut missing,
+        );
+        assert_eq!(missing, Vec::<String>::new());
+    }
+}
