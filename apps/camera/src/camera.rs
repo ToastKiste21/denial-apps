@@ -27,10 +27,11 @@ use gpui::{
 };
 
 use braun::client::Info;
-use braun::proto::{EXPOSURE_MOST, LIGHT_FLASH, LIGHT_OFF, LIGHT_ON};
+use braun::proto::{EXPOSURE_MOST, LIGHT_OFF, LIGHT_ON};
 
 use crate::codes::Code;
 use crate::engine::{Command, Commands, Event, Facing, exposes};
+use crate::flash::Flash;
 use crate::library::{self, Loaded, Request};
 use crate::turn;
 
@@ -219,7 +220,9 @@ pub struct Camera {
     exposure: f32,
     /// The exposure a finger moving over the preview started from.
     adjusting: Option<f32>,
-    /// The lamp helps: a flash for photos, lit for videos.
+    /// What the lamp does for photos.
+    photo_flash: Flash,
+    /// The lamp is lit for videos; off whenever the shutter turns to them.
     light: bool,
     /// The switch's half turn when the cameras change.
     turn: Option<Tween>,
@@ -335,6 +338,7 @@ impl Camera {
             mark: None,
             exposure: 0.0,
             adjusting: None,
+            photo_flash: Flash::load(),
             light: false,
             turn: None,
             arrival: None,
@@ -369,6 +373,9 @@ impl Camera {
             camera.ask_thumbnail(newest);
         }
         camera.regroup();
+        if camera.photo_flash != Flash::Off {
+            camera.sync_light();
+        }
         camera
     }
 
@@ -625,6 +632,12 @@ impl Camera {
             } else {
                 self.state = State::Opening;
                 self._up = Some(Self::follow_up(cx));
+                // The camera over the lock screen may have changed it.
+                let kept = Flash::load();
+                if kept != self.photo_flash {
+                    self.photo_flash = kept;
+                    self.sync_light();
+                }
             }
         }
     }
@@ -771,10 +784,8 @@ impl Camera {
         self.state = State::Opening;
         self.mark = None;
         self.exposure = 0.0;
-        if self.light {
-            // It may take photos only.
-            self.sync_light();
-        }
+        // It may take photos only.
+        self.sync_light();
         true
     }
 
@@ -937,7 +948,7 @@ impl Camera {
     }
 
     fn sync_light(&self) {
-        let _ = self.commands.try_send(Command::Light(lamp(self.light, self.films())));
+        let _ = self.commands.try_send(Command::Light(lamp(self.photo_flash, self.light, self.films())));
     }
 
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
@@ -1072,6 +1083,7 @@ impl Camera {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.cancel_countdown();
                     this.video = !this.video;
+                    this.light = false;
                     this.note(tr(if this.video { "Video" } else { "Photo" }));
                     this.sync_light();
                     this.code = None;
@@ -1080,16 +1092,27 @@ impl Camera {
                 }))
         });
         let light = self.has_light().then(|| {
+            let films = self.films();
+            let on = if films { self.light } else { self.photo_flash != Flash::Off };
             button("light")
-                .child(self.stand(icon(Icon::Flash, px(20.), tint(self.light)), now, 0.0))
+                .child(self.stand(icon(Icon::Flash, px(20.), tint(on)), now, 0.0))
+                .when(!films && self.photo_flash == Flash::Auto, |button| {
+                    button
+                        .text_color(tint(true))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("A")
+                })
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.light = !this.light;
-                    this.note(tr(match (this.films(), this.light) {
-                        (false, true) => "Flash on",
-                        (false, false) => "Flash off",
-                        (true, true) => "Light on",
-                        (true, false) => "Light off",
-                    }));
+                    let said = if this.films() {
+                        this.light = !this.light;
+                        if this.light { "Light on" } else { "Light off" }
+                    } else {
+                        this.photo_flash = this.photo_flash.next();
+                        this.photo_flash.save();
+                        this.photo_flash.says()
+                    };
+                    this.note(tr(said));
                     this.sync_light();
                     cx.notify();
                 }))
@@ -1638,11 +1661,12 @@ fn stops(from: f32, up: f32) -> f32 {
     (stops / STOP_STEP).round() * STOP_STEP
 }
 
-/// What the lamp does, as braun numbers it, when it is to help.
-fn lamp(helps: bool, video: bool) -> u8 {
-    match (helps, video) {
-        (false, _) => LIGHT_OFF,
-        (true, false) => LIGHT_FLASH,
+/// What the lamp does, as braun numbers it: the `flash` for photos, and for
+/// a `video` whether it is `lit`.
+fn lamp(flash: Flash, lit: bool, video: bool) -> u8 {
+    match (video, lit) {
+        (false, _) => flash.light(),
+        (true, false) => LIGHT_OFF,
         (true, true) => LIGHT_ON,
     }
 }
@@ -1822,8 +1846,15 @@ mod tests {
 
     #[test]
     fn the_lamp_flashes_for_photos_and_is_lit_for_videos() {
-        assert_eq!((lamp(false, false), lamp(false, true)), (0, 0));
-        assert_eq!((lamp(true, false), lamp(true, true)), (2, 1));
+        for lit in [false, true] {
+            assert_eq!(lamp(Flash::Off, lit, false), 0);
+            assert_eq!(lamp(Flash::Auto, lit, false), 3);
+            assert_eq!(lamp(Flash::On, lit, false), 2);
+        }
+        // The flash chosen for photos never lights a video.
+        for flash in [Flash::Off, Flash::Auto, Flash::On] {
+            assert_eq!((lamp(flash, false, true), lamp(flash, true, true)), (0, 1));
+        }
     }
 
     #[test]

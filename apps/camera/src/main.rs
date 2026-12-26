@@ -3,6 +3,7 @@ mod codes;
 mod engine;
 mod exif;
 mod film;
+mod flash;
 mod library;
 mod qr;
 mod turn;

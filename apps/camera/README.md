@@ -37,9 +37,13 @@ password, or a web address with its host first. Nothing happens by itself; an
 address has a button that opens it. Only a plain `http` or `https` address gets
 one. The camera over the lock screen reads no codes.
 
-Where a camera says it has a lamp, the pill starts with a lightning bolt: a
-flash for each photo, or the light on while the shutter takes videos. It goes
-out when the window is hidden. An older braun says of no camera that it has a
+Where a camera says it has a lamp, the pill starts with a lightning bolt. For
+photos a tap turns the flash from off to automatic, an A beside the bolt, which
+flashes in the dark only, and to on; braun decides what is dark. The choice is
+kept in `$XDG_STATE_HOME/denial/camera/flash`, also for the camera over the
+lock screen, and is off at first. While the shutter takes videos the bolt is a
+steady light instead, off whenever the shutter turns to videos. It goes out
+when the window is hidden. An older braun says of no camera that it has a
 lamp, and the app then offers neither this nor the exposure.
 
 Either volume key is the shutter too, once per press, where Denial hands them
