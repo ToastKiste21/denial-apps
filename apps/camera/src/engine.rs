@@ -505,6 +505,10 @@ impl Engine {
                 // No one hears of anything any more: a send must not wait.
                 self.events = async_channel::bounded(1).0;
                 self.end_film(None);
+                // A photo may still be written for seconds.
+                if self.light == LIGHT_ON {
+                    self.shine(LIGHT_OFF);
+                }
                 self.finish = Some(Instant::now() + FINISH);
             }
             Command::Shoot(up) => {
@@ -1132,6 +1136,9 @@ mod tests {
         stage.tell(Command::Hide(false));
         assert_eq!(stage.braun.hears(), Request::Exposure(0.0));
         assert_eq!(stage.braun.hears(), Request::Light(LIGHT_ON));
+        // Nor does it shine on until the photo is written.
+        stage.tell(Command::Finish);
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_OFF));
         stage.braun.says(Reply::Captured(1));
         stage.braun.saves(1);
         stage.ends();
