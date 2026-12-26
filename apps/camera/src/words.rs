@@ -49,6 +49,13 @@ pub static CHINESE: &[(&str, &str)] = &[
         "它会从 Pictures/Camera 中移除，且无法撤销。",
     ),
     ("Photo deleted", "照片已删除"),
+    ("{count} selected", "已选择 {count} 张"),
+    ("Delete {count} photos?", "删除这 {count} 张照片？"),
+    (
+        "They are removed from Pictures/Camera. This cannot be undone.",
+        "它们会从 Pictures/Camera 中移除，且无法撤销。",
+    ),
+    ("{count} photos deleted", "已删除 {count} 张照片"),
     ("Not deleted: {error}", "未删除：{error}"),
     // Dates.
     ("Today", "今天"),
@@ -123,6 +130,13 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Es wird aus Pictures/Camera entfernt. Das lässt sich nicht rückgängig machen.",
     ),
     ("Photo deleted", "Foto gelöscht"),
+    ("{count} selected", "{count} ausgewählt"),
+    ("Delete {count} photos?", "{count} Fotos löschen?"),
+    (
+        "They are removed from Pictures/Camera. This cannot be undone.",
+        "Sie werden aus Pictures/Camera entfernt. Das lässt sich nicht rückgängig machen.",
+    ),
+    ("{count} photos deleted", "{count} Fotos gelöscht"),
     ("Not deleted: {error}", "Nicht gelöscht: {error}"),
     // Dates.
     ("Today", "Heute"),

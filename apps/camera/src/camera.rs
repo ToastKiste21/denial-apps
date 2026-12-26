@@ -33,7 +33,7 @@ use crate::engine::{Command, Commands, Event, Facing, exposes};
 use crate::library::{self, Loaded, Request};
 use crate::turn;
 
-use gallery::{GridRow, Viewer};
+use gallery::{GridRow, Picked, Viewer};
 
 actions!(camera, [Back]);
 
@@ -239,6 +239,8 @@ pub struct Camera {
     /// when the photos change.
     grid_rows: Vec<GridRow>,
     grid_list: ListState,
+    /// The photos picked in the grid, to delete.
+    picked: Picked,
     /// The status bar's height over the window, where Camera lays itself
     /// out under it.
     status_top: f32,
@@ -340,6 +342,7 @@ impl Camera {
             viewer: Viewer::default(),
             grid_rows: Vec::new(),
             grid_list: denial_look_gpui::list_state(0),
+            picked: Picked::default(),
             status_top,
             _insets: insets,
             _events: cx.spawn_in(window, async move |this, cx| Self::follow(this, events, cx).await),
@@ -891,6 +894,7 @@ impl Camera {
             Screen::Camera if self.locked => window.remove_window(),
             Screen::Camera => {}
             Screen::Viewer => self.viewer_back(window, cx),
+            Screen::Grid if self.picked.back() => cx.notify(),
             Screen::Grid => self.go(Screen::Camera, cx),
         }
     }
@@ -930,7 +934,7 @@ impl Camera {
                         || self.notice.as_ref().is_some_and(|notice| !notice.stays && notice.shows(now))
                 }
                 Screen::Viewer => self.viewer.animating(now),
-                Screen::Grid => false,
+                Screen::Grid => self.notice.as_ref().is_some_and(|notice| !notice.stays && notice.shows(now)),
             }
     }
 
@@ -1621,7 +1625,7 @@ impl Render for Camera {
         let screen = match self.screen {
             Screen::Camera => self.camera_screen(window, now, cx).into_any_element(),
             Screen::Viewer => self.viewer_screen(window, now, cx).into_any_element(),
-            Screen::Grid => self.grid_screen(cx).into_any_element(),
+            Screen::Grid => self.grid_screen(window, now, cx).into_any_element(),
         };
         div()
             .size_full()

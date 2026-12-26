@@ -58,6 +58,8 @@ panels are smoke over the backdrop blur. The top bar has the day,
 time and place, the bottom bar All photos, Info (date, size, file, and the
 exposure when the raw notes are kept) and Delete, with a confirmation. The
 JPEG and its thumbnail go; a kept raw stays. All photos is a grid by day.
+Holding a photo there picks it, taps then pick more, and Delete in the top bar
+deletes them all after a confirmation; Back lets them go.
 Thumbnails are cached in `~/.cache/denial-camera/thumbnails`; in memory are
 only those near what the grid shows. Photos are
 decoded screen-sized on a thread of their own, the shown one and its

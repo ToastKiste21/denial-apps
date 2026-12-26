@@ -10,14 +10,14 @@
 use denial_look::words::{fill, numeral, tr};
 use std::collections::HashSet;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use denial_look::mobile::{CONTENT_EDGE, GESTURE_INSET, GROUP_HEIGHT, bottom_inset};
 use denial_look::{INSET, MIN_RADIUS, Look, Tween, decelerate, floating, lerp, motion, on, palette};
 use denial_look_gpui::{Icon, color, icon, island, keep_count, modal_layer, modal_sheet, shadow, solid};
 use gpui::{
-    AnyElement, ClickEvent, Context, DispatchPhase, Div, FontWeight, HitboxBehavior, IntoElement, ObjectFit, Pixels,
+    AnyElement, ClickEvent, Context, DispatchPhase, Div, FontWeight, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, ObjectFit, Pixels,
     Point, ScrollEvent, SharedString, Stateful, Task, TouchDragEvent, TouchPhase, Window, canvas, div, img, list,
     prelude::*, px,
 };
@@ -40,6 +40,10 @@ const TILES_A_ROW: usize = 3;
 /// stay: some eight are on it, and a thumbnail takes 700 KB.
 const ROWS_ABOVE: usize = 8;
 const ROWS_BELOW: usize = 20;
+/// A picked photo is this much darker.
+const PICKED_DIM: f32 = 0.35;
+/// Room for a message at the grid's lower edge.
+const NOTICE_ROOM: f32 = 56.0;
 /// The confirmation dims what is under it to this.
 const DIM: f32 = 0.6;
 /// A double tap zooms to this, around where it lands.
@@ -65,6 +69,39 @@ pub(super) enum GridRow {
     Day(SharedString),
     /// Up to `TILES_A_ROW` photos, as indices into the photos.
     Tiles(std::ops::Range<usize>),
+}
+
+/// The photos picked in the grid: holding one starts, and then taps pick.
+#[derive(Default)]
+pub(super) struct Picked {
+    photos: HashSet<PathBuf>,
+    /// Asking whether to delete them.
+    confirm: bool,
+}
+
+impl Picked {
+    /// Taps pick photos rather than open them.
+    fn picking(&self) -> bool {
+        !self.photos.is_empty()
+    }
+
+    /// Picks `photo`, or lets it go.
+    fn toggle(&mut self, photo: &Path) {
+        if !self.photos.remove(photo) {
+            self.photos.insert(photo.to_path_buf());
+        }
+    }
+
+    /// Back: the innermost thing first; false when nothing is picked.
+    pub(super) fn back(&mut self) -> bool {
+        if self.confirm {
+            self.confirm = false;
+            return true;
+        }
+        let picking = self.picking();
+        self.photos.clear();
+        picking
+    }
 }
 
 /// How the shown photo is zoomed: its scale over fitting the window, and
@@ -207,6 +244,7 @@ impl Camera {
     }
 
     pub(super) fn open_grid(&mut self, cx: &mut Context<Self>) {
+        self.picked = Picked::default();
         // Today and Yesterday may have moved on since the photos changed.
         self.regroup();
         self.go(Screen::Grid, cx);
@@ -459,22 +497,55 @@ impl Camera {
         cx.notify();
     }
 
+    /// Deletes the photo `path` and what is loaded of it.
+    fn forget(&mut self, path: &Path, window: &mut Window) -> std::io::Result<()> {
+        library::delete(path)?;
+        self.photos.retain(|photo| photo != path);
+        if let Some(image) = self.thumbnails.remove(path) {
+            let _ = window.drop_image(image);
+        }
+        self.asked_thumbnails.remove(path);
+        Ok(())
+    }
+
+    /// Deletes the photos picked in the grid. One that cannot be deleted
+    /// stays picked, and the message says why.
+    fn delete_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picked.confirm = false;
+        let mut failed = None;
+        let mut deleted = 0;
+        for path in self.picked.photos.clone() {
+            match self.forget(&path, window) {
+                Ok(()) => {
+                    self.picked.photos.remove(&path);
+                    deleted += 1;
+                }
+                Err(error) => failed = Some(error),
+            }
+        }
+        self.regroup();
+        if let Some(newest) = self.photos.first().cloned() {
+            self.ask_thumbnail(newest);
+        }
+        self.note(match failed {
+            Some(error) => fill("Not deleted: {error}", &[("error", &error.to_string())]),
+            None if deleted == 1 => tr("Photo deleted").into(),
+            None => fill("{count} photos deleted", &[("count", &deleted.to_string())]),
+        });
+        cx.notify();
+    }
+
     fn delete_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.viewer.confirm = false;
         let Some(path) = self.photos.get(self.viewer.index).cloned() else {
             return;
         };
-        if let Err(error) = library::delete(&path) {
+        if let Err(error) = self.forget(&path, window) {
             self.note(fill("Not deleted: {error}", &[("error", &error.to_string())]));
             cx.notify();
             return;
         }
-        self.photos.remove(self.viewer.index);
         self.regroup();
-        if let Some(image) = self.thumbnails.remove(&path) {
-            let _ = window.drop_image(image);
-        }
-        self.asked_thumbnails.remove(&path);
         self.viewer.info = None;
         self.viewer.view = View::default();
         self.viewer.view_tween = None;
@@ -494,8 +565,15 @@ impl Camera {
         cx.notify();
     }
 
-    /// A raised bar along the top: Back, then what the screen shows.
-    fn top_group(&self, title: String, detail: String, cx: &mut Context<Self>) -> impl IntoElement {
+    /// A raised bar along the top: Back, then what the screen shows, and a
+    /// button at its end.
+    fn top_group(
+        &self,
+        title: String,
+        detail: String,
+        end: Option<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let look = &self.look;
         smoke(look)
             .absolute()
@@ -530,6 +608,7 @@ impl Camera {
                             .child(detail),
                     ),
             )
+            .children(end)
     }
 
     fn bar_button(&self, id: &'static str, glyph: Icon, ink: u32) -> Stateful<gpui::Div> {
@@ -664,7 +743,7 @@ impl Camera {
                 .absolute()
                 .inset_0()
                 .opacity(shown)
-                .child(self.top_group(title, detail, cx))
+                .child(self.top_group(title, detail, None, cx))
                 .children(viewer.info.as_ref().map(|info| self.info_panel(info)))
                 .child(bottom)
         });
@@ -673,7 +752,7 @@ impl Camera {
             .relative()
             .child(photos)
             .children(bars)
-            .children(viewer.confirm.then(|| self.confirmation(cx)))
+            .children(viewer.confirm.then(|| self.confirmation(1, Self::delete_shown, cx)))
     }
 
     fn info_panel(&self, info: &Info) -> impl IntoElement {
@@ -733,8 +812,30 @@ impl Camera {
     /// Delete's confirmation: a sheet on the window's bottom edge, the
     /// whole width, running on under the gesture zone while what it shows
     /// stays above it, the rest dimmed and taking the touches around it.
-    fn confirmation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `delete` deletes the `count` photos it is about.
+    fn confirmation(
+        &self,
+        count: usize,
+        delete: fn(&mut Self, &mut Window, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let look = &self.look;
+        let (question, what) = if count == 1 {
+            (
+                tr("Delete this photo?").to_string(),
+                tr("It is removed from Pictures/Camera. This cannot be undone."),
+            )
+        } else {
+            (
+                fill("Delete {count} photos?", &[("count", &count.to_string())]),
+                tr("They are removed from Pictures/Camera. This cannot be undone."),
+            )
+        };
+        let cancel = |this: &mut Self, cx: &mut Context<Self>| {
+            this.viewer.confirm = false;
+            this.picked.confirm = false;
+            cx.notify();
+        };
         let button = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
@@ -756,10 +857,7 @@ impl Camera {
             .flex()
             .flex_col()
             .justify_end()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.viewer.confirm = false;
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |this, _, _, cx| cancel(this, cx)))
             .child(
                 modal_sheet(look)
                     .id("confirm")
@@ -774,13 +872,13 @@ impl Camera {
                         div()
                             .text_size(px(17.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr("Delete this photo?")),
+                            .child(question),
                     )
                     .child(
                         div()
                             .text_size(px(14.))
                             .text_color(solid(look.palette.secondary))
-                            .child(tr("It is removed from Pictures/Camera. This cannot be undone.")),
+                            .child(what),
                     )
                     .child(
                         div()
@@ -791,19 +889,18 @@ impl Camera {
                                 button("cancel", tr("Cancel"))
                                     .bg(solid(control))
                                     .text_color(solid(look.palette.foreground))
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        this.viewer.confirm = false;
-                                        cx.notify();
+                                        cancel(this, cx);
                                     })),
                             )
                             .child(
                                 button("confirm-delete", tr("Delete"))
                                     .bg(solid(destructive))
                                     .text_color(solid(on(destructive)))
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.delete_shown(window, cx);
+                                        delete(this, window, cx);
                                     })),
                             ),
                     ),
@@ -891,12 +988,20 @@ impl Camera {
         let radius = px(MIN_RADIUS);
         let raised = solid(self.look.palette.raised);
         let next_is_tiles = matches!(self.grid_rows.get(ix + 1), Some(GridRow::Tiles(_)));
+        let picking = self.picked.picking();
+        let (accent, on_accent) = (solid(self.look.accent), solid(on(self.look.accent)));
+        let view = cx.entity().downgrade();
         item.when(next_is_tiles, |item| item.pb(px(TILE_GAP)))
             .child(div().flex().gap(px(TILE_GAP)).children(tiles.map(|index| {
+                let path = self.photos[index].clone();
+                let picked = self.picked.photos.contains(&path);
+                let held = path.clone();
+                let view = view.clone();
                 div()
                     .id(("tile", index))
                     .flex_none()
                     .size(px(tile))
+                    .relative()
                     .rounded(radius)
                     .bg(raised)
                     .cursor_pointer()
@@ -906,12 +1011,75 @@ impl Camera {
                             .get(&self.photos[index])
                             .map(|thumbnail| img(thumbnail.clone()).size_full().rounded(radius).object_fit(ObjectFit::Cover)),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_viewer(index, true, window, cx)))
+                    .children(picked.then(|| {
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(radius)
+                            .border(px(3.))
+                            .border_color(accent)
+                            .bg(color(0x000000, PICKED_DIM))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(px(6.))
+                                    .right(px(6.))
+                                    .size(px(24.))
+                                    .rounded_full()
+                                    .bg(accent)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon(Icon::Read, px(16.), on_accent)),
+                            )
+                    }))
+                    // Holding a photo picks it; a mouse has its right button.
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener({
+                            let path = path.clone();
+                            move |this, _, _, cx| {
+                                this.picked.toggle(&path);
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .child(
+                        canvas(
+                            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                            move |_, hitbox, window, _| {
+                                window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                                    if phase != DispatchPhase::Bubble
+                                        || event.phase != TouchPhase::Started
+                                        || !hitbox.is_hovered(window)
+                                    {
+                                        return;
+                                    }
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.picked.toggle(&held);
+                                        cx.notify();
+                                    });
+                                });
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if picking {
+                            this.picked.toggle(&path);
+                            cx.notify();
+                        } else {
+                            this.open_viewer(index, true, window, cx);
+                        }
+                    }))
             })))
             .into_any_element()
     }
 
-    pub(super) fn grid_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn grid_screen(&self, window: &Window, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
         let count = match self.photos.len() {
             1 => tr("1 photo").to_string(),
@@ -931,11 +1099,29 @@ impl Camera {
                 .inset_0()
                 .into_any_element()
         };
+        let picked = self.picked.photos.len();
+        let title = match picked {
+            0 => tr("Photos").to_string(),
+            _ => fill("{count} selected", &[("count", &picked.to_string())]),
+        };
+        let delete = (picked > 0).then(|| {
+            self.bar_button("delete-picked", Icon::Delete, look.palette.foreground)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.picked.confirm = true;
+                    cx.notify();
+                }))
+        });
+        let height = f32::from(window.viewport_size().height);
         div()
             .size_full()
             .relative()
             .child(content)
-            .child(self.top_group(tr("Photos").to_string(), count, cx))
+            .child(self.top_group(title, count, delete, cx))
+            // Photos may be developing still: that is for the camera screen.
+            .children(self.notice.as_ref().filter(|notice| notice.shows(now)).and_then(|_| {
+                self.notice(height - GESTURE_INSET - NOTICE_ROOM, now, cx)
+            }))
+            .children((self.picked.confirm && picked > 0).then(|| self.confirmation(picked, Self::delete_picked, cx)))
     }
 }
 
@@ -1009,6 +1195,26 @@ fn file_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photos_are_picked_one_by_one_and_back_lets_them_go() {
+        let mut picked = Picked::default();
+        assert!(!picked.picking());
+        picked.toggle(Path::new("a"));
+        picked.toggle(Path::new("b"));
+        picked.toggle(Path::new("a"));
+        assert!(picked.picking());
+        assert_eq!(picked.photos, HashSet::from([PathBuf::from("b")]));
+        // Out of the question first, then out of picking, then of the grid.
+        picked.confirm = true;
+        assert!(picked.back() && picked.picking());
+        assert!(picked.back() && !picked.picking());
+        assert!(!picked.back());
+        // The last one let go ends it too.
+        picked.toggle(Path::new("a"));
+        picked.toggle(Path::new("a"));
+        assert!(!picked.picking());
+    }
 
     #[test]
     fn thumbnails_are_kept_near_what_the_grid_shows() {
