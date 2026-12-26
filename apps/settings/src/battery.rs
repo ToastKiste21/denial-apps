@@ -2,13 +2,17 @@
 //! Its devices are read whole at start and again after every change it
 //! signals. Only batteries that report how much energy they hold when full
 //! count: a firmware battery that reports a level and nothing else (the Ace
-//! 3's battery manager says 50% and charging, always) is left out.
+//! 3's battery manager says 50% and charging, always) is left out. A gauge
+//! that says how much the battery held new counts too: what is in it now is
+//! its level's share of that, and how long it lasts comes from what the
+//! phone took since it was unplugged (`drain`).
 //!
 //! Whether a battery can hold its charge with the charger attached is read
 //! from its `charge_behaviour` in sysfs with each reading: UPower does not
 //! carry it. Denial holds it, as the user asks on the Battery page.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -134,6 +138,83 @@ impl Device {
     }
 }
 
+/// Watt-hours in `level` percent of a battery that held `design` µAh when it
+/// was new, at `voltage` µV. A full cell's voltage falls soon: what is in it
+/// comes out at 3.85 V at most, and two in a row at twice that.
+fn estimated(level: f64, design: f64, voltage: f64) -> f64 {
+    let volts = voltage / 1e6;
+    let nominal = if volts > 5.0 { 7.7 } else { 3.85 };
+    level.clamp(0.0, 100.0) / 100.0 * design / 1e6 * volts.min(nominal)
+}
+
+/// How long `energy` watt-hours last at `watts`, to the quarter of an hour:
+/// closer it is not known.
+fn lasts(energy: f64, watts: f64) -> Option<Duration> {
+    let quarters = (energy / watts * 4.0).round();
+    (quarters.is_finite() && quarters >= 1.0).then(|| Duration::from_secs(quarters as u64 * 900))
+}
+
+/// A battery whose gauge gives a level and what it held new, but no energy.
+/// `watts` is what the phone took since it was unplugged.
+fn gauged(devices: &[Device], supplies: &Path, watts: Option<f64>) -> Option<Battery> {
+    let (device, design, voltage) = devices.iter().find_map(|device| {
+        let there = device.get::<u32>("Type") == Some(BATTERY)
+            && device.get("PowerSupply").unwrap_or(false)
+            && device.get("IsPresent").unwrap_or(false);
+        let folder = supplies.join(device.get::<String>("NativePath")?.rsplit('/').next()?);
+        let number = |name: &str| -> Option<f64> {
+            let text = std::fs::read_to_string(folder.join(name)).ok()?;
+            text.trim().parse().ok().filter(|number| *number > 0.0)
+        };
+        there.then_some((
+            device,
+            number("charge_full_design")?,
+            number("voltage_now")?,
+        ))
+    })?;
+    let level = device.number("Percentage");
+    let charge = match device.get("State") {
+        Some(CHARGING) => Charge::Charging,
+        Some(FULL) => Charge::Full,
+        Some(PENDING_CHARGE) => Charge::Held,
+        _ => Charge::Draining,
+    };
+    Some(Battery {
+        level,
+        charge,
+        // How long until it is full nobody can tell from this.
+        until: matches!(charge, Charge::Draining | Charge::Full)
+            .then(|| lasts(estimated(level, design, voltage), watts?))
+            .flatten(),
+        power: device.number("EnergyRate"),
+        health: None,
+        cycles: device
+            .get::<i32>("ChargeCycles")
+            .and_then(|cycles| cycles.try_into().ok()),
+        temperature: Some(device.number("Temperature")).filter(|&celsius| celsius != 0.0),
+    })
+}
+
+/// What UPower says, and `gauged` for what it leaves out.
+fn with_estimate(
+    battery: Option<Battery>,
+    gauged: impl FnOnce() -> Option<Battery>,
+) -> Option<Battery> {
+    match battery {
+        Some(battery)
+            if battery.until.is_some()
+                || matches!(battery.charge, Charge::Charging | Charge::Held) =>
+        {
+            Some(battery)
+        }
+        Some(battery) => Some(Battery {
+            until: gauged().and_then(|gauged| gauged.until),
+            ..battery
+        }),
+        None => gauged(),
+    }
+}
+
 /// The batteries in `devices` as one, if there are any.
 fn battery(devices: &[Device]) -> Option<Battery> {
     let batteries: Vec<&Device> = devices
@@ -232,7 +313,13 @@ async fn read(bus: &Connection) -> zbus::Result<State> {
             && device.get("Online").unwrap_or(false)
     });
     Ok(State {
-        battery: battery(&devices),
+        battery: with_estimate(battery(&devices), || {
+            gauged(
+                &devices,
+                Path::new(SUPPLIES),
+                crate::drain::since_unplugged(),
+            )
+        }),
         plugged,
         charge_limits: devices.iter().filter_map(Device::charge_limit).collect(),
         can_hold: can_hold(),
@@ -404,4 +491,59 @@ fn a_hold_is_read_from_the_charge_behaviour() {
     );
     assert_eq!(holding("[auto] force-discharge"), None);
     assert_eq!(holding(""), None);
+}
+
+#[cfg(test)]
+#[test]
+fn a_gauge_without_energy_says_how_long_from_what_was_used() {
+    let device = |state: u32| Device {
+        path: OwnedObjectPath::try_from("/org/freedesktop/UPower/devices/battery_battery").unwrap(),
+        properties: [
+            ("Type".to_owned(), OwnedValue::from(BATTERY)),
+            ("PowerSupply".to_owned(), OwnedValue::from(true)),
+            ("IsPresent".to_owned(), OwnedValue::from(true)),
+            ("State".to_owned(), OwnedValue::from(state)),
+            ("Percentage".to_owned(), OwnedValue::from(50.0)),
+            ("EnergyFull".to_owned(), OwnedValue::from(0.0)),
+            (
+                "NativePath".to_owned(),
+                zbus::zvariant::Value::from("battery")
+                    .try_to_owned()
+                    .unwrap(),
+            ),
+        ]
+        .into(),
+    };
+    let supplies = std::env::temp_dir().join(format!("settings-gauge-{}", std::process::id()));
+    std::fs::create_dir_all(supplies.join("battery")).unwrap();
+    std::fs::write(supplies.join("battery/voltage_now"), "3860000\n").unwrap();
+    const DRAINING: u32 = 2;
+    let read = |state, watts| gauged(&[device(state)], &supplies, watts);
+    // A level and nothing else is no battery.
+    assert!(battery(&[device(DRAINING)]).is_none());
+    assert!(read(DRAINING, Some(0.35)).is_none());
+
+    std::fs::write(supplies.join("battery/charge_full_design"), "4969504\n").unwrap();
+    let hours = |state, watts| {
+        let until = read(state, watts).unwrap().until;
+        until.map(|until| until.as_secs_f64() / 3600.0)
+    };
+    assert_eq!(hours(DRAINING, Some(0.35)), Some(27.25));
+    assert_eq!(hours(DRAINING, None), None);
+    assert_eq!(hours(CHARGING, Some(0.35)), None);
+    assert_eq!(read(DRAINING, None).unwrap().level, 50.0);
+    // UPower's own figure stands, and only a missing one is filled in.
+    let known = |until| {
+        let known = Battery {
+            until,
+            health: Some(90.0),
+            ..read(DRAINING, None).unwrap()
+        };
+        with_estimate(Some(known), || read(DRAINING, Some(0.35))).unwrap()
+    };
+    let hour = Duration::from_secs(3600);
+    assert_eq!(known(Some(hour)).until, Some(hour));
+    assert_eq!(known(None).until, Some(hour * 109 / 4));
+    assert_eq!(known(None).health, Some(90.0));
+    std::fs::remove_dir_all(&supplies).unwrap();
 }

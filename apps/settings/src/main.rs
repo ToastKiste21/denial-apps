@@ -12,6 +12,7 @@ mod cursor_theme;
 mod denial;
 mod developer;
 mod diagnostics;
+mod drain;
 mod droidloom;
 mod fingerprint;
 mod glibc;
