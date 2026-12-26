@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-pub use edit::{Draft, Failure, Imported, Offered, change, create, import, offered};
+pub use edit::{Draft, Failure, Imported, Offered, change, create, delete, import, offered};
 pub use watch::Watch;
 
 /// Numbers name the same phone when this many last digits match, as on

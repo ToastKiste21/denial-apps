@@ -91,6 +91,13 @@ fn brought(imported: &Imported) -> String {
             &[("count", &imported.left_out.to_string())],
         ));
     }
+    if imported.deleted > 0 {
+        said.push_str(" · ");
+        said.push_str(&fill(
+            "deleted here before: {count}",
+            &[("count", &imported.deleted.to_string())],
+        ));
+    }
     said
 }
 
@@ -237,6 +244,56 @@ impl Calls {
         .detach();
     }
 
+    /// Deletes the contact in the editor, after the dialog.
+    pub(super) fn delete_contact(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(editor), Some(folder)) = (&mut self.editor, self.folder.clone()) else {
+            return;
+        };
+        let Some(was) = editor.was.clone().filter(|_| !editor.saving) else {
+            return;
+        };
+        editor.saving = true;
+        let key = was.uid.clone().unwrap_or_else(|| was.name.clone());
+        let deleted = cx.background_spawn(async move { denial_contacts::delete(&folder, &was) });
+        cx.spawn_in(window, async move |this, cx| {
+            let deleted = deleted.await;
+            this.update_in(cx, |view, window, cx| {
+                if let Some(editor) = &mut view.editor {
+                    editor.saving = false;
+                }
+                match deleted {
+                    Ok(()) => view.deleted(&key, window, cx),
+                    Err(failure) => {
+                        eprintln!("calls: deleting a contact: {failure:?}");
+                        view.note(
+                            match failure {
+                                Failure::Changed => tr(failed(&failure)),
+                                _ => tr("Not deleted"),
+                            },
+                            cx,
+                        );
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The contact known as `key` is gone, and so are the screens about it.
+    fn deleted(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.reread_people(cx);
+        self.favourites.set(key, false);
+        let about =
+            |screen: &Screen| matches!(screen, Screen::Person(Who::Contact(who)) if who == key);
+        self.trail
+            .retain(|screen| *screen != Screen::Edit && !about(screen));
+        if self.screen == Screen::Edit {
+            self.go_back(window, cx);
+        }
+        self.note(tr("Contact deleted"), cx);
+    }
+
     /// The contact known as `key` is written; it was known as `before`.
     fn saved(
         &mut self,
@@ -358,6 +415,17 @@ impl Calls {
                 }
             },
         )));
+        // Last, where no finger comes by on the way to a number.
+        let delete = editor.changes().then(|| {
+            div().flex().justify_center().child(self.button(
+                "delete-contact",
+                Face::Both(Icon::Delete, tr("Delete contact")),
+                Fill::Danger,
+                live,
+                cx,
+                |this, _, cx| this.show(Overlay::Confirm(Confirm::DeleteContact), cx),
+            ))
+        });
         div()
             .id("editor")
             .size_full()
@@ -371,6 +439,7 @@ impl Calls {
             .children(
                 [name, numbers]
                     .into_iter()
+                    .chain(delete)
                     .enumerate()
                     .map(|(ix, part)| place(part, self.item_motion(layer, ix, false, now))),
             )
@@ -528,7 +597,13 @@ mod tests {
 
     #[test]
     fn a_file_says_what_it_brought() {
-        let said = |contacts, left_out| brought(&Imported { contacts, left_out });
+        let said = |contacts, left_out| {
+            brought(&Imported {
+                contacts,
+                left_out,
+                deleted: 0,
+            })
+        };
         assert_eq!(said(1, 0), "1 contact taken in");
         assert_eq!(said(12, 0), "12 contacts taken in");
         assert_eq!(

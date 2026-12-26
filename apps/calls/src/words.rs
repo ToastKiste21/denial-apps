@@ -130,6 +130,14 @@ pub static CHINESE: &[(&str, &str)] = &[
         "There is no vCard file (.vcf) in Downloads or Documents. Google, iCloud and Nextcloud export contacts as one.",
         "“下载”或“文档”中没有 vCard 文件（.vcf）。Google、iCloud 和 Nextcloud 可将联系人导出为此类文件。",
     ),
+    ("Delete contact", "删除联系人"),
+    ("Delete this contact?", "删除此联系人？"),
+    (
+        "The name and all numbers are removed from this phone. This cannot be undone.",
+        "姓名和所有号码都将从这部手机移除，且无法撤销。",
+    ),
+    ("Contact deleted", "联系人已删除"),
+    ("deleted here before: {count}", "之前在此删除：{count}"),
     ("1 contact taken in", "已导入 1 个联系人"),
     ("{count} contacts taken in", "已导入 {count} 个联系人"),
     (
@@ -349,6 +357,17 @@ pub static GERMAN: &[(&str, &str)] = &[
     (
         "There is no vCard file (.vcf) in Downloads or Documents. Google, iCloud and Nextcloud export contacts as one.",
         "In Downloads und Dokumente liegt keine vCard-Datei (.vcf). Google, iCloud und Nextcloud geben Kontakte als solche aus.",
+    ),
+    ("Delete contact", "Kontakt löschen"),
+    ("Delete this contact?", "Diesen Kontakt löschen?"),
+    (
+        "The name and all numbers are removed from this phone. This cannot be undone.",
+        "Name und alle Nummern werden von diesem Handy entfernt. Das lässt sich nicht rückgängig machen.",
+    ),
+    ("Contact deleted", "Kontakt gelöscht"),
+    (
+        "deleted here before: {count}",
+        "hier schon gelöscht: {count}",
     ),
     ("1 contact taken in", "1 Kontakt geholt"),
     ("{count} contacts taken in", "{count} Kontakte geholt"),

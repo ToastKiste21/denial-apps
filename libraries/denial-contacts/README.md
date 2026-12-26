@@ -23,7 +23,10 @@ the folder with a CardDAV server later.
   a number; REV goes. One from `import/` moves to a file of its own, which
   counts before the imported one. Files are 0600, folders 0700, and a file is
   written whole or not at all.
-- Nothing deletes a contact yet.
+- `delete` takes a contact's card out of every file it is in and leaves the
+  others alone. One that was taken in is noted in `import/.deleted`, by a hash
+  of its UID, and stays away when its file is taken in again; a file with
+  nothing but deleted contacts brings them back.
 - `Contacts::find` gives the contact a number reaches. `same_number` is the
   rule, the one dmail files conversations by: the last 9 digits match, or the
   whole numbers when either has fewer than 7. `dialable` turns a written

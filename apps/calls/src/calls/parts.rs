@@ -530,6 +530,12 @@ impl Calls {
                 tr("Leave"),
                 Icon::Close,
             ),
+            Confirm::DeleteContact => (
+                tr("Delete this contact?"),
+                tr("The name and all numbers are removed from this phone. This cannot be undone."),
+                tr("Delete"),
+                Icon::Delete,
+            ),
         };
         let shown = confirm.clone();
         // Where it was on its own island, a gutter in from the sheet's sides.

@@ -117,6 +117,8 @@ enum Confirm {
     DeleteCall(u64),
     /// Leaves the editor with what is typed in it unsaved.
     LeaveEditor,
+    /// The contact in the editor.
+    DeleteContact,
 }
 
 /// What sits over the screen and dims the rest of it.
@@ -1364,6 +1366,7 @@ impl Calls {
         match confirm {
             Confirm::DeleteCall(id) => self.delete_call(id, cx),
             Confirm::LeaveEditor => self.go_back(window, cx),
+            Confirm::DeleteContact => self.delete_contact(window, cx),
         }
         cx.notify();
     }

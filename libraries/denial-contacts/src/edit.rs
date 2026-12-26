@@ -10,10 +10,13 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::vcard::{self, Block};
-use crate::{Contact, Phone, dialable, hidden, is_card};
+use crate::{Contact, Phone, cards, dialable, hidden, is_card};
 
 /// Files taken in are kept here, one level under the contacts folder.
 const IMPORTED: &str = "import";
+/// In there, which of those taken in the user deleted: a hash of the UID a
+/// line. Hidden, so no reader takes it for a card.
+const DELETED: &str = ".deleted";
 /// More than any address book with its pictures; a larger file is no such.
 const LARGEST: u64 = 32 << 20;
 /// Files offered, the newest.
@@ -54,6 +57,8 @@ pub struct Imported {
     pub contacts: usize,
     /// Cards without a name or without an end.
     pub left_out: usize,
+    /// Cards of contacts that were deleted here before.
+    pub deleted: usize,
 }
 
 /// A file that can be taken in.
@@ -120,34 +125,43 @@ fn offered_in(folders: &[PathBuf]) -> Vec<Offered> {
 /// made from what is in it, so a contact in two files is still one. A file of
 /// the same name taken in again brings its contacts up to date; those only
 /// the earlier one had stay, as many an address book is named contacts.vcf.
+/// A contact deleted here stays away, unless all in the file were: then it is
+/// them the user wants back.
 pub fn import(file: &Path, folder: &Path) -> Result<Imported, Failure> {
     let text = read(file)?;
+    let begun = vcard::begun(&text);
+    let found: Vec<(String, String)> = vcard::blocks(&text)
+        .into_iter()
+        .filter_map(|block| {
+            Some(match block.contact.as_ref()?.uid.clone() {
+                Some(uid) => (uid, block.text),
+                None => {
+                    let uid = made_uid(&block);
+                    let card = vcard::with_uid(&block.text, &uid);
+                    (uid, card)
+                }
+            })
+        })
+        .collect();
+    if found.is_empty() {
+        return Err(Failure::NoContacts);
+    }
+    let imported = folder.join(IMPORTED);
+    let marks = imported.join(DELETED);
+    let mut gone = deleted_before(&marks)?;
+    let wanted_back = found.iter().all(|(uid, _)| gone.contains(&mark(uid)));
     let mut cards = String::new();
     let mut contacts = 0;
     let mut uids = HashSet::new();
-    let begun = vcard::begun(&text);
-    for block in vcard::blocks(&text) {
-        let Some(contact) = &block.contact else {
+    for (uid, card) in &found {
+        if !wanted_back && gone.contains(&mark(uid)) {
             continue;
-        };
-        contacts += 1;
-        match &contact.uid {
-            Some(uid) => {
-                push_card(&mut cards, &block.text);
-                uids.insert(uid.clone());
-            }
-            None => {
-                let uid = made_uid(&block);
-                push_card(&mut cards, &vcard::with_uid(&block.text, &uid));
-                uids.insert(uid);
-            }
         }
-    }
-    if contacts == 0 {
-        return Err(Failure::NoContacts);
+        contacts += 1;
+        push_card(&mut cards, card);
+        uids.insert(uid.clone());
     }
     let name = file.file_name().ok_or(Failure::NoContacts)?;
-    let imported = folder.join(IMPORTED);
     make_folder(&imported)?;
     let target = imported.join(name);
     // What cannot be read is not written over.
@@ -163,10 +177,112 @@ pub fn import(file: &Path, folder: &Path) -> Result<Imported, Failure> {
         }
     }
     write(&target, &cards)?;
+    if wanted_back {
+        gone.retain(|gone| !found.iter().any(|(uid, _)| mark(uid) == *gone));
+        write(&marks, &gone.concat())?;
+    }
     Ok(Imported {
         contacts,
-        left_out: begun.saturating_sub(contacts),
+        left_out: begun.saturating_sub(found.len()),
+        deleted: found.len() - contacts,
     })
+}
+
+/// The line that says the contact `uid` was deleted.
+fn mark(uid: &str) -> String {
+    format!("{:016x}\n", hash([uid]))
+}
+
+fn deleted_before(marks: &Path) -> Result<Vec<String>, Failure> {
+    match std::fs::read_to_string(marks) {
+        Ok(text) => Ok(text.lines().map(|line| format!("{line}\n")).collect()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Deletes `was`, as it was read from `folder`: its card in every file there,
+/// for the one another card hid would show in its place. Every other card
+/// stays as it is; a file without any goes.
+pub fn delete(folder: &Path, was: &Contact) -> Result<(), Failure> {
+    let shown = was.file.as_ref().ok_or(Failure::Changed)?;
+    // The shown one last: should a write fail, the contact is still there.
+    let mut files = cards(folder);
+    files.retain(|file| file != shown && was.uid.is_some());
+    files.push(shown.clone());
+    let mut rest = Vec::new();
+    let mut taken_in = false;
+    for file in files {
+        let bytes = match std::fs::read(&file) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && file == *shown => {
+                return Err(Failure::Changed);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let text = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            // Written back as it was read, or not at all.
+            Err(_) if file == *shown => return Err(Failure::Changed),
+            Err(error) => {
+                let lossy = String::from_utf8_lossy(error.as_bytes()).into_owned();
+                let mut there = vcard::parse(&lossy).into_iter();
+                if there.any(|contact| contact.uid == was.uid) {
+                    return Err(Failure::Changed);
+                }
+                continue;
+            }
+        };
+        let mut blocks = vcard::blocks(&text);
+        blocks.retain(|block| {
+            block.contact.as_ref().is_some_and(|contact| {
+                if was.uid.is_some() {
+                    contact.uid == was.uid
+                } else {
+                    (&contact.uid, &contact.name, &contact.phones)
+                        == (&None, &was.name, &was.phones)
+                }
+            })
+        });
+        if was.uid.is_none() {
+            blocks.truncate(1);
+        }
+        if blocks.is_empty() {
+            if file == *shown {
+                return Err(Failure::Changed);
+            }
+            continue;
+        }
+        let mut left = String::with_capacity(text.len());
+        let mut at = 0;
+        for block in &blocks {
+            left.push_str(&text[at..block.range.start]);
+            at = block.range.end;
+        }
+        left.push_str(&text[at..]);
+        taken_in |= file.parent() == Some(&folder.join(IMPORTED));
+        rest.push((file, left));
+    }
+    if taken_in && let Some(uid) = &was.uid {
+        let marks = folder.join(IMPORTED).join(DELETED);
+        let mut gone = deleted_before(&marks)?;
+        if !gone.contains(&mark(uid)) {
+            gone.push(mark(uid));
+            write(&marks, &gone.concat())?;
+        }
+    }
+    for (file, left) in rest {
+        if left
+            .trim_matches(['\u{feff}', '\r', '\n', ' ', '\t'])
+            .is_empty()
+        {
+            std::fs::remove_file(&file)?;
+        } else {
+            // The file itself, not a link to it.
+            write(&std::fs::canonicalize(&file)?, &left)?;
+        }
+    }
+    Ok(())
 }
 
 /// Adds `card` to `cards`, on lines of its own.
@@ -395,6 +511,7 @@ mod tests {
         let both = Imported {
             contacts: 2,
             left_out: 0,
+            deleted: 0,
         };
         assert_eq!(import(&file, &place.folder()).unwrap(), both);
         assert_eq!(import(&file, &place.folder()).unwrap(), both);
@@ -579,6 +696,60 @@ mod tests {
         };
         change(&folder, was, &draft).unwrap();
         assert_eq!(place.names(), ["Jörg Alt", "Zoë"]);
+    }
+
+    #[test]
+    fn one_contact_goes_and_the_others_stay_byte_for_byte() {
+        let place = Place::new("delete");
+        let folder = place.folder();
+        std::fs::create_dir_all(folder.join("cloud")).unwrap();
+        let file = folder.join("cloud/all.vcf");
+        let card = |name: &str, more: &str| {
+            format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{name}\r\n{more}END:VCARD\r\n")
+        };
+        let first = card("Ada", "UID:a\r\nNOTE:long\r\n  text\r\n") + "\r\n";
+        let last = card("Cleo", "X-OWN:1\r\n");
+        std::fs::write(&file, format!("{first}{}{last}", card("Bea", ""))).unwrap();
+        let contacts = Contacts::load(&folder);
+        let was = &contacts.all()[1];
+        assert_eq!(was.name, "Bea");
+        delete(&folder, was).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            first.clone() + &last
+        );
+        // Gone already.
+        assert!(matches!(delete(&folder, was), Err(Failure::Changed)));
+        delete(&folder, &contacts.all()[0]).unwrap();
+        delete(&folder, &contacts.all()[2]).unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_deleted_contact_does_not_come_back_by_itself() {
+        let place = Place::new("gone");
+        let folder = place.folder();
+        let file = place.file("alle.vcf", TWO);
+        import(&file, &folder).unwrap();
+        // Changed, it is in a file of its own and still in the one taken in.
+        let was = Contacts::load(&folder).all()[0].clone();
+        let draft = Draft {
+            name: "Jörg Neu".into(),
+            phones: was.phones.clone(),
+        };
+        change(&folder, &was, &draft).unwrap();
+        delete(&folder, &Contacts::load(&folder).all()[0]).unwrap();
+        assert_eq!(place.names(), ["Zoë"]);
+        let again = import(&file, &folder).unwrap();
+        assert_eq!((again.contacts, again.left_out, again.deleted), (1, 0, 1));
+        assert_eq!(place.names(), ["Zoë"]);
+        // Taken in alone, it is wanted.
+        let alone = &TWO[..TWO.find("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Zoë").unwrap()];
+        let alone = place.file("joerg.vcf", alone);
+        assert_eq!(import(&alone, &folder).unwrap().contacts, 1);
+        assert_eq!(place.names(), ["Jörg Müßig", "Zoë"]);
+        import(&file, &folder).unwrap();
+        assert_eq!(place.names(), ["Jörg Müßig", "Zoë"]);
     }
 
     #[test]
