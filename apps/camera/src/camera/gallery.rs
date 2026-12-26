@@ -1136,7 +1136,7 @@ fn near(rows: &[GridRow], top: usize) -> Range<usize> {
     let Some(first) = tiles.next() else {
         return 0..0;
     };
-    first.start..tiles.last().unwrap_or(first).end
+    first.start..tiles.next_back().unwrap_or(first).end
 }
 
 /// "Today", "Yesterday", "21 October", or with the year when it is not this
