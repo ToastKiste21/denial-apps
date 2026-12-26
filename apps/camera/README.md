@@ -50,8 +50,11 @@ with a WPA password, where the card shows name and password whole; the access
 point decides between WPA2 and WPA3, and one that is open where the code has a
 password is not joined. A new network is written down only once the phone is on
 it, with a private address if Settings says so for new networks. One the phone
-knows already is joined as it is kept. A join goes on when the window closes,
-with the camera already free. The camera over the lock screen reads no codes.
+knows already is joined as it is kept. If its password does not work and the
+code has another one, the code's is tried as a network of its own, kept beside
+the old one if it works: a code never changes what is kept. A join goes on when
+the window closes, with the camera already free. The camera over the lock screen
+reads no codes.
 
 The phone gives a short tap once a photo's frames are in, not while they are
 exposed, as strong as Settings has it, where Phonewave's `hapticd` runs.

@@ -46,6 +46,8 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("the password is wrong", "密码错误"),
     ("changing Wi-Fi is not allowed", "不允许更改 Wi-Fi"),
     ("the network does not answer", "网络没有响应"),
+    ("the network did not let the phone in", "网络拒绝了手机接入"),
+    ("another network was joined meanwhile", "期间已加入其他网络"),
     ("the network was not joined", "未能加入网络"),
     // The gallery.
     ("Photos", "照片"),
@@ -152,6 +154,8 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("the password is wrong", "Das Passwort ist falsch"),
     ("changing Wi-Fi is not allowed", "Das WLAN darf hier nicht geändert werden"),
     ("the network does not answer", "Das Netz antwortet nicht"),
+    ("the network did not let the phone in", "Das Netz hat das Handy nicht zugelassen"),
+    ("another network was joined meanwhile", "Inzwischen wurde ein anderes Netz verbunden"),
     ("the network was not joined", "Dem Netz konnte nicht beigetreten werden"),
     // The gallery.
     ("Photos", "Fotos"),

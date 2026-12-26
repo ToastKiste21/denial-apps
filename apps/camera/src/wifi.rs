@@ -4,12 +4,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_lite::{FutureExt, StreamExt};
-use zbus::proxy::{Builder, CacheProperties};
+use zbus::proxy::{Builder, CacheProperties, SignalStream};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Proxy};
 
@@ -39,6 +39,8 @@ const DISCONNECTED: u32 = 30;
 const PREPARE: u32 = 40;
 const ACTIVATED: u32 = 100;
 const FAILED: u32 = 120;
+/// NMDeviceStateReason: another connection takes the device.
+const NEW_ACTIVATION: u32 = 60;
 
 /// Why a network was not joined, in English.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +53,8 @@ const OTHERWISE: Refused = Refused("the network is not protected as the code say
 const WRONG_PASSWORD: Refused = Refused("the password is wrong");
 const NOT_ALLOWED: Refused = Refused("changing Wi-Fi is not allowed");
 const SILENT: Refused = Refused("the network does not answer");
+const NOT_LET_IN: Refused = Refused("the network did not let the phone in");
+const ELSEWHERE: Refused = Refused("another network was joined meanwhile");
 pub const NOT_TAKEN: Refused = Refused("the network was not joined");
 
 /// The settings of a connection to be made.
@@ -129,8 +133,8 @@ async fn join_on(
     if !manager.get_property("WirelessEnabled").await.map_err(refused)? {
         return Err(OFF);
     }
-    let device = wifi_device(bus, &manager).await?;
-    let near = access_point(bus, &device, name).await?;
+    let path = wifi_device(bus, &manager).await?;
+    let near = access_point(bus, &path, name).await?;
     let key = match &near {
         Some((_, key)) => agreed(join.key, *key).ok_or(OTHERWISE)?,
         None if join.hidden => join.key,
@@ -139,54 +143,67 @@ async fn join_on(
     let point = near.map_or_else(|| ObjectPath::from_static_str_unchecked("/").into(), |(point, _)| point);
 
     // Heard before the call, so nothing is missed.
-    let states = proxy(bus, device.as_str(), DEVICE).await?;
-    let mut states = states.receive_signal("StateChanged").await.map_err(refused)?;
+    let device = proxy(bus, path.as_str(), DEVICE).await?;
+    let mut states = device.receive_signal("StateChanged").await.map_err(refused)?;
+    let mut limit = pin!(limit);
     // A network the phone knows is joined as it is kept.
     let known = known(bus, name).await?;
-    let new = match &known {
-        Some(profile) => {
-            let _: OwnedObjectPath = manager
-                .call("ActivateConnection", &(profile, &device, &point))
-                .await
-                .map_err(refused)?;
-            None
+    let same = with_password(bus, &known, password).await;
+    if let Some(profile) = same.or(known.first()) {
+        let joined = match manager.call("ActivateConnection", &(profile, &path, &point)).await {
+            Ok(active) => outcome(&device, &mut states, &active, limit.as_mut()).await,
+            Err(error) => Err(refused(error)),
+        };
+        // The code may have a newer password than the one kept, or be of
+        // another network of that name. Which one cannot be told, so what is
+        // kept stays, and the code's is a network of its own beside it.
+        let another = same.is_none() && password.is_some();
+        if !another || !matches!(joined, Err(WRONG_PASSWORD | NOT_LET_IN)) {
+            return joined;
         }
-        None => {
-            // Written down only once it has joined: a wrong password is not.
-            let options = HashMap::from([("persist", Value::from("memory"))]);
-            let made = made(name, password, key, join.hidden, private);
-            let (profile, _, _): (OwnedObjectPath, OwnedObjectPath, HashMap<String, OwnedValue>) = manager
-                .call("AddAndActivateConnection2", &(made, &device, &point, options))
-                .await
-                .map_err(refused)?;
-            Some(profile)
-        }
-    };
+    }
+    // Written down only once it has joined: a wrong password is not.
+    let options = HashMap::from([("persist", Value::from("memory"))]);
+    let made = made(name, password, key, join.hidden, private);
+    let (profile, active, _): (OwnedObjectPath, OwnedObjectPath, HashMap<String, OwnedValue>) = manager
+        .call("AddAndActivateConnection2", &(made, &path, &point, options))
+        .await
+        .map_err(refused)?;
+    let joined = outcome(&device, &mut states, &active, limit).await;
+    let profile = proxy(bus, profile.as_str(), PROFILE).await?;
+    if joined.is_ok() {
+        let _: () = profile.call("Save", &()).await.map_err(refused)?;
+    } else {
+        let _: Result<(), _> = profile.call("Delete", &()).await;
+    }
+    joined
+}
+
+/// What comes of the connection `active` that `device` was just asked for.
+async fn outcome(
+    device: &Proxy<'_>,
+    states: &mut SignalStream<'_>,
+    active: &OwnedObjectPath,
+    mut limit: Pin<&mut impl Future<Output = ()>>,
+) -> Result<(), Refused> {
     let mut started = false;
-    let mut limit = pin!(limit);
-    let joined = loop {
+    loop {
         let over = async {
             limit.as_mut().await;
             None
         };
         let Some(change) = states.next().or(over).await else {
-            break Err(SILENT);
+            return Err(SILENT);
         };
         if let Ok((state, _, why)) = change.body().deserialize::<(u32, u32, u32)>()
             && let Some(joined) = judge(&mut started, state, why)
         {
-            break joined;
-        }
-    };
-    if let Some(profile) = new {
-        let profile = proxy(bus, profile.as_str(), PROFILE).await?;
-        if joined.is_ok() {
-            let _: () = profile.call("Save", &()).await.map_err(refused)?;
-        } else {
-            let _: Result<(), _> = profile.call("Delete", &()).await;
+            joined?;
+            // NetworkManager may have gone to another network meanwhile.
+            let on: OwnedObjectPath = device.get_property("ActiveConnection").await.map_err(refused)?;
+            return if on == *active { Ok(()) } else { Err(ELSEWHERE) };
         }
     }
-    joined
 }
 
 async fn proxy<'a>(bus: &Connection, path: &'a str, interface: &'static str) -> Result<Proxy<'a>, Refused> {
@@ -271,10 +288,11 @@ fn agreed(said: Key, there: Key) -> Option<Key> {
     }
 }
 
-/// The connection kept for the network `name`, if there is one.
-async fn known(bus: &Connection, name: &str) -> Result<Option<OwnedObjectPath>, Refused> {
+/// The connections kept for networks called `name`.
+async fn known(bus: &Connection, name: &str) -> Result<Vec<OwnedObjectPath>, Refused> {
     let profiles = proxy(bus, PROFILES_PATH, PROFILES).await?;
     let paths: Vec<OwnedObjectPath> = profiles.call("ListConnections", &()).await.map_err(refused)?;
+    let mut known = Vec::new();
     for path in paths {
         let profile = proxy(bus, path.as_str(), PROFILE).await?;
         let kept: zbus::Result<HashMap<String, HashMap<String, OwnedValue>>> = profile.call("GetSettings", &()).await;
@@ -287,10 +305,31 @@ async fn known(bus: &Connection, name: &str) -> Result<Option<OwnedObjectPath>, 
         let mode = wireless.and_then(|wireless| String::try_from(wireless.get("mode")?.clone()).ok());
         // The phone's own hotspot may have the same name.
         if ssid.as_deref() == Some(name.as_bytes()) && mode.is_none_or(|mode| mode == "infrastructure") {
-            return Ok(Some(path));
+            known.push(path);
         }
     }
-    Ok(None)
+    Ok(known)
+}
+
+/// The one of these connections that is kept with `password`.
+async fn with_password<'a>(
+    bus: &Connection,
+    known: &'a [OwnedObjectPath],
+    password: Option<&str>,
+) -> Option<&'a OwnedObjectPath> {
+    const SECURITY: &str = "802-11-wireless-security";
+    let password = password?;
+    for path in known {
+        let profile = proxy(bus, path.as_str(), PROFILE).await.ok()?;
+        // One whose secrets are not told is not known to be the same.
+        let kept: zbus::Result<HashMap<String, HashMap<String, OwnedValue>>> =
+            profile.call("GetSecrets", &(SECURITY,)).await;
+        let psk = kept.ok().and_then(|kept| String::try_from(kept.get(SECURITY)?.get("psk")?.clone()).ok());
+        if psk.as_deref() == Some(password) {
+            return Some(path);
+        }
+    }
+    None
 }
 
 /// The settings of a new connection, as Settings makes them; NetworkManager
@@ -329,12 +368,17 @@ fn made(name: &str, password: Option<&str>, key: Key, hidden: bool, private: boo
 
 /// What one state change of the device says about the join, None while it
 /// goes on. A device on another network first leaves that; the join has
-/// started only once the device prepares.
+/// started only once the device prepares, and not yet if it leaves another
+/// one after that: NetworkManager may have been quicker to pick one itself.
 fn judge(started: &mut bool, state: u32, why: u32) -> Option<Result<(), Refused>> {
     *started |= (PREPARE..=ACTIVATED).contains(&state);
     match state {
         ACTIVATED => Some(Ok(())),
         FAILED => Some(Err(reason(why))),
+        DISCONNECTED if why == NEW_ACTIVATION => {
+            *started = false;
+            None
+        }
         DISCONNECTED if *started => Some(Err(reason(why))),
         _ => None,
     }
@@ -345,6 +389,8 @@ fn reason(why: u32) -> Refused {
     match why {
         // No secrets, or the access point broke it off.
         7 | 8 => WRONG_PASSWORD,
+        // wpa_supplicant failed or timed out, as it may with a password too.
+        10 | 11 => NOT_LET_IN,
         53 => OUT_OF_RANGE,
         _ => NOT_TAKEN,
     }
@@ -401,6 +447,7 @@ mod tests {
     const POINT: &str = "/org/freedesktop/NetworkManager/AccessPoint/1";
     const NEW: &str = "/org/freedesktop/NetworkManager/Settings/9";
     const HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
+    const SECOND: &str = "/org/freedesktop/NetworkManager/Settings/2";
 
     type Kept = HashMap<String, HashMap<String, OwnedValue>>;
 
@@ -409,27 +456,47 @@ mod tests {
     struct Asked {
         calls: Vec<String>,
         made: Kept,
+        /// How joining with what is kept fails, and with a new connection.
+        stale: Option<u32>,
         fails: Option<u32>,
+        /// Where the phone is once something was joined.
+        on: Option<&'static str>,
+        /// The phone goes elsewhere whatever is asked.
+        away: bool,
     }
     type Log = Arc<Mutex<Asked>>;
 
     struct Manager(Log, bool);
-    struct Radio;
+    struct Radio(Log);
     struct Wireless;
     struct Point;
     struct Profiles;
-    struct Profile(Log, &'static str);
+    /// What a connection is called and its password. It can only be saved and
+    /// deleted: a change of one would fail.
+    struct Profile(Log, &'static str, Option<&'static str>);
 
     fn path(path: &'static str) -> OwnedObjectPath {
         ObjectPath::from_static_str_unchecked(path).into()
     }
 
-    async fn joins(log: &Log, bus: &Connection) {
-        let last = log.lock().unwrap().fails.map_or((ACTIVATED, 0), |why| (FAILED, why));
+    /// Leaves the network the phone is on, and then joins as `active`, or not.
+    async fn joins(log: &Log, bus: &Connection, active: &'static str, fails: Option<u32>) -> OwnedObjectPath {
+        {
+            let mut log = log.lock().unwrap();
+            log.on = Some(if log.away { "/elsewhere" } else { active });
+        }
+        let last = fails.map_or((ACTIVATED, 0), |why| (FAILED, why));
         let radio = SignalEmitter::new(bus, RADIO).unwrap();
-        for (state, why) in [(110, 60), (DISCONNECTED, 60), (PREPARE, 0), last] {
+        for (state, why) in [
+            (PREPARE, 0),
+            (110, NEW_ACTIVATION),
+            (DISCONNECTED, NEW_ACTIVATION),
+            (PREPARE, 0),
+            last,
+        ] {
             Radio::state_changed(&radio, state, 0, why).await.unwrap();
         }
+        path(active)
     }
 
     #[interface(name = "org.freedesktop.NetworkManager")]
@@ -449,8 +516,8 @@ mod tests {
             #[zbus(connection)] bus: &Connection,
         ) -> OwnedObjectPath {
             self.0.lock().unwrap().calls.push(format!("activate {}", profile.as_str()));
-            joins(&self.0, bus).await;
-            path("/")
+            let stale = self.0.lock().unwrap().stale;
+            joins(&self.0, bus, "/active/kept", stale).await
         }
         async fn add_and_activate_connection2(
             &self,
@@ -466,8 +533,8 @@ mod tests {
                 log.calls.push(format!("add at {} in {persist}", point.as_str()));
                 log.made = made;
             }
-            joins(&self.0, bus).await;
-            (path(NEW), path("/"), HashMap::new())
+            let fails = self.0.lock().unwrap().fails;
+            (path(NEW), joins(&self.0, bus, "/active/new", fails).await, HashMap::new())
         }
     }
 
@@ -476,6 +543,10 @@ mod tests {
         #[zbus(property)]
         fn device_type(&self) -> u32 {
             WIFI
+        }
+        #[zbus(property)]
+        fn active_connection(&self) -> OwnedObjectPath {
+            path(self.0.lock().unwrap().on.unwrap_or("/"))
         }
         #[zbus(signal)]
         async fn state_changed(radio: &SignalEmitter<'_>, new: u32, old: u32, why: u32) -> zbus::Result<()>;
@@ -516,7 +587,7 @@ mod tests {
     #[interface(name = "org.freedesktop.NetworkManager.Settings")]
     impl Profiles {
         fn list_connections(&self) -> Vec<OwnedObjectPath> {
-            vec![path(HOME)]
+            vec![path(HOME), path(SECOND)]
         }
     }
 
@@ -525,6 +596,11 @@ mod tests {
         fn get_settings(&self) -> HashMap<String, HashMap<String, Value<'static>>> {
             let ssid = Value::from(self.1.as_bytes().to_vec());
             HashMap::from([("802-11-wireless".into(), HashMap::from([("ssid".into(), ssid)]))])
+        }
+        fn get_secrets(&self, section: &str) -> zbus::fdo::Result<HashMap<String, HashMap<String, Value<'static>>>> {
+            let psk = self.2.ok_or_else(|| zbus::fdo::Error::AccessDenied("no".into()))?;
+            let secrets = HashMap::from([("psk".into(), Value::from(psk))]);
+            Ok(HashMap::from([(section.into(), secrets)]))
         }
         fn save(&self) {
             self.0.lock().unwrap().calls.push("save".into());
@@ -536,8 +612,22 @@ mod tests {
 
     /// Joins `name` with a NetworkManager that keeps a network `kept`.
     fn joined(name: &str, kept: &'static str, on: bool, fails: Option<u32>) -> (Result<(), Refused>, Asked) {
-        let log = Log::default();
-        log.lock().unwrap().fails = fails;
+        let asked = Asked {
+            fails,
+            ..Default::default()
+        };
+        joined_with(name, on, asked, [(kept, Some("old word")), ("Second", Some("old word"))])
+    }
+
+    /// Joins `name` with a NetworkManager that keeps these networks with
+    /// their passwords.
+    fn joined_with(
+        name: &str,
+        on: bool,
+        asked: Asked,
+        [first, second]: [(&'static str, Option<&'static str>); 2],
+    ) -> (Result<(), Refused>, Asked) {
+        let log = Arc::new(Mutex::new(asked));
         let result = block_on(async {
             let (server, client) = UnixStream::pair().unwrap();
             let server = zbus::connection::Builder::async_io_unix_stream(server)
@@ -545,12 +635,13 @@ mod tests {
                 .unwrap()
                 .p2p()
                 .serve_at(ROOT, Manager(log.clone(), on))
-                .and_then(|bus| bus.serve_at(RADIO, Radio))
+                .and_then(|bus| bus.serve_at(RADIO, Radio(log.clone())))
                 .and_then(|bus| bus.serve_at(RADIO, Wireless))
                 .and_then(|bus| bus.serve_at(POINT, Point))
                 .and_then(|bus| bus.serve_at(PROFILES_PATH, Profiles))
-                .and_then(|bus| bus.serve_at(HOME, Profile(log.clone(), kept)))
-                .and_then(|bus| bus.serve_at(NEW, Profile(log.clone(), "")))
+                .and_then(|bus| bus.serve_at(HOME, Profile(log.clone(), first.0, first.1)))
+                .and_then(|bus| bus.serve_at(SECOND, Profile(log.clone(), second.0, second.1)))
+                .and_then(|bus| bus.serve_at(NEW, Profile(log.clone(), "", None)))
                 .unwrap()
                 .build();
             let client = zbus::connection::Builder::async_io_unix_stream(client).p2p().build();
@@ -588,11 +679,66 @@ mod tests {
 
     #[test]
     fn a_network_already_kept_stays_as_it_is() {
-        for fails in [None, Some(7)] {
-            let (result, asked) = joined("Guests", "Guests", true, fails);
-            assert_eq!(result.is_ok(), fails.is_none());
+        // Also where its password is none of the code's.
+        let (result, asked) = joined("Guests", "Guests", true, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(asked.calls, [format!("activate {HOME}")]);
+        // The code's would be no other; nor is one tried where it is not the
+        // password that keeps the phone out.
+        for (kept, why, said) in [
+            (Some("long word"), 7, WRONG_PASSWORD),
+            (Some("old word"), 53, OUT_OF_RANGE),
+            (Some("old word"), 39, NOT_TAKEN),
+        ] {
+            let stale = Asked {
+                stale: Some(why),
+                ..Default::default()
+            };
+            let (result, asked) = joined_with("Guests", true, stale, [("Guests", kept), ("Second", None)]);
+            assert_eq!(result, Err(said));
             assert_eq!(asked.calls, [format!("activate {HOME}")]);
         }
+    }
+
+    #[test]
+    fn a_code_with_another_password_leaves_the_one_kept_alone() {
+        for (kept, stale) in [(Some("old word"), 7), (Some("old word"), 11), (None, 8)] {
+            for fails in [None, Some(7)] {
+                let asked = Asked {
+                    stale: Some(stale),
+                    fails,
+                    ..Default::default()
+                };
+                let (result, asked) = joined_with("Guests", true, asked, [("Guests", kept), ("Second", None)]);
+                assert_eq!(result, fails.map_or(Ok(()), |_| Err(WRONG_PASSWORD)));
+                let end = if fails.is_none() { "save" } else { "delete" };
+                assert_eq!(
+                    asked.calls,
+                    [format!("activate {HOME}"), format!("add at {POINT} in memory"), end.into()]
+                );
+                let psk = &asked.made["802-11-wireless-security"]["psk"];
+                assert_eq!(String::try_from(psk.clone()).unwrap(), "long word");
+            }
+        }
+    }
+
+    #[test]
+    fn of_two_networks_of_a_name_the_one_with_the_password_is_joined() {
+        let kept = [("Guests", Some("old word")), ("Guests", Some("long word"))];
+        let (result, asked) = joined_with("Guests", true, Asked::default(), kept);
+        assert_eq!(result, Ok(()));
+        assert_eq!(asked.calls, [format!("activate {SECOND}")]);
+    }
+
+    #[test]
+    fn a_new_network_is_not_kept_for_another_one_that_was_joined() {
+        let away = Asked {
+            away: true,
+            ..Default::default()
+        };
+        let (result, asked) = joined_with("Guests", true, away, [("Home", None), ("Second", None)]);
+        assert_eq!(result, Err(ELSEWHERE));
+        assert_eq!(asked.calls.last().unwrap(), "delete");
     }
 
     #[test]
@@ -653,7 +799,8 @@ mod tests {
             crate::words::GERMAN_ONE,
             || {
                 for Refused(why) in [
-                    NO_MANAGER, OFF, OUT_OF_RANGE, OTHERWISE, WRONG_PASSWORD, NOT_ALLOWED, SILENT, NOT_TAKEN,
+                    NO_MANAGER, OFF, OUT_OF_RANGE, OTHERWISE, WRONG_PASSWORD, NOT_ALLOWED, SILENT, NOT_LET_IN,
+                    ELSEWHERE, NOT_TAKEN,
                 ] {
                     assert_ne!(denial_look::words::tr(why), why);
                 }
