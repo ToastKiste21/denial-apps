@@ -202,6 +202,11 @@ mod tests {
         let dir = scratch("stay");
         let trash = dir.join("Trash");
         assert!(put_in(&trash, &dir.join("gone.jpg")).is_err());
+        // Nothing fits into itself: the Trash forgets that it was asked.
+        assert!(put_in(&trash, &dir).is_err());
+        assert!(dir.is_dir());
+        assert_eq!(fs::read_dir(trash.join("info")).unwrap().count(), 0);
+        fs::remove_dir_all(&trash).unwrap();
         // The Trash cannot be made here: the file must not be deleted.
         fs::write(&trash, b"in the way").unwrap();
         let photo = dir.join("a.jpg");
