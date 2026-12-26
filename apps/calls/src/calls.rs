@@ -1278,6 +1278,8 @@ impl Calls {
     pub fn show_number(&mut self, number: String, window: &mut Window, cx: &mut Context<Self>) {
         self.typed = keypad::keyable(&number);
         self.open(Screen::Keypad, window, cx);
+        // The keypad may be on screen already.
+        cx.notify();
     }
 
     /// What the search bar holds, when it holds anything.
