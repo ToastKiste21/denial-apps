@@ -134,6 +134,7 @@ impl Settings {
         let enabled = state.data_enabled;
         let waiting = state.retry_at - clock::seconds_now();
         let data_detail: Option<SharedString> = match (enabled, state.data) {
+            _ if off_abroad(state) => Some(tr(OFF_ABROAD).into()),
             (false, _) => None,
             (true, Data::Connected) => Some(tr("Connected").into()),
             (true, Data::Connecting) if state.retry_at > 0 => Some(
@@ -422,7 +423,13 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 view.mobile.busy = None;
                 if let Err(refusal) = done {
-                    view.note(fill(step.failed, &[("why", &say(said(&refusal)))]), cx);
+                    view.note(
+                        fill(
+                            step.failed,
+                            &[("why", &reason(&refusal, view.mobile.state.roaming))],
+                        ),
+                        cx,
+                    );
                 }
                 cx.notify();
             });
@@ -523,7 +530,13 @@ impl Settings {
                     } else {
                         "Could not turn mobile data off: {why}"
                     };
-                    view.note(fill(failed, &[("why", &say(said(&refusal)))]), cx);
+                    view.note(
+                        fill(
+                            failed,
+                            &[("why", &reason(&refusal, view.mobile.state.roaming))],
+                        ),
+                        cx,
+                    );
                 });
             }
         })
@@ -547,7 +560,7 @@ impl Settings {
                     view.note(
                         fill(
                             "Could not change the SIM: {why}",
-                            &[("why", &say(said(&refusal)))],
+                            &[("why", &reason(&refusal, view.mobile.state.roaming))],
                         ),
                         cx,
                     );
@@ -570,7 +583,10 @@ impl Settings {
                 Ok(()) => {}
                 Err(Refusal::WrongPin) => view.ask_pin(Some("Wrong PIN"), window, cx),
                 Err(refusal) => view.note(
-                    fill("Could not unlock: {why}", &[("why", &say(said(&refusal)))]),
+                    fill(
+                        "Could not unlock: {why}",
+                        &[("why", &reason(&refusal, view.mobile.state.roaming))],
+                    ),
                     cx,
                 ),
             });
@@ -597,12 +613,55 @@ pub(super) enum Info {
     Detail(&'static str, String),
 }
 
-/// What a refusal says in a note.
-fn said(refusal: &Refusal) -> &str {
-    match refusal {
-        Refusal::WrongPin => "wrong PIN",
-        Refusal::Other(said) => said,
+const OFF_ABROAD: &str = "Off abroad, so that no costs arise";
+
+/// Whether mobile data is off because the phone is on a foreign network,
+/// where dmail starts none, whatever the switch says.
+fn off_abroad(state: &mobile::State) -> bool {
+    state.modem == Modem::Registered
+        && state.roaming
+        && matches!(state.data, Data::Off | Data::Failed)
+}
+
+/// dmail's own reasons, each in the tables of words.
+const REASONS: &[&str] = &[
+    "no modem in this boot",
+    "the modem failed",
+    "the radio is off",
+    "the radio is not cleared for use",
+    "radio clearance expired",
+    "radio power not confirmed",
+    "call in progress",
+    NO_HOME_DATA,
+    "the SIM is not locked",
+    "the SIM does not ask for its PIN now",
+    "the SIM did not answer the PIN entry",
+    "the SIM has not answered clearly since the last PIN",
+    "the SIM's tries left cannot be read",
+    "PUK cannot be entered on this phone",
+];
+const NO_HOME_DATA: &str = "no home-network data path";
+
+/// Why dmail said no, for a note in the app's language; what dmail has no
+/// known words for comes with them, for whoever helps.
+fn reason(refusal: &Refusal, roaming: bool) -> String {
+    let said = match refusal {
+        Refusal::WrongPin => return tr("wrong PIN").to_owned(),
+        Refusal::Other(said) => said.as_str(),
+    };
+    if said == NO_HOME_DATA && roaming {
+        return tr("it stays off abroad, so that no costs arise").to_owned();
     }
+    if let Some(known) = REASONS.iter().find(|reason| **reason == said) {
+        return tr(known).to_owned();
+    }
+    if let Some(why) = said.strip_prefix("the SIM refused the PIN entry: ") {
+        return fill("the SIM refused the PIN entry ({why})", &[("why", why)]);
+    }
+    if let Some(why) = said.strip_prefix("radio stays off, ") {
+        return fill("the radio stays off ({why})", &[("why", why)]);
+    }
+    fill("unknown error ({why})", &[("why", said)])
 }
 
 fn slot_name(slot: u8) -> &'static str {
@@ -626,4 +685,76 @@ fn network_line(state: &mobile::State) -> String {
         line.push(tr("Roaming").to_owned());
     }
     line.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn other(said: &str) -> Refusal {
+        Refusal::Other(said.to_owned())
+    }
+
+    #[test]
+    fn data_abroad_says_why_it_is_off() {
+        let mut state = mobile::State {
+            modem: Modem::Registered,
+            roaming: true,
+            data: Data::Off,
+            ..Default::default()
+        };
+        // With the switch on or off.
+        for enabled in [true, false] {
+            state.data_enabled = enabled;
+            assert!(off_abroad(&state));
+        }
+        // A dmail that connects abroad has nothing to explain.
+        state.data = Data::Connected;
+        assert!(!off_abroad(&state));
+        (state.data, state.roaming) = (Data::Off, false);
+        assert!(!off_abroad(&state));
+    }
+
+    #[test]
+    fn refusals_are_said_in_german() {
+        denial_look::words::in_german(
+            "settings::cellular::tests::refusals_are_said_in_german",
+            crate::words::GERMAN,
+            crate::words::GERMAN_ONE,
+            || {
+                for said in REASONS {
+                    assert_ne!(reason(&other(said), false), *said);
+                }
+                assert_eq!(reason(&Refusal::WrongPin, false), "falsche PIN");
+                assert_eq!(
+                    reason(&other(NO_HOME_DATA), true),
+                    "im Ausland bleiben sie aus, damit keine Kosten entstehen"
+                );
+                assert_eq!(
+                    reason(
+                        &other("the SIM refused the PIN entry: +CME ERROR: 14"),
+                        false
+                    ),
+                    "die SIM hat die PIN abgelehnt (+CME ERROR: 14)"
+                );
+                assert_eq!(reason(&other("EIO"), false), "unbekannter Fehler (EIO)");
+            },
+        );
+    }
+
+    #[test]
+    fn every_reason_is_in_both_tables() {
+        let made = [
+            OFF_ABROAD,
+            "it stays off abroad, so that no costs arise",
+            "the SIM refused the PIN entry ({why})",
+            "the radio stays off ({why})",
+            "unknown error ({why})",
+        ];
+        for said in REASONS.iter().chain(&made) {
+            for table in [crate::words::GERMAN, crate::words::CHINESE] {
+                assert!(table.iter().any(|(each, _)| each == said), "{said:?}");
+            }
+        }
+    }
 }

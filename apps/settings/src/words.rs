@@ -985,6 +985,49 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Could not change the SIM: {why}", "无法更改 SIM 卡：{why}"),
     ("Wrong PIN", "PIN 码错误"),
     ("wrong PIN", "PIN 码错误"),
+    (
+        "Off abroad, so that no costs arise",
+        "在国外已关闭，以免产生费用",
+    ),
+    (
+        "it stays off abroad, so that no costs arise",
+        "在国外保持关闭，以免产生费用",
+    ),
+    ("no modem in this boot", "本次启动没有调制解调器"),
+    ("the modem failed", "调制解调器出现故障"),
+    ("the radio is off", "无线通信已关闭"),
+    ("the radio is not cleared for use", "无线通信尚未获准使用"),
+    ("radio clearance expired", "无线通信的使用许可已过期"),
+    ("radio power not confirmed", "无线通信未确认开启"),
+    ("call in progress", "正在通话"),
+    ("no home-network data path", "没有可用的本地网络数据通道"),
+    ("the SIM is not locked", "SIM 卡未锁定"),
+    (
+        "the SIM does not ask for its PIN now",
+        "SIM 卡现在不需要 PIN 码",
+    ),
+    (
+        "the SIM did not answer the PIN entry",
+        "输入 PIN 码后 SIM 卡没有响应",
+    ),
+    (
+        "the SIM has not answered clearly since the last PIN",
+        "自上次输入 PIN 码后，SIM 卡没有给出明确响应",
+    ),
+    (
+        "the SIM's tries left cannot be read",
+        "无法读取 SIM 卡的剩余尝试次数",
+    ),
+    (
+        "PUK cannot be entered on this phone",
+        "无法在此手机上输入 PUK 码",
+    ),
+    (
+        "the SIM refused the PIN entry ({why})",
+        "SIM 卡拒绝了 PIN 码（{why}）",
+    ),
+    ("the radio stays off ({why})", "无线通信保持关闭（{why}）"),
+    ("unknown error ({why})", "未知错误（{why}）"),
     ("Could not unlock: {why}", "无法解锁：{why}"),
     (
         "1 try left before the SIM blocks",
@@ -3256,6 +3299,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Region", "Region"),
     ("Country or region", "Land oder Region"),
     ("Search countries", "Land suchen"),
+    ("Search cities and countries", "Stadt oder Land suchen"),
     (
         "Could not change the country: {why}",
         "Land konnte nicht geändert werden: {why}",
@@ -3299,7 +3343,6 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Fingerprint {number}", "Fingerabdruck {number}"),
     ("Add a fingerprint", "Fingerabdruck hinzufügen"),
     (
-    ("Search cities and countries", "Stadt oder Land suchen"),
         "A name to tell it from the others",
         "Ein Name zur Unterscheidung",
     ),
@@ -3875,6 +3918,67 @@ pub static GERMAN: &[(&str, &str)] = &[
     ),
     ("Wrong PIN", "Falsche PIN"),
     ("wrong PIN", "falsche PIN"),
+    (
+        "Off abroad, so that no costs arise",
+        "Im Ausland aus, damit keine Kosten entstehen",
+    ),
+    (
+        "it stays off abroad, so that no costs arise",
+        "im Ausland bleiben sie aus, damit keine Kosten entstehen",
+    ),
+    (
+        "no modem in this boot",
+        "das Modem ist seit dem Start nicht da",
+    ),
+    ("the modem failed", "das Modem ist ausgefallen"),
+    ("the radio is off", "der Mobilfunk ist aus"),
+    (
+        "the radio is not cleared for use",
+        "der Mobilfunk ist noch nicht freigegeben",
+    ),
+    (
+        "radio clearance expired",
+        "die Freigabe für den Mobilfunk ist abgelaufen",
+    ),
+    (
+        "radio power not confirmed",
+        "der Mobilfunk ist nicht sicher angegangen",
+    ),
+    ("call in progress", "gerade läuft ein Anruf"),
+    (
+        "no home-network data path",
+        "keine Datenverbindung im Heimnetz möglich",
+    ),
+    ("the SIM is not locked", "die SIM ist nicht gesperrt"),
+    (
+        "the SIM does not ask for its PIN now",
+        "die SIM fragt gerade nicht nach der PIN",
+    ),
+    (
+        "the SIM did not answer the PIN entry",
+        "die SIM hat auf die PIN nicht geantwortet",
+    ),
+    (
+        "the SIM has not answered clearly since the last PIN",
+        "die SIM hat seit der letzten PIN nicht eindeutig geantwortet",
+    ),
+    (
+        "the SIM's tries left cannot be read",
+        "wie viele Versuche die SIM noch zulässt, ist nicht lesbar",
+    ),
+    (
+        "PUK cannot be entered on this phone",
+        "die PUK lässt sich auf diesem Handy nicht eingeben",
+    ),
+    (
+        "the SIM refused the PIN entry ({why})",
+        "die SIM hat die PIN abgelehnt ({why})",
+    ),
+    (
+        "the radio stays off ({why})",
+        "der Mobilfunk bleibt aus ({why})",
+    ),
+    ("unknown error ({why})", "unbekannter Fehler ({why})"),
     (
         "Could not unlock: {why}",
         "Entsperren fehlgeschlagen: {why}",
