@@ -213,6 +213,18 @@ const WORDS: &[(&str, &str)] = &[
         "you",
         "konto, profil, profilbild, avatar, benutzer, account, user",
     ),
+    (
+        "accessibility",
+        "barrierefrei, barrierefreiheit, eingabehilfe, bedienungshilfe, a11y",
+    ),
+    (
+        "accessibility.motion",
+        "animationen aus, weniger bewegung, schwindel, übelkeit, animations off, motion sickness",
+    ),
+    (
+        "accessibility.hints",
+        "hinweise länger, meldungen länger, lautstärkeleiste, verschwindet zu schnell, longer notices, toast",
+    ),
     ("style", "design, theme, thema, aussehen, farbschema, look"),
     (
         "style.wallpaper",
@@ -1130,6 +1142,8 @@ mod tests {
     const TYPED: &[(&str, &str)] = &[
         ("Dunkelmodus", "Appearance"),
         ("dark mode", "Appearance"),
+        ("Animationen aus", "accessibility.motion"),
+        ("Barrierefreiheit", "accessibility"),
         ("Schriftgröße", "App size"),
         ("schriftgroesse", "App size"),
         ("Schrift größer", "App size"),

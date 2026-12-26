@@ -1482,8 +1482,16 @@ pub static GROUPS: &[Group] = &[
                 id: "accessibility",
                 title: "Accessibility",
                 icon: Icon::Accessibility,
-                summary: "Motion, text, contrast",
-                content: Content::Hidden(&[
+                summary: "Less motion, longer notices",
+                content: Content::Settings(&[
+                    lead(&[
+                        item("accessibility.motion", "Reduce motion", Kind::Toggle(false))
+                            .detail("Screens change without moving")
+                            .denial("accessibility.reduceMotion"),
+                        item("accessibility.hints", "Show notices longer", Kind::Toggle(false))
+                            .detail("Short notices and the volume bar stay more than twice as long")
+                            .denial("accessibility.longerHints"),
+                    ]),
                     section(
                         "Seeing",
                         &[
@@ -1495,19 +1503,17 @@ pub static GROUPS: &[Group] = &[
                             )
                             .detail("Islands get less see-through"),
                         ],
-                    ),
+                    )
+                    .pending(),
                     section(
-                        "Motion",
-                        &[
-                            item("accessibility.motion", "Reduce motion", Kind::Toggle(false))
-                                .detail("Screens change without moving"),
-                            item(
-                                "accessibility.hold",
-                                "Touch and hold delay",
-                                Kind::Segmented(&["Short", "Medium", "Long"], 0),
-                            ),
-                        ],
-                    ),
+                        "Touch",
+                        &[item(
+                            "accessibility.hold",
+                            "Touch and hold delay",
+                            Kind::Segmented(&["Short", "Medium", "Long"], 0),
+                        )],
+                    )
+                    .pending(),
                 ]),
             },
             Page {
@@ -1949,6 +1955,25 @@ mod tests {
         }
         assert_eq!(kept("notifications.sound", "Silent"), "none");
         assert_eq!(kept("notifications.quietFrom", "22:00"), "22:00");
+    }
+
+    #[test]
+    fn help_with_motion_and_notices_is_on_the_phone() {
+        assert!(page("accessibility").is_some());
+        for (key, path) in [
+            ("accessibility.motion", "accessibility.reduceMotion"),
+            ("accessibility.hints", "accessibility.longerHints"),
+        ] {
+            let item = find(key).unwrap_or_else(|| panic!("{key}"));
+            assert!(
+                matches!(item.source, Source::Denial(kept) if kept == path),
+                "{key}"
+            );
+            // Off until someone wants it.
+            assert!(matches!(item.kind, Kind::Toggle(false)), "{key}");
+        }
+        // What does nothing yet does not show.
+        assert!(find("accessibility.bold").is_none());
     }
 
     #[test]

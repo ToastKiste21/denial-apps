@@ -2485,8 +2485,14 @@ pub static CHINESE: &[(&str, &str)] = &[
         "屏幕没有设置 PIN 码，因此只用于 SIM 卡 PIN 码。键盘每次都以新的顺序显示数字。这样更难被偷看，但盲打会变慢",
     ),
     // Accessibility.
+    ("Less motion, longer notices", "减少动态效果，延长提示显示"),
+    ("Show notices longer", "延长提示显示时间"),
+    (
+        "Short notices and the volume bar stay more than twice as long",
+        "简短提示和音量条的显示时间延长一倍以上",
+    ),
+    ("Touch", "触摸"),
     ("Accessibility", "无障碍"),
-    ("Motion, text, contrast", "动态效果、文字、对比度"),
     ("Seeing", "视觉"),
     ("Bold text", "粗体文字"),
     ("Higher contrast", "高对比度"),
@@ -6024,8 +6030,17 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Der Bildschirm hat keine PIN, das gilt also nur für die SIM-PIN. Dort stehen die Ziffern jedes Mal an anderer Stelle. So kann man die PIN schwerer abschauen, aber blind tippen geht langsamer",
     ),
     // Accessibility.
+    (
+        "Less motion, longer notices",
+        "Weniger Bewegung, längere Hinweise",
+    ),
+    ("Show notices longer", "Hinweise länger zeigen"),
+    (
+        "Short notices and the volume bar stay more than twice as long",
+        "Kurze Hinweise und die Lautstärkeleiste bleiben mehr als doppelt so lange",
+    ),
+    ("Touch", "Berührung"),
     ("Accessibility", "Bedienungshilfen"),
-    ("Motion, text, contrast", "Bewegung, Text, Kontrast"),
     ("Seeing", "Sehen"),
     ("Bold text", "Fetter Text"),
     ("Higher contrast", "Mehr Kontrast"),
