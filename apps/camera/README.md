@@ -44,6 +44,10 @@ address has a button that opens it, if it is a plain `http` or `https` one. Text
 and addresses can be copied, and so can the password, which `wl-copy` marks as
 one, so that Denial keeps it out of the clipboard history.
 
+Under the name `read-wifi-code` the program has no window: it reads a Wi-Fi code
+for Denial's shell, which shows the picture, and joins the network when told to
+(`src/reader.rs`). The password stays with it.
+
 Connect joins the network after a question, over NetworkManager with the calls
 Settings makes (`src/wifi.rs`). It is offered for open networks and for those
 with a WPA password, where the card shows name and password whole; the access

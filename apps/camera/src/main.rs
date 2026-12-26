@@ -7,6 +7,7 @@ mod film;
 mod flash;
 mod library;
 mod qr;
+mod reader;
 mod turn;
 mod wifi;
 mod words;
@@ -24,6 +25,8 @@ const APP_ID: &str = "org.denialwm.Camera";
 /// makes room there, and which knows only the photos it took itself.
 const LOCKED_APP_ID: &str = "org.denialwm.Camera.Locked";
 const LOCKED: &str = "--locked";
+/// The program under this name reads a Wi-Fi code for another; see `reader`.
+const READER: &str = "read-wifi-code";
 
 fn main() {
     let locked = std::env::args().nth(1).as_deref() == Some(LOCKED);
@@ -31,6 +34,10 @@ fn main() {
     denial_look::words::register_german(words::GERMAN, words::GERMAN_ONE);
     // The window's title is said before anything has a look.
     denial_look::words::load();
+    let called = std::env::args_os().next().unwrap_or_default();
+    if std::path::Path::new(&called).file_name() == Some(READER.as_ref()) {
+        return reader::run();
+    }
     let (commands, inbox) = engine::commands();
     // One preview frame waits at most; the camera drops frames the window
     // has no time for.
