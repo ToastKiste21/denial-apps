@@ -22,7 +22,7 @@ use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, flo
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, HitboxBehavior, KeyDownEvent, ListState,
-    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
+    ObjectFit, PinchEvent, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
     canvas, div, img, prelude::*, px, radians, relative,
 };
 
@@ -64,6 +64,10 @@ const ZOOM: f32 = 38.0;
 const ZOOM_TINT: f32 = 0.35;
 /// The crops each way's own camera offers.
 const ZOOMS: [f32; 2] = [1.0, 2.0];
+/// Two fingers crop any camera up to this far; more shows only blur.
+const ZOOM_MOST: f32 = 6.0;
+/// braun hears of a crop that keeps changing this often.
+const ZOOM_EVERY: Duration = Duration::from_millis(66);
 /// The timer's choices, seconds; 0 is off.
 const TIMERS: [u32; 3] = [0, 3, 10];
 /// The last photo grows from this part of its size when a photo is saved.
@@ -146,6 +150,57 @@ impl Notice {
     }
 }
 
+/// The crop of the camera open.
+struct Zoom {
+    /// What the lens buttons show.
+    now: f32,
+    /// What braun was told last.
+    told: f32,
+    pinch: Option<Pinch>,
+}
+
+/// Two fingers on a picture.
+#[derive(Clone, Copy)]
+struct Pinch {
+    /// The scale they started at.
+    from: f32,
+    /// How many times as far apart they are since.
+    apart: f32,
+}
+
+impl Pinch {
+    /// The scale once two fingers on a picture shown at `now` are `delta` more
+    /// of the distance they started at apart: 1 to `most`. `pinch` is kept
+    /// from one move to the next.
+    fn follow(pinch: &mut Option<Pinch>, now: f32, phase: TouchPhase, delta: f32, most: f32) -> f32 {
+        let start = Pinch { from: now, apart: 1.0 };
+        let mut held = pinch.filter(|_| phase != TouchPhase::Started).unwrap_or(start);
+        held.apart += delta;
+        *pinch = (!matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled)).then_some(held);
+        (held.from * held.apart).clamp(1.0, most)
+    }
+}
+
+impl Zoom {
+    const WHOLE: Zoom = Zoom {
+        now: 1.0,
+        told: 1.0,
+        pinch: None,
+    };
+
+    /// Two fingers move apart or together.
+    fn pinched(&mut self, phase: TouchPhase, delta: f32) {
+        let crop = Pinch::follow(&mut self.pinch, self.now, phase, delta, ZOOM_MOST);
+        self.now = (crop * 100.0).round() / 100.0;
+    }
+
+    /// Which of the lenses `crops`, narrower and narrower, shows this crop:
+    /// the last one it is not wider than.
+    fn lens(&self, crops: impl Iterator<Item = f32>) -> Option<usize> {
+        crops.enumerate().filter(|&(_, crop)| crop <= self.now).map(|(at, _)| at).last()
+    }
+}
+
 struct Mark {
     x: f32,
     y: f32,
@@ -207,7 +262,10 @@ pub struct Camera {
     lens: bool,
     state: State,
     preview: Option<Arc<RenderImage>>,
-    zoom: f32,
+    zoom: Zoom,
+    /// Tells braun of the crop while it keeps changing.
+    zooming: bool,
+    _zooming: Option<Task<()>>,
     /// The lens the flower left, its camera and crop: a second tap goes
     /// back to it.
     before_macro: Option<(String, f32)>,
@@ -336,7 +394,9 @@ impl Camera {
             lens: false,
             state: State::Opening,
             preview: None,
-            zoom: 1.0,
+            zoom: Zoom::WHOLE,
+            zooming: false,
+            _zooming: None,
             before_macro: None,
             grid: false,
             timer: 0,
@@ -826,7 +886,7 @@ impl Camera {
         let before = self.before_macro.as_ref();
         let tap = macro_tap(self.camera.as_deref(), &id, before, own.as_deref());
         // Opening the macro keeps the lens it leaves; going back forgets it.
-        let left = self.camera.clone().map(|camera| (camera, self.zoom));
+        let left = self.camera.clone().map(|camera| (camera, self.zoom.now));
         let (camera, crop, back_to, said) = match tap {
             Some(MacroTap::Open) => (id, 1.0, left, tr("Macro on")),
             Some(MacroTap::Back(camera, crop)) => (camera, crop, None, tr("Macro off")),
@@ -859,10 +919,54 @@ impl Camera {
     }
 
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        if zoom != self.zoom && self.commands.try_send(Command::Zoom(zoom)).is_ok() {
-            self.zoom = zoom;
-            self.mark = None;
-            cx.notify();
+        self.zoom.pinch = None;
+        if zoom != self.zoom.now {
+            self.zoom.now = zoom;
+            self.zoomed(cx);
+        }
+    }
+
+    /// Two fingers on the preview, or on a touchpad over it: the crop follows
+    /// them between the lens buttons' steps and past them.
+    fn pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
+        if !matches!(self.state, State::Live) {
+            return;
+        }
+        let before = self.zoom.now;
+        self.zoom.pinched(event.phase, event.delta);
+        if self.zoom.now != before {
+            self.zoomed(cx);
+        }
+    }
+
+    /// The crop changed: braun hears of it at once, and of what follows only
+    /// so often, but always of the last.
+    fn zoomed(&mut self, cx: &mut Context<Self>) {
+        self.mark = None;
+        cx.notify();
+        if std::mem::replace(&mut self.zooming, true) {
+            return;
+        }
+        self.tell_zoom();
+        self._zooming = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ZOOM_EVERY).await;
+                let goes_on = this.update(cx, |view, _| {
+                    view.zooming = view.zoom.now != view.zoom.told;
+                    view.tell_zoom();
+                    view.zooming
+                });
+                if !matches!(goes_on, Ok(true)) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn tell_zoom(&mut self) {
+        let zoom = self.zoom.now;
+        if zoom != self.zoom.told && self.commands.try_send(Command::Zoom(zoom)).is_ok() {
+            self.zoom.told = zoom;
         }
     }
 
@@ -1204,7 +1308,8 @@ impl Camera {
                 let x = (f32::from(at.x) - left) / width;
                 let y = (f32::from(at.y) - top) / height;
                 this.focus_at(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), cx);
-            }));
+            }))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| this.pinch(event, cx)));
         if let Some(image) = &self.preview
             && !matches!(self.state, State::Failed(_))
         {
@@ -1453,8 +1558,15 @@ impl Camera {
                     this.toggle_macro(cx);
                 }))
         });
-        let buttons = self.lenses().into_iter().enumerate().map(|(index, (id, crop, zoom))| {
-            let chosen = self.camera.as_deref() == Some(id.as_str()) && crop == self.zoom;
+        let lenses = self.lenses();
+        // The camera's lens the crop is at or just past says the crop itself.
+        let own: Vec<usize> = (0..lenses.len())
+            .filter(|&at| self.camera.as_deref() == Some(lenses[at].0.as_str()))
+            .collect();
+        let shown = self.zoom.lens(own.iter().map(|&at| lenses[at].1)).map(|at| own[at]);
+        let buttons = lenses.into_iter().enumerate().map(|(index, (id, crop, zoom))| {
+            let chosen = shown == Some(index);
+            let zoom = if chosen { zoom / crop * self.zoom.now } else { zoom };
             lens(("lens", index).into(), chosen)
                 .text_size(px(if chosen { 13. } else { 12. }))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -1699,6 +1811,7 @@ fn left(start: f32, now: f32) -> bool {
 /// A zoom as a lens button shows it: ".6" and "2", and chosen "0.6×" and
 /// "2×". German writes the nought: "0,6".
 fn zoom_label(zoom: f32, chosen: bool) -> String {
+    let zoom = (zoom * 10.0).round() / 10.0;
     let number = numeral(if zoom.fract() == 0.0 {
         format!("{zoom}")
     } else {
@@ -1827,6 +1940,43 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn two_fingers_zoom_without_steps_and_within_bounds() {
+        let mut zoom = Zoom::WHOLE;
+        zoom.pinched(TouchPhase::Started, 0.0);
+        zoom.pinched(TouchPhase::Moved, 0.25);
+        zoom.pinched(TouchPhase::Moved, 0.25);
+        assert_eq!(zoom.now, 1.5);
+        zoom.pinched(TouchPhase::Ended, 0.0);
+        // The next two start where these left it.
+        zoom.pinched(TouchPhase::Started, 0.0);
+        zoom.pinched(TouchPhase::Moved, 1.0);
+        assert_eq!(zoom.now, 3.0);
+        zoom.pinched(TouchPhase::Moved, 5.0);
+        assert_eq!(zoom.now, ZOOM_MOST);
+        // Past the end the fingers come back the way they went.
+        zoom.pinched(TouchPhase::Moved, -5.0);
+        assert_eq!(zoom.now, 3.0);
+        zoom.pinched(TouchPhase::Moved, -1.9);
+        assert_eq!(zoom.now, 1.0);
+        zoom.pinched(TouchPhase::Cancelled, 0.0);
+        assert!(zoom.pinch.is_none());
+        // Moves whose start went elsewhere still count from here.
+        zoom.pinched(TouchPhase::Moved, 0.5);
+        assert_eq!(zoom.now, 1.5);
+    }
+
+    #[test]
+    fn a_crop_between_the_lenses_shows_on_the_one_before() {
+        let lens = |now| Zoom { now, ..Zoom::WHOLE }.lens(ZOOMS.into_iter());
+        assert_eq!([1.0, 1.9, 2.0, 5.3].map(lens), [Some(0), Some(0), Some(1), Some(1)]);
+        // Of an ultrawide or the macro, whole only.
+        assert_eq!(Zoom { now: 3.0, ..Zoom::WHOLE }.lens([1.0].into_iter()), Some(0));
+        assert_eq!(Zoom::WHOLE.lens(std::iter::empty()), None);
+        assert_eq!(zoom_label(1.52, true), "1.5×");
+        assert_eq!(zoom_label(1.98, true), "2×");
     }
 
     #[test]

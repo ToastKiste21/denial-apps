@@ -24,6 +24,11 @@ second tap goes back to the lens it left, at its crop, as a lens or the
 camera switch does. Under it: the last photo, with a
 turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
+Two fingers on the preview crop it without steps, up to 6x; the lens the crop is
+past shows it, and a tap on a lens goes back to its own. In the gallery they zoom
+a photo, up to 8x. The app takes both from GPUI's `PinchEvent`, which GPUI's
+Wayland client makes of a touchpad's gesture only: fingers on a screen reach the
+app once it does so for them too.
 A tap on the preview focuses there, on a camera that can focus. A braun that
 knows `Exposure` also meters there, on every camera, and for three seconds a
 line with a sun stands beside the mark: a finger moving up or down over the

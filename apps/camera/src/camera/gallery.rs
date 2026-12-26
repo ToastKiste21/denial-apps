@@ -17,12 +17,12 @@ use denial_look::mobile::{CONTENT_EDGE, GESTURE_INSET, GROUP_HEIGHT, bottom_inse
 use denial_look::{INSET, MIN_RADIUS, Look, Tween, decelerate, floating, lerp, motion, on, palette};
 use denial_look_gpui::{Icon, color, icon, island, keep_count, modal_layer, modal_sheet, shadow, solid};
 use gpui::{
-    AnyElement, ClickEvent, Context, DispatchPhase, Div, FontWeight, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, ObjectFit, Pixels,
+    AnyElement, ClickEvent, Context, DispatchPhase, Div, FontWeight, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, ObjectFit, PinchEvent, Pixels,
     Point, ScrollEvent, SharedString, Stateful, Task, TouchDragEvent, TouchPhase, Window, canvas, div, img, list,
     prelude::*, px,
 };
 
-use super::{Camera, Screen};
+use super::{Camera, Pinch, Screen};
 use crate::library::{self, Info};
 
 /// Space between photos while they are swiped, lp.
@@ -48,6 +48,8 @@ const NOTICE_ROOM: f32 = 56.0;
 const DIM: f32 = 0.6;
 /// A double tap zooms to this, around where it lands.
 const ZOOM_IN: f32 = 2.5;
+/// Two fingers zoom it up to this.
+const ZOOM_MOST: f32 = 8.0;
 /// A single tap waits this long for a second one before it hides the bars.
 const DOUBLE_TAP: Duration = Duration::from_millis(300);
 /// A zoomed photo flung keeps going this many seconds' worth of its speed:
@@ -136,6 +138,17 @@ impl View {
         }
     }
 
+    /// Scaled to `scale` with the point `at`, from the window's middle, kept
+    /// where it is.
+    fn around(self, at: (f32, f32), scale: f32) -> View {
+        let grow = scale / self.scale;
+        View {
+            scale,
+            x: at.0 - (at.0 - self.x) * grow,
+            y: at.1 - (at.1 - self.y) * grow,
+        }
+    }
+
     /// Kept so the photo covers the window where it is larger than it.
     fn held(self, fitted: (f32, f32), window: (f32, f32)) -> View {
         let room = |fitted: f32, window: f32| ((fitted * self.scale - window) / 2.0).max(0.0);
@@ -175,6 +188,7 @@ pub(super) struct Viewer {
     view_from: View,
     view_tween: Option<Tween>,
     pan: Option<Pan>,
+    pinch: Option<Pinch>,
     /// A single tap waiting to see whether a second one follows.
     _single_tap: Option<Task<()>>,
 }
@@ -362,17 +376,31 @@ impl Camera {
             View::default()
         } else {
             // The point under the finger stays under it.
-            let (x, y) = (f32::from(at.x) - area.0 / 2.0, f32::from(at.y) - area.1 / 2.0);
-            let grow = ZOOM_IN / now.scale;
-            View {
-                scale: ZOOM_IN,
-                x: x - (x - now.x) * grow,
-                y: y - (y - now.y) * grow,
-            }
-            .held(fitted, area)
+            now.around(from_middle(at, area), ZOOM_IN).held(fitted, area)
         };
         self.viewer.animate_view(to, &self.look);
         self.keep_full(window);
+        cx.notify();
+    }
+
+    /// Two fingers on the photo, or on a touchpad over it: it grows and
+    /// shrinks around them, without steps.
+    fn pinch_photo(&mut self, event: &PinchEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let size = window.viewport_size();
+        let area = (f32::from(size.width), f32::from(size.height));
+        let Some(fitted) = self.fitted(area).filter(|_| !self.viewer.confirm) else {
+            return;
+        };
+        let viewer = &mut self.viewer;
+        let now = viewer.view_at(Instant::now());
+        let scale = Pinch::follow(&mut viewer.pinch, now.scale, event.phase, event.delta, ZOOM_MOST);
+        viewer.view = now.around(from_middle(event.position, area), scale).held(fitted, area);
+        viewer.view_tween = None;
+        viewer.pan = None;
+        // Pinched whole for a moment, the photo keeps its full size.
+        if self.viewer.pinch.is_none() || self.viewer.view.zoomed() {
+            self.keep_full(window);
+        }
         cx.notify();
     }
 
@@ -699,7 +727,8 @@ impl Camera {
             .children(pages)
             .child(pan)
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| this.swipe(event, window, cx)))
-            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.photo_tap(event, window, cx)));
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.photo_tap(event, window, cx)))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, window, cx| this.pinch_photo(event, window, cx)));
 
         let shown = viewer.bars_shown(now);
         let bars = (shown > 0.0).then(|| {
@@ -1184,6 +1213,11 @@ fn shutter_speed(micros: f32) -> String {
     }
 }
 
+/// `at` in a window of the size `area`, from its middle.
+fn from_middle(at: Point<Pixels>, area: (f32, f32)) -> (f32, f32) {
+    (f32::from(at.x) - area.0 / 2.0, f32::from(at.y) - area.1 / 2.0)
+}
+
 fn file_size(bytes: u64) -> String {
     if bytes >= 1 << 20 {
         numeral(format!("{:.1} MB", bytes as f32 / (1 << 20) as f32))
@@ -1214,6 +1248,20 @@ mod tests {
         picked.toggle(Path::new("a"));
         picked.toggle(Path::new("a"));
         assert!(!picked.picking());
+    }
+
+    #[test]
+    fn a_photo_grows_around_the_fingers_and_covers_the_window() {
+        let (fitted, area) = ((540.0, 720.0), (540.0, 1100.0));
+        let at = (100.0, -200.0);
+        let view = View::default().around(at, 3.0);
+        // What lay under them still does.
+        assert_eq!((view.x + at.0 * 3.0, view.y + at.1 * 3.0), at);
+        let back = view.around(at, 1.0).held(fitted, area);
+        assert_eq!((back.scale, back.x, back.y, back.zoomed()), (1.0, 0.0, 0.0, false));
+        // Around its edge, a photo smaller than the window stays centred.
+        let low = View::default().around((0.0, 400.0), 1.2).held(fitted, area);
+        assert_eq!(low.y, 0.0);
     }
 
     #[test]
