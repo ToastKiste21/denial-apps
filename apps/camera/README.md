@@ -24,7 +24,16 @@ second tap goes back to the lens it left, at its crop, as a lens or the
 camera switch does. Under it: the last photo, with a
 turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
-A tap on the preview focuses there, on a camera that can focus.
+A tap on the preview focuses there, on a camera that can focus. A braun that
+knows `Exposure` also meters there, on every camera, and for three seconds a
+line with a sun stands beside the mark: a finger moving up or down over the
+preview makes the picture up to two stops brighter or darker, until the next
+tap or another camera.
+
+Where a camera says it has a lamp, the pill starts with a lightning bolt: a
+flash for each photo, or the light on while the shutter takes videos. It goes
+out when the window is hidden. An older braun says of no camera that it has a
+lamp, and the app then offers neither this nor the exposure.
 
 Either volume key is the shutter too, once per press, where Denial hands them
 to the camera in front.

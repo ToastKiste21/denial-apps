@@ -20,14 +20,15 @@ use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
-    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, KeyDownEvent, ListState,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, HitboxBehavior, KeyDownEvent, ListState,
     ObjectFit, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
     canvas, div, img, prelude::*, px, radians, relative,
 };
 
 use braun::client::Info;
+use braun::proto::{EXPOSURE_MOST, LIGHT_FLASH, LIGHT_OFF, LIGHT_ON};
 
-use crate::engine::{Command, Commands, Event, Facing};
+use crate::engine::{Command, Commands, Event, Facing, exposes};
 use crate::library::{self, Loaded, Request};
 use crate::turn;
 
@@ -68,6 +69,14 @@ const ARRIVAL_FROM: f32 = 0.5;
 const MARK: f32 = 64.0;
 const MARK_LAND: f32 = 1.3;
 const MARK_FOR: Duration = Duration::from_millis(900);
+/// It stays this long where the exposure can be changed beside it.
+const ADJUST_FOR: Duration = Duration::from_millis(3000);
+/// The exposure's line beside the mark: a finger moves one stop in this many
+/// lp, the sun on the line as far, and the sun comes in steps of this many
+/// stops.
+const STOP_LENGTH: f32 = 30.0;
+const STOP_STEP: f32 = 0.1;
+const SUN: f32 = 22.0;
 /// The rule-of-thirds lines.
 const GRID_ALPHA: f32 = 0.4;
 /// Tint over the blurred last frame while the camera opens.
@@ -119,8 +128,18 @@ impl Notice {
 struct Mark {
     x: f32,
     y: f32,
-    at: Instant,
     settle: Tween,
+    /// When the exposure was last changed beside it.
+    touched: Instant,
+}
+
+impl Mark {
+    /// How much of its time is over, 0 to 1; none once it is gone.
+    fn aged(&self, now: Instant, adjusts: bool) -> Option<f32> {
+        let lasts = if adjusts { ADJUST_FOR } else { MARK_FOR };
+        let age = (now - self.touched).as_secs_f32() / lasts.as_secs_f32();
+        (age < 1.0).then_some(age)
+    }
 }
 
 pub struct Camera {
@@ -190,6 +209,12 @@ pub struct Camera {
     developing: usize,
     flash: Option<Tween>,
     mark: Option<Mark>,
+    /// Stops more or less than metered, for the camera open.
+    exposure: f32,
+    /// The exposure a finger moving over the preview started from.
+    adjusting: Option<f32>,
+    /// The lamp helps: a flash for photos, lit for videos.
+    light: bool,
     /// The switch's half turn when the cameras change.
     turn: Option<Tween>,
     /// The last photo growing into its place when it is saved.
@@ -295,6 +320,9 @@ impl Camera {
             developing: 0,
             flash: None,
             mark: None,
+            exposure: 0.0,
+            adjusting: None,
+            light: false,
             turn: None,
             arrival: None,
             notice: None,
@@ -568,6 +596,8 @@ impl Camera {
         let closed = !self.shown || self.screen != Screen::Camera;
         if closed != self.closed && self.commands.try_send(Command::Hide(closed)).is_ok() {
             self.closed = closed;
+            self.exposure = 0.0;
+            self.mark = None;
             if closed {
                 // The timer would find no camera.
                 self.cancel_countdown();
@@ -631,6 +661,7 @@ impl Camera {
     fn retry(&mut self, cx: &mut Context<Self>) {
         if self.commands.try_send(Command::Hide(self.closed)).is_ok() {
             self.state = State::Opening;
+            self.exposure = 0.0;
             cx.notify();
         }
     }
@@ -719,6 +750,11 @@ impl Camera {
         self.camera = Some(id);
         self.state = State::Opening;
         self.mark = None;
+        self.exposure = 0.0;
+        if self.light {
+            // It may take photos only.
+            self.sync_light();
+        }
         true
     }
 
@@ -784,19 +820,65 @@ impl Camera {
         }
     }
 
+    /// A tap on the preview: focus there, and with a braun that can, meter
+    /// there and offer to change the exposure.
     fn focus_at(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
-        if !self.lens || !matches!(self.state, State::Live) {
+        let adjusts = exposes(&self.cameras);
+        if !(self.lens || adjusts) || !matches!(self.state, State::Live) {
             return;
         }
+        // What is tapped is metered afresh.
+        self.expose(0.0);
         if self.commands.try_send(Command::Focus(x, y)).is_ok() {
             self.mark = Some(Mark {
                 x,
                 y,
-                at: Instant::now(),
                 settle: self.look.tween(motion::LIFT),
+                touched: Instant::now(),
             });
             cx.notify();
         }
+    }
+
+    fn expose(&mut self, stops: f32) {
+        if stops != self.exposure && self.commands.try_send(Command::Exposure(stops)).is_ok() {
+            self.exposure = stops;
+        }
+    }
+
+    /// A finger moving up or down over the preview while the mark shows
+    /// changes the exposure; true while the touch is ours.
+    fn adjust(&mut self, event: &TouchDragEvent, cx: &mut Context<Self>) -> bool {
+        let now = Instant::now();
+        let adjusts = exposes(&self.cameras);
+        let Some(mark) = self.mark.as_mut().filter(|mark| adjusts && mark.aged(now, true).is_some()) else {
+            self.adjusting = None;
+            return false;
+        };
+        if event.phase == TouchPhase::Started {
+            self.adjusting = Some(self.exposure);
+        }
+        let Some(from) = self.adjusting else {
+            return false;
+        };
+        mark.touched = now;
+        self.expose(stops(from, f32::from(event.start_position.y - event.position.y)));
+        if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+            self.adjusting = None;
+        }
+        cx.notify();
+        true
+    }
+
+    /// The camera open has a lamp.
+    fn has_light(&self) -> bool {
+        self.cameras
+            .iter()
+            .any(|camera| Some(&camera.id) == self.camera.as_ref() && camera.light)
+    }
+
+    fn sync_light(&self) {
+        let _ = self.commands.try_send(Command::Light(lamp(self.light, self.films())));
     }
 
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
@@ -836,7 +918,10 @@ impl Camera {
                         || running(&self.turn)
                         || running(&self.arrival)
                         || self.developing > 0
-                        || self.mark.as_ref().is_some_and(|mark| now - mark.at < MARK_FOR)
+                        || self
+                            .mark
+                            .as_ref()
+                            .is_some_and(|mark| mark.aged(now, exposes(&self.cameras)).is_some())
                         || self.notice.as_ref().is_some_and(|notice| !notice.stays && notice.shows(now))
                 }
                 Screen::Viewer => self.viewer.animating(now),
@@ -928,6 +1013,22 @@ impl Camera {
                     this.cancel_countdown();
                     this.video = !this.video;
                     this.note(tr(if this.video { "Video" } else { "Photo" }));
+                    this.sync_light();
+                    cx.notify();
+                }))
+        });
+        let light = self.has_light().then(|| {
+            button("light")
+                .child(self.stand(icon(Icon::Flash, px(20.), tint(self.light)), now, 0.0))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.light = !this.light;
+                    this.note(tr(match (this.films(), this.light) {
+                        (false, true) => "Flash on",
+                        (false, false) => "Flash off",
+                        (true, true) => "Light on",
+                        (true, false) => "Light off",
+                    }));
+                    this.sync_light();
                     cx.notify();
                 }))
         });
@@ -978,7 +1079,7 @@ impl Camera {
             .justify_center()
             .child(match time {
                 Some(time) => pill.child(time),
-                None => pill.child(timer).child(grid).children(video),
+                None => pill.children(light).child(timer).child(grid).children(video),
             })
             .children(close)
     }
@@ -1044,8 +1145,8 @@ impl Camera {
             let t = flash.progress(now);
             area = area.child(layer().bg(color(0x000000, BLINK * (1.0 - t))));
         }
-        if let Some(mark) = self.mark.as_ref().filter(|mark| now - mark.at < MARK_FOR) {
-            let t = (now - mark.at).as_secs_f32() / MARK_FOR.as_secs_f32();
+        let adjusts = exposes(&self.cameras);
+        if let Some((mark, t)) = self.mark.as_ref().and_then(|mark| Some((mark, mark.aged(now, adjusts)?))) {
             let land = MARK_LAND + (1.0 - MARK_LAND) * decelerate(mark.settle.progress(now));
             let size = MARK * land;
             area = area.child(
@@ -1058,6 +1159,11 @@ impl Camera {
                     .border(px(1.5))
                     .border_color(color(0xffffff, 0.9 * (1.0 - t * t))),
             );
+            if adjusts {
+                area = area
+                    .child(self.exposure_line((mark.x * width, mark.y * height), (width, height), 1.0 - t * t, now))
+                    .child(self.adjuster(cx));
+            }
         }
         if let Some(end) = self.countdown {
             let left = end.saturating_duration_since(now).as_secs_f32().ceil().max(1.0);
@@ -1095,6 +1201,68 @@ impl Camera {
             )
         }));
         area.child(self.lens_buttons(now, cx))
+    }
+
+    /// The exposure beside the mark at `at`: a line, and the sun on it as far
+    /// up as the picture is brighter.
+    fn exposure_line(&self, at: (f32, f32), area: (f32, f32), alpha: f32, now: Instant) -> impl IntoElement {
+        let half = EXPOSURE_MOST * STOP_LENGTH;
+        let gap = MARK / 2.0 + 16.0;
+        // Beside the mark where there is room, and whole.
+        let x = if at.0 + gap + SUN < area.0 { at.0 + gap } else { at.0 - gap - SUN };
+        let edge = half + SUN / 2.0;
+        let y = at.1.clamp(edge, (area.1 - edge).max(edge));
+        let sun = half - self.exposure * STOP_LENGTH;
+        let ink = color(0xffffff, 0.9 * alpha);
+        let line = move |top: f32, bottom: f32| {
+            div()
+                .absolute()
+                .left(px(SUN / 2.0 - 0.5))
+                .top(px(top + SUN / 2.0))
+                .w(px(1.))
+                .h(px((bottom - top).max(0.0)))
+                .bg(ink)
+        };
+        let clear = SUN / 2.0 + 3.0;
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y - edge))
+            .w(px(SUN))
+            .h(px(2.0 * edge))
+            .child(line(0.0, sun - clear))
+            .child(line(sun + clear, 2.0 * half))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(sun))
+                    .child(self.stand(icon(Icon::Sun, px(SUN), ink), now, 0.0)),
+            )
+    }
+
+    /// Takes the touches that change the exposure, all over the preview but
+    /// where a button lies on it. A tap stays a tap.
+    fn adjuster(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity().downgrade();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || (event.phase == TouchPhase::Started && !hitbox.is_hovered(window))
+                    {
+                        return;
+                    }
+                    let ours = this.update(cx, |view, cx| view.adjust(event, cx)).unwrap_or(false);
+                    if ours && event.phase == TouchPhase::Started {
+                        window.prevent_default();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     /// The lenses on the preview, on glass over the picture: .6, 1 and 2
@@ -1338,6 +1506,21 @@ impl Camera {
     }
 }
 
+/// The exposure once a finger that started at `from` has moved up by `up`.
+fn stops(from: f32, up: f32) -> f32 {
+    let stops = (from + up / STOP_LENGTH).clamp(-EXPOSURE_MOST, EXPOSURE_MOST);
+    (stops / STOP_STEP).round() * STOP_STEP
+}
+
+/// What the lamp does, as braun numbers it, when it is to help.
+fn lamp(helps: bool, video: bool) -> u8 {
+    match (helps, video) {
+        (false, _) => LIGHT_OFF,
+        (true, false) => LIGHT_FLASH,
+        (true, true) => LIGHT_ON,
+    }
+}
+
 /// Whether `key`, as GPUI names it, is one of the volume keys.
 fn volume(key: &str) -> bool {
     matches!(key, "xf86audioraisevolume" | "xf86audiolowervolume")
@@ -1497,6 +1680,23 @@ mod tests {
         for name in ["XF86AudioMute", "XF86Back", "Up", "space"] {
             assert!(!volume(&name.to_lowercase()));
         }
+    }
+
+    #[test]
+    fn a_finger_moves_the_exposure_two_stops_either_way() {
+        assert_eq!(stops(0.0, 0.0), 0.0);
+        assert_eq!(stops(0.0, STOP_LENGTH), 1.0);
+        assert_eq!(stops(1.0, -STOP_LENGTH), 0.0);
+        assert_eq!(stops(1.0, 500.0), EXPOSURE_MOST);
+        assert_eq!(stops(1.0, -500.0), -EXPOSURE_MOST);
+        // No message for each pixel.
+        assert_eq!(stops(0.0, 1.0), stops(0.0, 0.0));
+    }
+
+    #[test]
+    fn the_lamp_flashes_for_photos_and_is_lit_for_videos() {
+        assert_eq!((lamp(false, false), lamp(false, true)), (0, 0));
+        assert_eq!((lamp(true, false), lamp(true, true)), (2, 1));
     }
 
     #[test]

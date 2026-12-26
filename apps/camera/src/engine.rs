@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use braun::client::{self, Info, Session};
-use braun::proto::{Reply, Request};
+use braun::proto::{LIGHT_OFF, LIGHT_ON, Reply, Request};
 use denial_look::words::{fill, tr, translate};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
@@ -72,6 +72,13 @@ impl Facing {
     }
 }
 
+/// Whether braun takes `Request::Exposure` and meters where it is told to: it
+/// has since it knows of lamps, and an older one says of no camera that it
+/// has one.
+pub fn exposes(cameras: &[Info]) -> bool {
+    cameras.iter().any(|camera| camera.light)
+}
+
 pub enum Command {
     /// Open camera `id`.
     Open(String),
@@ -85,6 +92,11 @@ pub enum Command {
     /// Crop the middle `1 / zoom` of the frame, in the preview and the
     /// photos.
     Zoom(f32),
+    /// Expose this many stops more or less than metered; each camera opens
+    /// at 0.
+    Exposure(f32),
+    /// The lamp, as braun numbers it: off, on, or a flash for each photo.
+    Light(u8),
     /// Record a video, or end the one running.
     Film(bool),
     /// The window is gone: the thread, and the camera with it, ends once the
@@ -213,6 +225,9 @@ struct Engine {
     /// The camera the window picked; until it does, the main back one.
     wanted: Option<String>,
     zoom: f32,
+    /// What braun forgets when a camera opens.
+    exposure: f32,
+    light: u8,
     shown: bool,
     /// The camera asked for and not failed since.
     open: Option<String>,
@@ -270,6 +285,8 @@ impl Engine {
             cameras: Vec::new(),
             wanted: None,
             zoom: 1.0,
+            exposure: 0.0,
+            light: LIGHT_OFF,
             shown: true,
             open: None,
             stalled: false,
@@ -344,6 +361,7 @@ impl Engine {
         }
         self.closing = None;
         if self.open.take().is_some() {
+            // braun turns the lamp off with the camera.
             self.send(&Request::Close, &[]);
         }
     }
@@ -372,6 +390,19 @@ impl Engine {
         }
         if self.shown && self.open.is_none() {
             self.open_wanted();
+        }
+    }
+
+    fn expose(&mut self) {
+        if exposes(&self.cameras) {
+            self.send(&Request::Exposure(self.exposure), &[]);
+        }
+    }
+
+    /// Sets the open camera's lamp, if it has one.
+    fn shine(&mut self, light: u8) {
+        if self.cameras.iter().any(|camera| Some(&camera.id) == self.open.as_ref() && camera.light) {
+            self.send(&Request::Light(light), &[]);
         }
     }
 
@@ -408,6 +439,7 @@ impl Engine {
             Command::Open(id) => {
                 self.end_film(None);
                 self.wanted = Some(id);
+                self.exposure = 0.0;
                 if self.shown && self.session.is_some() {
                     self.open_wanted();
                 }
@@ -415,8 +447,23 @@ impl Engine {
             Command::Hide(hidden) => {
                 self.shown = !hidden;
                 self.end_film(None);
+                // A lit lamp does not wait for a burst; a flash is part of it.
+                if hidden && self.light == LIGHT_ON {
+                    self.shine(LIGHT_OFF);
+                }
                 // Shown again in time, the camera simply stays open.
-                self.closing = hidden.then(|| Instant::now() + CLOSE);
+                let closing = std::mem::replace(&mut self.closing, hidden.then(|| Instant::now() + CLOSE));
+                // The burst of a hidden camera keeps its exposure; the camera
+                // shown again starts as metered.
+                if !hidden {
+                    let corrected = std::mem::take(&mut self.exposure) != 0.0;
+                    if closing.is_some() && corrected {
+                        self.expose();
+                    }
+                    if closing.is_some() && self.light == LIGHT_ON {
+                        self.shine(LIGHT_ON);
+                    }
+                }
             }
             Command::Zoom(zoom) => {
                 self.zoom = zoom;
@@ -424,6 +471,14 @@ impl Engine {
             }
             Command::Focus(x, y) => {
                 self.send(&Request::Focus(x, y), &[]);
+            }
+            Command::Exposure(stops) => {
+                self.exposure = stops;
+                self.expose();
+            }
+            Command::Light(light) => {
+                self.light = light;
+                self.shine(light);
             }
             Command::Film(true) => self.film(),
             Command::Film(false) => self.end_film(None),
@@ -567,6 +622,13 @@ impl Engine {
                         aspect: height as f32 / width.max(1) as f32,
                         lens,
                     });
+                    // Each camera opens as metered and dark.
+                    if self.exposure != 0.0 {
+                        self.expose();
+                    }
+                    if self.light != LIGHT_OFF {
+                        self.shine(self.light);
+                    }
                 }
                 Reply::Frame { slot, width, height, .. } => {
                     self.steady = self.steady.saturating_add(1);
@@ -772,6 +834,7 @@ mod tests {
             lens: role == "main",
             tuned: true,
             video: true,
+            light: role == "main" && facing == "back",
         }
     }
 
@@ -998,6 +1061,71 @@ mod tests {
         // Nothing else is left beside the photos.
         assert_eq!(std::fs::read_dir(&stage.folder).unwrap().count(), 9);
         stage.ends();
+    }
+
+    /// braun opens the camera last asked for.
+    fn opened() -> Reply {
+        Reply::Opened {
+            width: 3000,
+            height: 4000,
+            lens: true,
+            slots: 3,
+            slot_bytes: 1 << 14,
+        }
+    }
+
+    #[test]
+    fn the_lamp_and_the_exposure_come_back_as_they_should() {
+        let mut stage = Stage::new("lamp");
+        let open = |id: &str| Request::Open(id.into());
+        assert_eq!(stage.braun.hears(), open("back-main"));
+        stage.braun.says(opened());
+        // Nothing to say while both are as a camera opens with.
+        assert!(stage.braun.hears_nothing(Duration::from_millis(100)));
+        stage.tell(Command::Light(LIGHT_ON));
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_ON));
+        stage.tell(Command::Exposure(1.5));
+        assert_eq!(stage.braun.hears(), Request::Exposure(1.5));
+        // Another camera starts without the correction and has no lamp.
+        stage.tell(Command::Open("front-main".into()));
+        assert_eq!(stage.braun.hears(), open("front-main"));
+        stage.braun.says(opened());
+        assert!(stage.braun.hears_nothing(Duration::from_millis(100)));
+        stage.tell(Command::Open("back-main".into()));
+        assert_eq!(stage.braun.hears(), open("back-main"));
+        stage.braun.says(opened());
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_ON));
+        // Hidden, it goes dark at once, even while a photo is taken.
+        stage.tell(Command::Exposure(-1.0));
+        assert_eq!(stage.braun.hears(), Request::Exposure(-1.0));
+        stage.tell(Command::Shoot(String::new()));
+        assert_eq!(stage.braun.hears(), Request::Shoot(1, None));
+        stage.tell(Command::Hide(true));
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_OFF));
+        stage.tell(Command::Hide(false));
+        assert_eq!(stage.braun.hears(), Request::Exposure(0.0));
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_ON));
+        stage.braun.says(Reply::Captured(1));
+        stage.braun.saves(1);
+        stage.ends();
+    }
+
+    #[test]
+    fn an_older_braun_hears_of_neither() {
+        let mut cameras = phone();
+        assert!(exposes(&cameras));
+        for camera in &mut cameras {
+            camera.light = false;
+        }
+        assert!(!exposes(&cameras));
+        let (ours, theirs) = proto::pair().unwrap();
+        let mut engine = Engine::new(connect, None, async_channel::bounded(8).0, async_channel::bounded(1).1);
+        engine.session = Some(Box::new(Wire(theirs)));
+        engine.cameras = cameras;
+        engine.open = Some("back-main".into());
+        engine.command(Command::Exposure(1.0));
+        engine.command(Command::Light(LIGHT_ON));
+        assert!(matches!(proto::recv(ours.as_fd(), false), Ok(None)));
     }
 
     #[test]
