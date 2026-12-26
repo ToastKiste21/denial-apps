@@ -85,8 +85,5 @@ fn main() {
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);
         });
-    // The window is gone; a photo still developing is written first.
-    if finish.try_send(engine::Command::Finish).is_ok() {
-        let _ = engine.join();
-    }
+    engine::end(&finish, engine, wifi::finish);
 }

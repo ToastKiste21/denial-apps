@@ -103,8 +103,6 @@ const LEAVE: f32 = 56.0;
 const CODE_FOR: Duration = Duration::from_millis(4000);
 /// One that was tapped stays this long after the last tap.
 const CODE_HELD: Duration = Duration::from_secs(30);
-/// Joining a network is given up after this.
-const JOIN_FOR: Duration = Duration::from_secs(45);
 /// The title over photos, as deniald's `front_camera` has it.
 const PHOTOS_TITLE: &str = "Camera photos";
 const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
@@ -1172,9 +1170,10 @@ impl Camera {
         self.card = None;
         self.joining = true;
         self.note(fill("Connecting to {name}", &[("name", &name)]));
+        // Not of this window: it goes on when that closes.
+        let joined = wifi::join(name.clone(), password, join);
         self._joining = Some(cx.spawn(async move |this, cx| {
-            let limit = cx.background_executor().timer(JOIN_FOR);
-            let joined = wifi::join(&name, password.as_deref(), join, limit).await;
+            let joined = joined.recv().await.unwrap_or(Err(wifi::NOT_TAKEN));
             let _ = this.update(cx, |view, cx| {
                 view.joining = false;
                 view.note(match joined {

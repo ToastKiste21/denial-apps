@@ -285,6 +285,19 @@ pub fn run(
     engine.run(&inbox);
 }
 
+/// Ends the camera thread once the window is gone: a photo still developing is
+/// written first. `rest` waits for what goes on without a camera, which is free
+/// by then, and its lamp dark.
+pub fn end(commands: &Commands, engine: std::thread::JoinHandle<()>, rest: impl FnOnce()) {
+    // A thread that does not listen lets go of the camera only when the program
+    // ends, so nothing is waited for.
+    if let Err(async_channel::TrySendError::Full(_)) = commands.try_send(Command::Finish) {
+        return;
+    }
+    let _ = engine.join();
+    rest();
+}
+
 impl Engine {
     fn new(
         connect: Connect,
@@ -1142,6 +1155,50 @@ mod tests {
         stage.braun.says(Reply::Captured(1));
         stage.braun.saves(1);
         stage.ends();
+    }
+
+    #[test]
+    fn the_camera_is_free_before_anything_else_is_waited_for() {
+        let mut stage = Stage::new("free");
+        stage.shoots();
+        stage.tell(Command::Light(LIGHT_ON));
+        assert_eq!(stage.braun.hears(), Request::Light(LIGHT_ON));
+        let mut braun = stage.braun;
+        let written = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writes = written.clone();
+        let braun = std::thread::spawn(move || {
+            assert_eq!(braun.hears(), Request::Light(LIGHT_OFF));
+            std::thread::sleep(Duration::from_millis(200));
+            braun.says(Reply::Captured(1));
+            writes.store(true, std::sync::atomic::Ordering::SeqCst);
+            braun.saves(1);
+            braun
+        });
+        let mut waited = false;
+        end(&stage.commands, stage.engine, || {
+            assert!(written.load(std::sync::atomic::Ordering::SeqCst), "the camera is still taken");
+            let braun = braun.join().unwrap();
+            // Its session with braun is over; a program another test starts
+            // may have the socket for a moment longer.
+            let mut poll = libc::pollfd {
+                fd: braun.socket.as_raw_fd(),
+                events: 0,
+                revents: 0,
+            };
+            // SAFETY: one valid pollfd.
+            assert_eq!(unsafe { libc::poll(&mut poll, 1, 1000) }, 1);
+            assert_ne!(poll.revents & libc::POLLHUP, 0);
+            waited = true;
+        });
+        assert!(waited);
+        let _ = std::fs::remove_dir_all(&stage.folder);
+    }
+
+    #[test]
+    fn nothing_is_waited_for_while_the_camera_is_not_free() {
+        let (commands, _inbox) = commands();
+        while commands.try_send(Command::Photos(true)).is_ok() {}
+        end(&commands, std::thread::spawn(std::thread::park), || panic!("waited"));
     }
 
     #[test]

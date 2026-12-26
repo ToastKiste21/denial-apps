@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::pin::pin;
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use futures_lite::{FutureExt, StreamExt};
 use zbus::proxy::{Builder, CacheProperties};
@@ -49,22 +51,70 @@ const OTHERWISE: Refused = Refused("the network is not protected as the code say
 const WRONG_PASSWORD: Refused = Refused("the password is wrong");
 const NOT_ALLOWED: Refused = Refused("changing Wi-Fi is not allowed");
 const SILENT: Refused = Refused("the network does not answer");
-const NOT_TAKEN: Refused = Refused("the network was not joined");
+pub const NOT_TAKEN: Refused = Refused("the network was not joined");
 
 /// The settings of a connection to be made.
 type Made = HashMap<&'static str, HashMap<&'static str, Value<'static>>>;
 
-/// Joins the network `name` over the system's NetworkManager, and returns
-/// once the phone is on it, or once `limit` is over: NetworkManager itself
-/// gives up after about half a minute.
-pub async fn join(
-    name: &str,
-    password: Option<&str>,
-    join: Join,
-    limit: impl Future<Output = ()>,
-) -> Result<(), Refused> {
-    let bus = Connection::system().await.map_err(refused)?;
-    join_on(&bus, name, password, join, private_address(), limit).await
+/// Joining a network is given up after this.
+const JOIN_FOR: Duration = Duration::from_secs(45);
+/// What a join that was given up may still take to put things back.
+const TIDY: Duration = Duration::from_secs(5);
+
+/// Whether a network is being joined, and who waits for that to end.
+static JOINING: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// Says that a network is being joined for as long as it is there.
+struct Joining;
+
+impl Joining {
+    fn new() -> Self {
+        *JOINING.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        Self
+    }
+}
+
+impl Drop for Joining {
+    fn drop(&mut self) {
+        *JOINING.0.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        JOINING.1.notify_all();
+    }
+}
+
+/// Joins the network `name` over the system's NetworkManager, and says so
+/// once the phone is on it, or once `JOIN_FOR` is over: NetworkManager itself
+/// gives up after about half a minute. It goes on when no one listens any
+/// more, as the network is saved or taken back only at its end.
+pub fn join(name: String, password: Option<String>, join: Join) -> async_channel::Receiver<Result<(), Refused>> {
+    alone(async move {
+        let bus = Connection::system().await.map_err(refused)?;
+        let limit = async {
+            async_io::Timer::after(JOIN_FOR).await;
+        };
+        join_on(&bus, &name, password.as_deref(), join, private_address(), limit).await
+    })
+}
+
+/// Runs `work` on a thread of its own, for which `finish` waits.
+fn alone(
+    work: impl Future<Output = Result<(), Refused>> + Send + 'static,
+) -> async_channel::Receiver<Result<(), Refused>> {
+    let (done, joined) = async_channel::bounded(1);
+    let joining = Joining::new();
+    let thread = std::thread::Builder::new().name("wifi".into()).spawn(move || {
+        let _joining = joining;
+        let _ = done.try_send(futures_lite::future::block_on(work));
+    });
+    if let Err(error) = thread {
+        eprintln!("camera: no thread to join a network: {error}");
+    }
+    joined
+}
+
+/// Waits until no network is being joined any more, for the time a join has.
+pub fn finish() {
+    let joining = JOINING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    drop(JOINING.1.wait_timeout_while(joining, JOIN_FOR + TIDY, |joining| *joining));
 }
 
 async fn join_on(
@@ -543,6 +593,22 @@ mod tests {
             assert_eq!(result.is_ok(), fails.is_none());
             assert_eq!(asked.calls, [format!("activate {HOME}")]);
         }
+    }
+
+    #[test]
+    fn a_join_goes_on_without_its_window() {
+        // Nothing to wait for.
+        finish();
+        let done = Arc::new(Mutex::new(false));
+        let ended = done.clone();
+        drop(alone(async move {
+            async_io::Timer::after(Duration::from_millis(300)).await;
+            *ended.lock().unwrap() = true;
+            Ok(())
+        }));
+        finish();
+        assert!(*done.lock().unwrap());
+        assert_eq!(block_on(alone(async { Err(OFF) }).recv()), Ok(Err(OFF)));
     }
 
     #[test]
