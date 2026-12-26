@@ -16,7 +16,7 @@ use gpui::{
 use super::bound::PinRequest;
 use super::parts::{Fill, ROW_GAP};
 use super::system::APP_ICON;
-use super::{Dialog, Settings};
+use super::{Dialog, Heading, Settings};
 use crate::bluetooth::Ask;
 use crate::denial;
 use crate::lock;
@@ -83,12 +83,7 @@ impl Settings {
                 });
                 island
                     .p(px(6.))
-                    .child(
-                        self.dialog_title(title.clone())
-                            .px(px(12.))
-                            .pt(px(12.))
-                            .pb(px(8.)),
-                    )
+                    .child(self.options_heading(title))
                     .child(
                         div()
                             .cull_offscreen()
@@ -124,12 +119,7 @@ impl Settings {
                 });
                 island
                     .p(px(6.))
-                    .child(
-                        self.dialog_title(title.clone())
-                            .px(px(12.))
-                            .pt(px(12.))
-                            .pb(px(8.)),
-                    )
+                    .child(self.options_heading(title))
                     .child(
                         div()
                             .cull_offscreen()
@@ -483,6 +473,19 @@ impl Settings {
     /// A dialog of text, fields and answers.
     fn form(&self, island: Stateful<Div>) -> Stateful<Div> {
         island.gap(px(7.)).px(px(20.)).pt(px(21.)).pb(px(16.))
+    }
+
+    /// What a dialog of options says over them.
+    fn options_heading(&self, heading: &Heading) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .px(px(12.))
+            .pt(px(12.))
+            .pb(px(8.))
+            .child(self.dialog_title(heading.title.clone()))
+            .children(heading.detail.map(|detail| self.said(detail, false)))
     }
 
     fn dialog_title(&self, title: impl Into<SharedString>) -> Div {

@@ -480,14 +480,14 @@ enum Dialog {
         _recording: Option<Rc<Task<()>>>,
     },
     Pick {
-        title: SharedString,
+        title: Heading,
         options: Vec<SharedString>,
         picked: usize,
         pick: OnPick,
     },
     /// One of the installed apps, each with its icon.
     PickApp {
-        title: SharedString,
+        title: Heading,
         apps: Vec<(SharedString, Option<std::path::PathBuf>)>,
         pick: OnPick,
     },
@@ -563,6 +563,45 @@ enum Dialog {
     PushServer,
     /// An optional auth token or user:password for a private ntfy server.
     PushAuth,
+}
+
+/// What a dialog of options is headed with: the setting's title and, where
+/// it has one, the line that explains it. Its row has room for the value
+/// alone.
+#[derive(Clone)]
+struct Heading {
+    title: SharedString,
+    detail: Option<&'static str>,
+}
+
+impl Heading {
+    fn of(item: &catalog::Item) -> Self {
+        Heading {
+            title: item.title.into(),
+            detail: item.detail,
+        }
+    }
+}
+
+impl From<&'static str> for Heading {
+    fn from(title: &'static str) -> Self {
+        SharedString::from(title).into()
+    }
+}
+
+impl From<String> for Heading {
+    fn from(title: String) -> Self {
+        SharedString::from(title).into()
+    }
+}
+
+impl From<SharedString> for Heading {
+    fn from(title: SharedString) -> Self {
+        Heading {
+            title,
+            detail: None,
+        }
+    }
 }
 
 /// Wi-Fi as Settings knows it.

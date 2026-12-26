@@ -2453,8 +2453,8 @@ pub static CHINESE: &[(&str, &str)] = &[
     // The corners of the lock screen.
     ("Shortcuts on the lock screen", "锁屏快捷方式"),
     (
-        "Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock",
-        "在锁屏上长按即可使用。手电筒在锁定时也能用，应用会在解锁后打开",
+        "Touch and hold it on the lock screen. The flashlight and the camera work while locked, other apps once you unlock",
+        "在锁屏上长按即可使用。手电筒和相机在锁定时也能用，其他应用会在解锁后打开",
     ),
     // Shuffled digits on the PIN pads.
     ("Shuffle the digits", "打乱数字顺序"),
@@ -5975,8 +5975,8 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Verknüpfungen auf dem Sperrbildschirm",
     ),
     (
-        "Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock",
-        "Auf dem Sperrbildschirm gedrückt halten. Die Taschenlampe geht auch gesperrt, Apps öffnen sich nach dem Entsperren",
+        "Touch and hold it on the lock screen. The flashlight and the camera work while locked, other apps once you unlock",
+        "Auf dem Sperrbildschirm gedrückt halten. Taschenlampe und Kamera gehen auch gesperrt, andere Apps nach dem Entsperren",
     ),
     // Shuffled digits on the PIN pads.
     ("Shuffle the digits", "Ziffern mischen"),

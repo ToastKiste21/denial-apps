@@ -7,7 +7,7 @@ use gpui::{AppContext, Context, SharedString};
 use serde_json::{Value, json};
 
 use super::panel::screen_off;
-use super::{Dialog, Settings};
+use super::{Dialog, Heading, Settings};
 use crate::catalog::{self, Item};
 use crate::denial;
 
@@ -319,7 +319,7 @@ impl Settings {
                 .unwrap_or(choices.len());
             self.show(
                 Dialog::Pick {
-                    title: item.title.into(),
+                    title: Heading::of(item),
                     options: choices
                         .iter()
                         .map(|&value| screen_off(Some(value)))
@@ -384,7 +384,7 @@ impl Settings {
                     .unwrap_or(available.len());
                 view.show(
                     Dialog::Pick {
-                        title: item.title.into(),
+                        title: Heading::of(item),
                         options: available.iter().map(|(_, label)| (*label).into()).collect(),
                         picked,
                         pick: Rc::new(move |this, index, _, cx| {

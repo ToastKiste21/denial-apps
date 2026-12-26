@@ -348,6 +348,9 @@ const fn quiet_day(index: usize, title: &'static str, path: &'static str) -> Ite
         .only("notifications.quiet", &[1])
 }
 
+/// The two corners of the lock screen that hold an app.
+const LOCK_CORNER: &str = "Touch and hold it on the lock screen. The flashlight and the camera work while locked, other apps once you unlock";
+
 const EDGE_ANCHORS: &[usize] = &[0, 1, 2, 3, 5, 6, 7, 8];
 
 pub static GROUPS: &[Group] = &[
@@ -1225,10 +1228,11 @@ pub static GROUPS: &[Group] = &[
                         &[
                             item("security.leftShortcut", "Bottom left", Kind::Opens)
                                 .icon(Icon::Apps)
-                                .detail("Touch and hold it on the lock screen. The flashlight works while locked, apps open once you unlock")
+                                .detail(LOCK_CORNER)
                                 .from(Source::Own),
                             item("security.rightShortcut", "Bottom right", Kind::Opens)
                                 .icon(Icon::Apps)
+                                .detail(LOCK_CORNER)
                                 .from(Source::Own),
                         ],
                     ),

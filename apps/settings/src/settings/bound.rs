@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{AppContext, Context, Div, Focusable, SharedString, Window, prelude::*, px};
 use serde_json::{Value, json};
 
-use super::{Dialog, Layer, Screen, Settings};
+use super::{Dialog, Heading, Layer, Screen, Settings};
 use crate::catalog::{self, ACCENTS, Item, Kind, LOCK_DELAYS, SliderUnit, Source};
 use crate::country;
 use crate::denial::{self, Refusal};
@@ -574,7 +574,7 @@ impl Settings {
         };
         self.show(
             Dialog::Pick {
-                title: item.title.into(),
+                title: Heading::of(item),
                 options: options
                     .iter()
                     .enumerate()
@@ -724,7 +724,7 @@ impl Settings {
         }));
         self.show(
             Dialog::PickApp {
-                title: item.title.into(),
+                title: Heading::of(item),
                 apps: offered
                     .iter()
                     .map(|(name, icon, _)| (name.clone(), icon.clone()))
@@ -1386,6 +1386,22 @@ mod speed_tests {
             let level = step as f32 / 100.0;
             let back = speed_level(speed_scale(level, 0.5, 2.0), 0.5, 2.0).unwrap();
             assert!((back - level).abs() < 1e-4, "{level}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_corner_of_the_lock_screen_is_explained_where_it_is_picked() {
+        for key in ["security.leftShortcut", "security.rightShortcut"] {
+            let detail = Heading::of(catalog::find(key).unwrap()).detail.unwrap();
+            assert!(detail.contains("Touch and hold"), "{key}");
+            for table in [crate::words::GERMAN, crate::words::CHINESE] {
+                assert!(table.iter().any(|(each, _)| *each == detail), "{key}");
+            }
         }
     }
 }
