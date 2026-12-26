@@ -19,9 +19,11 @@ output to at least 80 percent on a loudspeaker and 45 percent on headphones,
 and puts volume and mute back when it ends (`src/output.rs`). On headphones,
 and on anything that does not say it is a loudspeaker, it plays no louder
 than 60 percent, whatever the volume. Into a call it plays at 45 percent at
-most, and leaves the volume alone. With Bluetooth headphones the loudspeaker
-rings as well. Whoever turns the volume down while it rings has it quieter
-until the next alarm.
+most, and leaves the volume alone. With headphones the loudspeaker rings as
+well, if it is an output of its own. On many phones the headphone socket and
+the loudspeaker share one output: there the alarm rings only in headphones
+that are plugged in. Whoever turns the volume down while it rings has it
+quieter until the next alarm.
 
 What the volume was is kept in `volume.json` beside the alarms while it is
 raised, so that a daemon that starts again after a crash or a reboot puts it

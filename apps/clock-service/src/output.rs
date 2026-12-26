@@ -93,14 +93,15 @@ impl Outputs {
     }
 
     /// The outputs an alarm plays on: the one everything plays on, and with
-    /// Bluetooth headphones the loudspeaker too, since those may lie
-    /// anywhere by the morning.
+    /// headphones the loudspeaker too, since those may lie anywhere by the
+    /// morning. Where socket and loudspeaker share one output, the
+    /// headphones ring alone.
     fn for_alarm(&self) -> Vec<&Output> {
         let Some(default) = self.named(&self.default) else {
             return Vec::new();
         };
         let mut outputs = vec![default];
-        if default.place == (Place::Ear { bluetooth: true }) {
+        if matches!(default.place, Place::Ear { .. }) {
             outputs.extend(
                 self.all
                     .iter()
@@ -571,6 +572,26 @@ mod tests {
         assert_eq!(voices[1].gain, 1.0);
         assert_eq!(desk.level("speaker").0, percent(80));
         level.put_back();
+        assert_eq!(desk.level("speaker").0, percent(20));
+    }
+
+    /// Left plugged in overnight, beside the bed.
+    #[test]
+    fn wired_headphones_do_not_ring_alone_either() {
+        let desk = Desk::new("ear", &[("ear", EAR, 100), ("speaker", Place::Speaker, 20)]);
+        let mut level = Level::open(desk.clone(), file());
+        let voices = level.raise();
+        assert_eq!(voices.len(), 2);
+        assert!(voices[0].output.is_none() && voices[0].gain < 0.25);
+        assert_eq!(voices[1].output.as_deref(), Some("speaker"));
+        assert_eq!(voices[1].gain, 1.0);
+        assert_eq!(desk.level("speaker").0, percent(80));
+        level.put_back();
+        assert_eq!(desk.level("speaker").0, percent(20));
+
+        // No loudspeaker there: nothing else is touched.
+        desk.with("speaker", |speaker| speaker.ready = false);
+        assert_eq!(level.raise().len(), 1);
         assert_eq!(desk.level("speaker").0, percent(20));
     }
 
