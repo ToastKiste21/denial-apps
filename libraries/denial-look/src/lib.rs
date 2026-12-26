@@ -490,6 +490,22 @@ fn settings() -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// How strongly Denial lets things vibrate, in percent up to 200: zero with
+/// `sound.vibration` off, else `sound.vibrationStrength`.
+pub fn vibration_strength() -> u8 {
+    vibration_in(&settings())
+}
+
+fn vibration_in(settings: &Value) -> u8 {
+    let sound = &settings["sound"];
+    if sound["vibration"] == false {
+        return 0;
+    }
+    sound["vibrationStrength"].as_f64().map_or(100, |strength| {
+        (strength.clamp(0.0, 2.0) * 100.0).round() as u8
+    })
+}
+
 /// Denial's apps scale (`apps.scale`, 1 to 3): how much larger than the
 /// shell apps are drawn. Read only through [`app_zoom`].
 fn apps_scale() -> f32 {
@@ -1100,6 +1116,19 @@ mod tests {
         // Anything but a plain yes is a no.
         let odd = look(serde_json::json!({ "reduceMotion": "true", "longerHints": 1 }));
         assert!(!odd.reduced_motion() && !odd.longer_hints);
+    }
+
+    #[test]
+    fn vibration_follows_the_settings() {
+        let strength = |sound: Value| vibration_in(&serde_json::json!({ "sound": sound }));
+        assert_eq!(vibration_in(&Value::Null), 100);
+        assert_eq!(
+            strength(serde_json::json!({ "vibrationStrength": 1.5 })),
+            150
+        );
+        assert_eq!(strength(serde_json::json!({ "vibrationStrength": 9 })), 200);
+        let off = serde_json::json!({ "vibration": false, "vibrationStrength": 1.5 });
+        assert_eq!(strength(off), 0);
     }
 
     #[test]

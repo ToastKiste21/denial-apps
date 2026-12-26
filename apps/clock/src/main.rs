@@ -5,7 +5,6 @@
 mod assets;
 mod clock;
 mod draw;
-mod haptics;
 mod instance;
 mod session;
 mod undo;

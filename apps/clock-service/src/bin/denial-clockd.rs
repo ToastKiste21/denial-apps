@@ -27,7 +27,7 @@ use denial_clock::model::{
 use denial_clock::schedule::{
     Due, RING_SECS, alarm_due, earliest_wake_epoch, format_duration_ms, format_time,
     next_alarm_fire, next_upcoming_alarm, now_epoch_ms, now_epoch_secs,
-    read_twenty_four_hour_clock, read_vibration_strength,
+    read_twenty_four_hour_clock,
 };
 use denial_look::words::{self, fill, tr};
 use futures_lite::{StreamExt, future};
@@ -1474,7 +1474,7 @@ async fn reconcile_ringing(daemon: &mut Daemon, services: &Services<'_>, newly_r
 
 async fn start_haptic_ring(haptics: Option<&Haptics1Proxy<'_>>) -> Option<(u64, Instant)> {
     let haptics = haptics?;
-    let strength = read_vibration_strength();
+    let strength = denial_look::vibration_strength();
     if strength == 0 {
         return None;
     }

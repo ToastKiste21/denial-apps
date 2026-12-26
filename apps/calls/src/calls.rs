@@ -11,6 +11,7 @@ mod keypad;
 mod parts;
 mod recents;
 
+use denial_haptics::Haptics;
 use denial_look::words::tr;
 use futures_lite::StreamExt;
 use std::path::PathBuf;
@@ -429,6 +430,7 @@ enum Found {
 
 pub struct Calls {
     look: Look,
+    haptics: Haptics,
     /// The user's font, with colour emoji first among its fallbacks.
     font: Font,
     focus_handle: FocusHandle,
@@ -506,6 +508,8 @@ impl Calls {
     /// Opens on Recents, or on the keypad with `number` on it.
     pub fn new(number: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let look = Look::load();
+        let (haptics, taps) = Haptics::start(denial_look::vibration_strength());
+        cx.background_spawn(taps).detach();
         let search = cx.new(|cx| TextInput::new(tr("Search contacts and numbers"), &look, 1, cx));
         let mut subscriptions = vec![cx.observe(&search, |this, _, cx| {
             this.found.reset(0);
@@ -550,6 +554,7 @@ impl Calls {
         };
         Self {
             look,
+            haptics,
             font,
             focus_handle: cx.focus_handle(),
             _contacts: match folder.clone() {
@@ -636,8 +641,11 @@ impl Calls {
             if let Err(error) = watch.changed().await {
                 return eprintln!("calls: following Denial's settings: {error}");
             }
-            let look = cx.background_spawn(async { Look::load() }).await;
+            let (look, strength) = cx
+                .background_spawn(async { (Look::load(), denial_look::vibration_strength()) })
+                .await;
             let taken = this.update(cx, |view, cx| {
+                view.haptics.set_strength(strength);
                 view.font = Self::font(&look, cx);
                 view.search
                     .update(cx, |search, cx| search.restyle(&look, cx));

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use denial_clock::schedule::format_stopwatch_ms;
 use denial_clock::stopwatch::{Moment, Stopwatch, stopwatch_path};
+use denial_haptics::Haptics;
 use denial_look::mobile::{CONTENT_EDGE, ISLAND_GAP, TOUCH};
 use denial_look::words::{fill, tr};
 use denial_look::{Look, Tween, ease_out_cubic, motion as look_motion};
@@ -21,7 +22,6 @@ use gpui::{Context, FontWeight, ListState, Task, Window, canvas, div, prelude::*
 use super::parts::{ButtonTone, Glyph, icon_button, ink, secondary, text_button};
 use crate::assets::ClockIcon;
 use crate::draw;
-use crate::haptics::Haptics;
 
 struct LapEntry {
     number: usize,

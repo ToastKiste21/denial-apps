@@ -16,8 +16,22 @@ const RETRY_BACKOFF: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tap {
+    /// A key pressed while someone listens: barely more than nothing.
+    Soft,
     Tick,
     Click,
+}
+
+impl Tap {
+    /// Milliseconds and level, at a strength of `percent`.
+    fn pattern(self, percent: u8) -> (u32, f64) {
+        let (ms, level) = match self {
+            Tap::Soft => (8, 0.16),
+            Tap::Tick => (10, 0.28),
+            Tap::Click => (16, 0.48),
+        };
+        (ms, (level * f64::from(percent) / 100.0).min(1.0))
+    }
 }
 
 struct Request {
@@ -44,6 +58,10 @@ impl Haptics {
 
     pub fn set_strength(&self, percent: u8) {
         self.strength.store(percent.min(200), Ordering::Relaxed);
+    }
+
+    pub fn soft(&self) {
+        self.send(Tap::Soft);
     }
 
     pub fn tick(&self) {
@@ -97,11 +115,7 @@ async fn run(receiver: async_channel::Receiver<Request>, strength: Arc<AtomicU8>
                     proxy.insert(built)
                 }
             };
-            let factor = f64::from(percent) / 100.0;
-            let (ms, level) = match request.tap {
-                Tap::Tick => (10u32, (0.28 * factor).min(1.0)),
-                Tap::Click => (16u32, (0.48 * factor).min(1.0)),
-            };
+            let (ms, level) = request.tap.pattern(percent);
             let _: u64 = active.call("PlayPattern", &("", vec![(ms, level)])).await?;
             zbus::Result::Ok(())
         }
@@ -111,5 +125,29 @@ async fn run(receiver: async_channel::Receiver<Request>, strength: Arc<AtomicU8>
             connection = None;
             retry_after = Instant::now() + RETRY_BACKOFF;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taps_follow_the_strength_and_never_wait() {
+        // Nobody takes them, as when hapticd is not there.
+        let (haptics, _run) = Haptics::start(0);
+        haptics.tick();
+        assert!(haptics.sender.is_empty(), "vibration is off");
+        haptics.set_strength(100);
+        for _ in 0..100 {
+            haptics.tick();
+        }
+        assert_eq!(haptics.sender.len(), 4);
+
+        let level = |tap: Tap, percent| tap.pattern(percent).1;
+        assert!(level(Tap::Soft, 100) < level(Tap::Tick, 100));
+        assert!(level(Tap::Tick, 100) < level(Tap::Click, 100));
+        assert!((level(Tap::Tick, 50) - 0.14).abs() < 1e-9);
+        assert_eq!(level(Tap::Click, 250), 1.0);
     }
 }

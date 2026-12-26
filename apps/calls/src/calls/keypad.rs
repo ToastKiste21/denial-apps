@@ -507,6 +507,12 @@ impl Calls {
                     key = self.press(key, Fill::Clear).on_click(cx.listener(
                         move |this, _, _, cx| {
                             cx.stop_propagation();
+                            // Weaker in a call, where the other side hears it.
+                            if id == "tone" {
+                                this.haptics.soft();
+                            } else {
+                                this.haptics.tick();
+                            }
                             tap(this, digit, cx)
                         },
                     ));

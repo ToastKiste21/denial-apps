@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use denial_clock::model::{AlarmTone, TimerEntry};
 use denial_clock::schedule::{format_duration_ms, format_time, now_epoch_ms};
 use denial_clock::tz::local_datetime;
+use denial_haptics::Haptics;
 use denial_look::mobile::{CONTENT_EDGE, ISLAND_GAP, TOUCH};
 use denial_look::words::{fill, tr};
 use denial_look::{Look, Tween, ease_out_cubic, lerp, lerp_rgb, motion as look_motion};
@@ -28,7 +29,6 @@ use gpui::{
 use super::parts::{ButtonTone, Glyph, Hold, icon_button, ink, secondary, text_button};
 use crate::assets::ClockIcon;
 use crate::draw;
-use crate::haptics::Haptics;
 
 pub enum TimerEvent {
     Start {

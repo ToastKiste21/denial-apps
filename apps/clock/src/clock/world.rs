@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use denial_clock::model::WorldCity;
 use denial_clock::schedule::{format_time, format_time_with_seconds, now_epoch_ms, now_epoch_secs};
 use denial_clock::tz::{WORLD_CITIES, local_datetime, local_timezone_name, zone_datetime};
+use denial_haptics::Haptics;
 use denial_look::mobile::{GESTURE_INSET, TOUCH};
 use denial_look::words::{fill, tr, translate};
 use denial_look::{Look, Tween, ease_out_cubic, motion as look_motion};
@@ -26,7 +27,6 @@ use gpui::{
 
 use super::parts::{ButtonTone, Glyph, Room, hoverable, icon_button, ink, secondary};
 use crate::draw;
-use crate::haptics::Haptics;
 
 pub enum WorldEvent {
     CitiesChanged(Vec<WorldCity>),

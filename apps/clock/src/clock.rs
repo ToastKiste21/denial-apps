@@ -18,8 +18,9 @@ use denial_clock::audio::preview_secs;
 use denial_clock::dbus::{Clock1Proxy, load_state, state_path};
 use denial_clock::model::{Alarm, AlarmTone, ClockSnapshot, WorldCity};
 use denial_clock::schedule::{
-    RING_SECS, now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock, read_vibration_strength,
+    RING_SECS, now_epoch_ms, now_epoch_secs, read_twenty_four_hour_clock,
 };
+use denial_haptics::Haptics;
 use denial_look::mobile::{GESTURE_INSET, GROUP_HEIGHT, TAB_BAR, content_bottom, content_top};
 use denial_look::words::tr;
 use denial_look::{
@@ -46,7 +47,6 @@ use timers::{TimerEvent, TimersView};
 use world::{WorldClockView, WorldEvent};
 
 use crate::assets::ClockIcon;
-use crate::haptics::Haptics;
 use crate::session;
 use crate::undo::{self, Deleted};
 
@@ -181,7 +181,7 @@ impl Clock {
         let look = Rc::new(Look::load());
         let twenty_four = read_twenty_four_hour_clock();
         let font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
-        let (haptics, haptics_fut) = Haptics::start(read_vibration_strength());
+        let (haptics, haptics_fut) = Haptics::start(denial_look::vibration_strength());
         cx.background_spawn(haptics_fut).detach();
 
         // Load initial persisted state immediately so first paint has zero blank flicker.
@@ -352,7 +352,7 @@ impl Clock {
                     (
                         Look::load(),
                         read_twenty_four_hour_clock(),
-                        read_vibration_strength(),
+                        denial_look::vibration_strength(),
                     )
                 })
                 .await;

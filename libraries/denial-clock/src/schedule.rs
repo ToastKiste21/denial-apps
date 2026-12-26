@@ -304,35 +304,6 @@ pub fn read_twenty_four_hour_clock() -> bool {
     true
 }
 
-/// Reads Denial's `sound.vibration` / `sound.vibrationStrength` settings (0..=200).
-pub fn read_vibration_strength() -> u8 {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("denial/settings.json"));
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .map(|dir| dir.join("denial/settings.json"));
-    for path in [runtime, config].into_iter().flatten() {
-        if let Ok(bytes) = std::fs::read(path)
-            && let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes)
-        {
-            let sound = &json["sound"];
-            if sound["vibration"].as_bool() == Some(false) {
-                return 0;
-            }
-            if let Some(strength) = sound["vibrationStrength"].as_f64()
-                && strength.is_finite()
-            {
-                return (strength.clamp(0.0, 2.0) * 100.0).round() as u8;
-            }
-            return 100;
-        }
-    }
-    100
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
