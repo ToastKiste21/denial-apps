@@ -106,19 +106,40 @@ fn put_in(trash: &Path, source: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// The longest name something has in the Trash, in bytes: with `.trashinfo`
+/// after it, it is as long as a file name may be.
+const LONGEST: usize = 255 - ".trashinfo".len();
+/// The longest ending a name that is cut short keeps.
+const LONGEST_ENDING: usize = 32;
+
 /// `name`, or with a number before its ending: `photo.jpg`, `photo.1.jpg`.
+/// One too long for the Trash is cut before that; its `.trashinfo` has it
+/// whole.
 fn numbered(name: &[u8], attempt: u32) -> OsString {
-    if attempt == 0 {
-        return OsString::from_vec(name.to_vec());
-    }
+    let number = match attempt {
+        0 => String::new(),
+        _ => format!(".{attempt}"),
+    };
+    let too_long = name.len() + number.len() > LONGEST;
     let dot = match name.iter().rposition(|byte| *byte == b'.') {
-        Some(at) if at > 0 => at,
+        Some(at) if at > 0 && !(too_long && name.len() - at > LONGEST_ENDING) => at,
         _ => name.len(),
     };
-    let mut out = name[..dot].to_vec();
-    out.extend_from_slice(format!(".{attempt}").as_bytes());
-    out.extend_from_slice(&name[dot..]);
-    OsString::from_vec(out)
+    let (mut stem, ending) = name.split_at(dot);
+    if too_long {
+        stem = cut(stem, LONGEST - number.len() - ending.len());
+    }
+    OsString::from_vec([stem, number.as_bytes(), ending].concat())
+}
+
+/// The first `most` bytes of `name`, or a few less so that no UTF-8
+/// character is cut in two.
+fn cut(name: &[u8], most: usize) -> &[u8] {
+    let whole = |at: &usize| name.get(*at).is_none_or(|byte| byte & 0xC0 != 0x80);
+    let most = most.min(name.len());
+    // A character has four bytes at most; what is not UTF-8 is cut anywhere.
+    let end = (most.saturating_sub(3)..=most).rev().find(whole);
+    &name[..end.unwrap_or(most)]
 }
 
 /// Makes a folder nobody else reads, as the specification asks.
@@ -213,6 +234,43 @@ mod tests {
         fs::write(&photo, b"one").unwrap();
         assert!(put_in(&trash, &photo).is_err());
         assert_eq!(fs::read(&photo).unwrap(), b"one");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// With `.trashinfo` after it, a name of 246 bytes is too long for a file.
+    #[test]
+    fn a_long_name_is_cut_in_the_trash_only() {
+        let dir = scratch("long");
+        let trash = dir.join("Trash");
+        for name in [
+            format!("{}.mp4", "a".repeat(251)),
+            format!("{}.mp4", "ä".repeat(125)),
+            format!("x{}", "😀".repeat(63)),
+            format!("Wait.{}", "ж".repeat(125)),
+            "a".repeat(246),
+        ] {
+            let video = dir.join(&name);
+            let mut there = Vec::new();
+            // The second has a number as well.
+            for text in ["one", "two"] {
+                fs::write(&video, text).unwrap();
+                there.push(put_in(&trash, &video).unwrap());
+                assert!(!video.exists());
+            }
+            for (file, text) in there.iter().zip(["one", "two"]) {
+                assert_eq!(fs::read(file).unwrap(), text.as_bytes());
+                let short = file
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .expect("whole characters");
+                assert!(short.len() > 230, "no shorter than it has to be: {short}");
+                assert_eq!(short.ends_with(".mp4"), name.ends_with(".mp4"));
+                let info = trash.join(format!("info/{short}.trashinfo"));
+                let info = fs::read_to_string(info).unwrap();
+                assert!(info.contains(&format!("Path={}\n", encoded(&video))));
+            }
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
