@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use braun::record::{self, Finishing, Recorder};
 use zbus::blocking::{Connection, connection::Builder};
@@ -17,6 +17,21 @@ const LARGE: &str = "1080p";
 const LARGE_SIZE: (u32, u32) = (1920, 1080);
 /// The sensor service and the shell answer at once or not at all.
 const ANSWER: Duration = Duration::from_millis(300);
+
+/// The disk is full: said when a video cannot start and when one ends.
+const NO_ROOM: &str = "not enough room for a video";
+/// How long a video runs before it says how fast it grows.
+const GROWS: Duration = Duration::from_secs(10);
+/// With less than this many minutes left, a video says so.
+const SOON: u64 = 10;
+
+/// Why a video has to end.
+#[derive(Debug, PartialEq)]
+pub enum Ending {
+    /// The encoder went: it says why when the video is stopped.
+    Encoder,
+    Room(&'static str),
+}
 
 /// The video asked for, or running.
 pub struct Film {
@@ -31,6 +46,12 @@ pub struct Film {
     /// The window has heard that it runs.
     pub told: bool,
     frames: u32,
+    /// Since when braun's frames come.
+    since: Option<Instant>,
+    /// Bytes free beside the video.
+    room: fn(&std::path::Path) -> Option<u64>,
+    /// The minutes the disk has room for, once they are few.
+    pub left: Option<u64>,
     _awake: Option<Awake>,
 }
 
@@ -40,8 +61,8 @@ impl Film {
         let folder = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?).join("Videos/Camera");
         std::fs::create_dir_all(&folder).map_err(|_| "Videos/Camera cannot be made")?;
         let path = crate::engine::dated(&folder, "VID", "mp4", &crate::engine::local_time());
-        if !enough(&path) {
-            return Err("not enough room for a video");
+        if !enough(record::room(&path)) {
+            return Err(NO_ROOM);
         }
         let large = folder.join(LARGE).exists();
         Ok(Self {
@@ -52,6 +73,9 @@ impl Film {
             recorder: None,
             told: false,
             frames: 0,
+            since: None,
+            room: record::room,
+            left: None,
             _awake: Awake::new(),
         })
     }
@@ -65,15 +89,28 @@ impl Film {
             rotation: record::rotation(mounted, &self.up, self.front),
             sound: true,
         })?);
+        self.since = Some(Instant::now());
         Ok(())
     }
 
-    /// Whether the video has to end: the encoder went, or the disk is full,
-    /// which a look every two seconds says early enough.
-    pub fn ends(&mut self) -> bool {
+    /// Why the video has to end, if it does: the encoder went, or the disk is
+    /// full, which a look every two seconds says early enough.
+    pub fn ends(&mut self) -> Option<Ending> {
         self.frames += 1;
-        self.recorder.as_ref().is_some_and(Recorder::failed)
-            || (self.frames.is_multiple_of(60) && !enough(&self.path))
+        if self.recorder.as_ref().is_some_and(Recorder::failed) {
+            return Some(Ending::Encoder);
+        }
+        if !self.frames.is_multiple_of(60) {
+            return None;
+        }
+        let room = (self.room)(&self.path);
+        if !enough(room) {
+            return Some(Ending::Room(NO_ROOM));
+        }
+        let ran = self.since.map_or(Duration::ZERO, |since| since.elapsed());
+        let bytes = std::fs::metadata(&self.path).map_or(0, |file| file.len());
+        self.left = room.and_then(|room| minutes_left(room, bytes, ran));
+        None
     }
 
     pub fn stop(self) -> Option<Finishing> {
@@ -81,8 +118,19 @@ impl Film {
     }
 }
 
-fn enough(path: &std::path::Path) -> bool {
-    record::room(path).is_none_or(|room| room > record::LEAST_ROOM)
+fn enough(room: Option<u64>) -> bool {
+    room.is_none_or(|room| room > record::LEAST_ROOM)
+}
+
+/// The minutes a video that took `bytes` for the time it `ran` can go on
+/// with `room` bytes free; none while there are many or it is too early.
+fn minutes_left(room: u64, bytes: u64, ran: Duration) -> Option<u64> {
+    if ran < GROWS || bytes == 0 {
+        return None;
+    }
+    let seconds = room.saturating_sub(record::LEAST_ROOM) as f64 / (bytes as f64 / ran.as_secs_f64());
+    let minutes = (seconds / 60.0) as u64;
+    (minutes < SOON).then_some(minutes)
 }
 
 /// What `ask` answers, unless it takes longer than `ANSWER`.
@@ -130,5 +178,51 @@ impl Awake {
                 .deserialize()?;
             Ok(Self { _bus: bus })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn film(room: fn(&std::path::Path) -> Option<u64>) -> Film {
+        Film {
+            path: PathBuf::from("/nowhere/VID.mp4"),
+            size: SIZE,
+            up: String::new(),
+            front: false,
+            recorder: None,
+            told: false,
+            frames: 0,
+            since: None,
+            room,
+            left: None,
+            _awake: None,
+        }
+    }
+
+    /// What the video says over its first two seconds.
+    fn ends(mut film: Film) -> Option<Ending> {
+        (0..60).find_map(|_| film.ends())
+    }
+
+    #[test]
+    fn a_video_that_fills_the_disk_says_so() {
+        assert_eq!(ends(film(|_| Some(record::LEAST_ROOM))), Some(Ending::Room(NO_ROOM)));
+        assert_eq!(ends(film(|_| Some(record::LEAST_ROOM + 1))), None);
+        assert_eq!(ends(film(|_| None)), None);
+    }
+
+    #[test]
+    fn a_video_says_when_few_minutes_are_left() {
+        // Ten megabytes a second, as many bytes as ten seconds take.
+        let (rate, ran) = (10_000_000, Duration::from_secs(10));
+        let left = |seconds: u64| minutes_left(record::LEAST_ROOM + rate * seconds, rate * 10, ran);
+        assert_eq!(left(3600), None);
+        assert_eq!(left(600), None);
+        assert_eq!(left(599), Some(9));
+        assert_eq!(left(59), Some(0));
+        assert_eq!(minutes_left(record::LEAST_ROOM + rate, rate, Duration::from_secs(1)), None);
+        assert_eq!(minutes_left(0, rate * 10, ran), Some(0));
     }
 }

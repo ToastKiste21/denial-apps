@@ -102,6 +102,20 @@ enum Filming {
     Since(Instant),
 }
 
+/// A sentence on a chip.
+struct Notice {
+    text: SharedString,
+    at: Instant,
+    /// Until it is tapped: whoever holds the phone may look elsewhere.
+    stays: bool,
+}
+
+impl Notice {
+    fn shows(&self, now: Instant) -> bool {
+        self.stays || now - self.at < NOTICE
+    }
+}
+
 struct Mark {
     x: f32,
     y: f32,
@@ -168,6 +182,8 @@ pub struct Camera {
     filming: Option<Filming>,
     /// Counts a running video's seconds.
     _filming: Option<Task<()>>,
+    /// The minutes the disk has room for, once they are few.
+    film_left: Option<u64>,
     /// The burst is being taken.
     capturing: bool,
     /// Photos being developed.
@@ -178,7 +194,7 @@ pub struct Camera {
     turn: Option<Tween>,
     /// The last photo growing into its place when it is saved.
     arrival: Option<Tween>,
-    notice: Option<(SharedString, Instant)>,
+    notice: Option<Notice>,
 
     /// Newest first.
     photos: Vec<PathBuf>,
@@ -274,6 +290,7 @@ impl Camera {
             video: false,
             filming: None,
             _filming: None,
+            film_left: None,
             capturing: false,
             developing: 0,
             flash: None,
@@ -480,7 +497,9 @@ impl Camera {
                     }
                 }));
             }
+            Event::FilmLeft(minutes) => self.film_left = minutes,
             Event::FilmEnded => {
+                self.film_left = None;
                 self.filming = None;
                 self._filming = None;
             }
@@ -488,6 +507,9 @@ impl Camera {
             Event::Filmed(Err(error)) => {
                 self.filming = None;
                 self.note(error);
+                if let Some(notice) = &mut self.notice {
+                    notice.stays = true;
+                }
             }
             Event::Again => self.state = State::Opening,
             Event::Failed(error) => self.state = State::Failed(error.into()),
@@ -533,7 +555,11 @@ impl Camera {
     }
 
     fn note(&mut self, text: impl Into<SharedString>) {
-        self.notice = Some((text.into(), Instant::now()));
+        self.notice = Some(Notice {
+            text: text.into(),
+            at: Instant::now(),
+            stays: false,
+        });
     }
 
     /// Opens the camera on the camera screen while the window is seen, and
@@ -798,7 +824,7 @@ impl Camera {
                         || running(&self.arrival)
                         || self.developing > 0
                         || self.mark.as_ref().is_some_and(|mark| now - mark.at < MARK_FOR)
-                        || self.notice.as_ref().is_some_and(|(_, at)| now - *at < NOTICE)
+                        || self.notice.as_ref().is_some_and(|notice| !notice.stays && notice.shows(now))
                 }
                 Screen::Viewer => self.viewer.animating(now),
                 Screen::Grid => false,
@@ -912,6 +938,12 @@ impl Camera {
                         .bg(color(look.palette.error, if filming == Filming::Asked { 0.4 } else { 1.0 })),
                 )
                 .child(film_time(seconds))
+                .children(self.film_left.map(|minutes| {
+                    div()
+                        .text_size(px(14.))
+                        .text_color(solid(look.palette.error))
+                        .child(fill("{minutes} min left", &[("minutes", &minutes.max(1).to_string())]))
+                }))
         });
         let pill = island(look).h_full().rounded_full().p(px(2.)).flex().items_center().gap(px(2.));
         // Nothing else leads out: the lock screen lies under the window.
@@ -1210,9 +1242,9 @@ impl Camera {
 
     /// A chip a gutter under the preview: what was just done, or that
     /// photos are developing.
-    fn notice(&self, top: f32, now: Instant) -> Option<impl IntoElement> {
+    fn notice(&self, top: f32, now: Instant, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let text: SharedString = match &self.notice {
-            Some((text, at)) if now - *at < NOTICE => text.clone(),
+            Some(notice) if notice.shows(now) => notice.text.clone(),
             _ if self.developing > 1 => fill("Developing {count} photos", &[("count", &self.developing.to_string())]).into(),
             _ if self.developing > 0 => tr("Developing").into(),
             _ => return None,
@@ -1226,7 +1258,15 @@ impl Camera {
                 .px(px(INSET))
                 .flex()
                 .justify_center()
-                .child(notice_chip(&self.look, text).bg(solid(self.look.palette.raised))),
+                .child(
+                    notice_chip(&self.look, text)
+                        .id("notice")
+                        .bg(solid(self.look.palette.raised))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.notice = None;
+                            cx.notify();
+                        })),
+                ),
         )
     }
 
@@ -1241,7 +1281,7 @@ impl Camera {
             .relative()
             .child(self.top_bar(bar_top, now, cx))
             .child(self.preview(bounds, now, cx))
-            .children(self.notice(below, now))
+            .children(self.notice(below, now, cx))
             .child(self.controls((below, height - GESTURE_INSET), now, cx))
             .children(self.locked.then(|| self.way_out()))
     }

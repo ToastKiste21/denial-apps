@@ -16,7 +16,7 @@ use denial_look::words::{fill, tr, translate};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
-use crate::film::Film;
+use crate::film::{Ending, Film};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Facing {
@@ -106,6 +106,8 @@ pub enum Event {
     PhotoFailed(String),
     /// The video runs from now on.
     Filming,
+    /// The disk has room for this many more minutes of it, once they are few.
+    FilmLeft(Option<u64>),
     /// The video has ended and is being written.
     FilmEnded,
     /// The video is written, or why it is not.
@@ -598,21 +600,29 @@ impl Engine {
                     }
                 }
                 Reply::Video { slot, time } => {
-                    let mut ends = false;
+                    let mut ends = None;
                     let mut runs = false;
+                    let mut left = None;
                     if let Some(film) = &mut self.film
                         && let (Some(recorder), Some(nv12)) = (&mut film.recorder, session.video(slot))
                     {
                         recorder.frame(time, nv12);
                         runs = recorder.started() && !std::mem::replace(&mut film.told, true);
+                        let before = film.left;
                         ends = film.ends();
+                        left = (film.left != before).then_some(film.left);
                     }
                     self.send(&Request::ReleaseVideo(slot), &[]);
                     if runs {
                         let _ = self.events.send_blocking(Event::Filming);
                     }
-                    if ends {
-                        self.end_film(None);
+                    if let Some(left) = left {
+                        let _ = self.events.send_blocking(Event::FilmLeft(left));
+                    }
+                    match ends {
+                        Some(Ending::Room(why)) => self.end_film(Some(why.into())),
+                        Some(Ending::Encoder) => self.end_film(None),
+                        None => {}
                     }
                 }
                 Reply::RecordFailed(error) => self.end_film(Some(error)),
