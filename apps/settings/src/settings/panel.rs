@@ -116,6 +116,25 @@ impl Settings {
                     .child(self.separator(0.))
                     .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
         }
+        // First of the sizes: it is what one looks for who sees badly.
+        if let Some(size) = self.whole_size_label() {
+            let whole = self
+                .row(
+                    "display.whole",
+                    None,
+                    "Everything larger",
+                    Some("The lock screen, notifications and apps together".into()),
+                    (false, false),
+                )
+                .child(self.value(size))
+                .child(self.chevron());
+            screen = screen.child(self.separator(0.)).child(self.live(
+                whole,
+                live,
+                cx,
+                |this, _, cx| this.choose_whole_size(cx),
+            ));
+        }
         let shell = display.output.as_ref().filter(|_| self.shell_grows());
         let size = self
             .row(

@@ -37,6 +37,22 @@ fn automatic_shell_size(name: &str, scale: f64) -> f64 {
     }
 }
 
+/// How large everything on the phone's own display can be from the Display
+/// page. No larger: with the phone on its side the lock screen's keypad
+/// would not fit any more, and with it the way in.
+const WHOLE_SIZES: [(f64, &str); 3] = [(1.75, "Normal"), (2.0, "Large"), (2.25, "Very large")];
+
+/// "Large · 200%"; one set on the display's own page only by its number.
+fn whole_size(scale: f64) -> SharedString {
+    let name = WHOLE_SIZES
+        .iter()
+        .find(|(size, _)| (size - scale).abs() < 0.005);
+    match name {
+        Some((_, name)) => format!("{} · {}", say(*name), percent(scale)).into(),
+        None => percent(scale),
+    }
+}
+
 #[derive(Default)]
 pub(super) struct OutputModes {
     snapshot: Option<OutputConfiguration>,
@@ -67,6 +83,17 @@ impl OutputModes {
             .find(|output| Some(&output.name) == selected)
             .or_else(|| configuration.outputs.iter().find(|output| output.enabled))
             .or_else(|| configuration.outputs.first())
+    }
+
+    /// The phone's own panel, when its scale can be set.
+    fn panel(&self) -> Option<&ConfiguredOutput> {
+        let configuration = self.configuration()?;
+        let can = configuration.capabilities;
+        configuration
+            .outputs
+            .iter()
+            .find(|output| output.name.starts_with("DSI-") && output.enabled)
+            .filter(|_| can.scale && can.apply)
     }
 
     fn editing(&self) -> bool {
@@ -110,11 +137,14 @@ fn resolution(mode: OutputMode) -> SharedString {
 impl Settings {
     pub(super) fn follow_output_modes(&mut self, cx: &mut Context<Self>) {
         if !self.screen.is_page("displays") {
-            self.output_modes.reading = None;
             self.output_modes.draft = None;
             self.output_modes.input_deck = None;
             self.output_modes.arrangement = arrangement::Arrangement::default();
-            return;
+            // Display has the one row for the size of everything.
+            if !self.screen.is_page("display") {
+                self.output_modes.reading = None;
+                return;
+            }
         }
         if self.output_modes.reading.is_some() {
             return;
@@ -716,6 +746,43 @@ impl Settings {
         );
     }
 
+    /// What the Display page shows for the size of everything, on a phone's
+    /// own panel.
+    pub(super) fn whole_size_label(&self) -> Option<SharedString> {
+        Some(whole_size(self.output_modes.panel()?.scale))
+    }
+
+    /// Offers the sizes. The picked one is set at once and goes back by
+    /// itself unless it is kept, as from the display's own page.
+    pub(super) fn choose_whole_size(&mut self, cx: &mut Context<Self>) {
+        let Some(output) = self.output_modes.panel() else {
+            return;
+        };
+        let (name, current) = (output.name.clone(), output.scale);
+        let mut sizes: Vec<f64> = WHOLE_SIZES.iter().map(|(size, _)| *size).collect();
+        if !sizes.iter().any(|size| (size - current).abs() < 0.005) {
+            sizes.push(current);
+            sizes.sort_by(f64::total_cmp);
+        }
+        let choices = sizes
+            .into_iter()
+            .map(|size| (size, whole_size(size)))
+            .collect();
+        self.output_picker(
+            "Everything larger",
+            choices,
+            current,
+            cx,
+            move |this, size, _, cx| {
+                if !this.output_modes.editing() {
+                    return this.note("This display cannot be changed right now", cx);
+                }
+                this.edit_output(&name, |output| output.scale = *size, cx);
+                this.apply_output_modes(cx);
+            },
+        );
+    }
+
     fn choose_output_scale(&mut self, cx: &mut Context<Self>) {
         let Some(output) = self.output_modes.selected() else {
             return;
@@ -883,18 +950,47 @@ impl Settings {
                             );
                         }
                     }
-                    Err(Refusal(why)) => view.note(
-                        fill(
-                            "Could not apply display configuration: {why}",
-                            &[("why", &say(why))],
-                        ),
-                        cx,
-                    ),
+                    Err(Refusal(why)) => {
+                        // Only the displays' own page shows a draft as one.
+                        if !view.screen.is_page("displays") {
+                            view.output_modes.draft = None;
+                        }
+                        view.note(
+                            fill(
+                                "Could not apply display configuration: {why}",
+                                &[("why", &say(why))],
+                            ),
+                            cx,
+                        )
+                    }
                 }
                 view.follow_output_modes(cx);
                 cx.notify();
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_grows_only_as_far_as_the_keypad_fits() {
+        let largest = WHOLE_SIZES
+            .iter()
+            .map(|(size, _)| *size)
+            .fold(0.0, f64::max);
+        assert_eq!(largest, 2.25);
+        assert!(WHOLE_SIZES.is_sorted_by(|a, b| a.0 < b.0));
+        // Whole steps of the grid deniald rounds scales to.
+        assert!(
+            WHOLE_SIZES
+                .iter()
+                .all(|(size, _)| (size * 120.0).fract() == 0.0)
+        );
+        assert_eq!(whole_size(2.0), "Large · 200%");
+        assert_eq!(whole_size(1.9), "190%");
     }
 }

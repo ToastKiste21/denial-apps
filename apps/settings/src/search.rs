@@ -536,6 +536,11 @@ pub static ROWS: &[Row] = &[
     ),
     row(
         "display",
+        "Everything larger",
+        "schriftgröße, schrift größer, große schrift, text größer, größer, alles größer, vergrößern, sehschwäche, schlecht sehen, lupe, font size, text size, bigger text, larger",
+    ),
+    row(
+        "display",
         "App size",
         "schriftgröße, schrift größer, große schrift, kleine schrift, text größer, zoom, font size, text size, bigger text",
     ),
@@ -1142,6 +1147,8 @@ mod tests {
     const TYPED: &[(&str, &str)] = &[
         ("Dunkelmodus", "Appearance"),
         ("dark mode", "Appearance"),
+        ("Schriftgröße", "Everything larger"),
+        ("Alles größer", "Everything larger"),
         ("Animationen aus", "accessibility.motion"),
         ("Barrierefreiheit", "accessibility"),
         ("Schriftgröße", "App size"),

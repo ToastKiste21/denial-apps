@@ -892,6 +892,16 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Screen timeout", "熄屏时间"),
     ("When nothing touches it", "无操作时"),
     ("Refresh rate", "刷新率"),
+    ("Everything larger", "全部放大"),
+    (
+        "The lock screen, notifications and apps together",
+        "锁屏、通知和应用一起放大",
+    ),
+    ("Very large", "特大"),
+    (
+        "This display cannot be changed right now",
+        "目前无法更改此显示屏",
+    ),
     ("App size", "应用大小"),
     ("Shell size", "界面大小"),
     ("Default, {size}", "默认，{size}"),
@@ -3803,6 +3813,16 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Screen timeout", "Bildschirmabschaltung"),
     ("When nothing touches it", "Ohne Berührung"),
     ("Refresh rate", "Bildwiederholrate"),
+    ("Everything larger", "Alles größer"),
+    (
+        "The lock screen, notifications and apps together",
+        "Sperrbildschirm, Meldungen und Apps zusammen",
+    ),
+    ("Very large", "Sehr groß"),
+    (
+        "This display cannot be changed right now",
+        "Der Bildschirm lässt sich gerade nicht ändern",
+    ),
     ("App size", "App-Größe"),
     ("Shell size", "Größe der Oberfläche"),
     ("Default, {size}", "Standard, {size}"),
