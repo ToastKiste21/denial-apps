@@ -1,6 +1,6 @@
 //! Reads a QR code (ISO/IEC 18004) out of a grey picture: any version and
-//! level, turned and tilted, dark on light or, as on a dark screen, light on
-//! dark. What a code holds comes from
+//! level, turned, tilted or mirrored, dark on light or, as on a dark screen,
+//! light on dark. What a code holds comes from
 //! whoever printed it, so nothing here trusts a length or a count in it.
 
 /// Codewords of error correction in each block, by level (L, M, Q, H) and
@@ -282,8 +282,8 @@ impl Picture {
                 ])?;
                 let aligned = (version > 1).then(|| self.alignment(&rough, corners, size)).flatten();
                 aligned
-                    .and_then(|place| self.sampled(&place, size).text())
-                    .or_else(|| self.sampled(&self.settled(corners, fourth, size)?, size).text())
+                    .and_then(|place| self.sampled(&place, size).said())
+                    .or_else(|| self.sampled(&self.settled(corners, fourth, size)?, size).said())
             })
     }
 
@@ -600,6 +600,21 @@ impl Modules {
             }
         }
         bits.as_chunks::<8>().0.iter().map(|byte| byte.iter().fold(0, |word, bit| word << 1 | u8::from(*bit))).collect()
+    }
+
+    /// What the code says, also if it is mirrored: some phones show one so.
+    fn said(&self) -> Option<String> {
+        self.text().or_else(|| self.mirrored().text())
+    }
+
+    fn mirrored(&self) -> Self {
+        let mut mirrored = Self::blank(self.size);
+        for y in 0..self.size {
+            for x in 0..self.size {
+                mirrored.dark[y * self.size + x] = self.at(y, x);
+            }
+        }
+        mirrored
     }
 
     fn text(&self) -> Option<String> {
@@ -920,6 +935,17 @@ mod tests {
                 [(300.0, 0.0, 0.0), (400.0, 90.0, 0.0), (330.0, 33.0, 0.0), (380.0, 200.0, 0.25), (360.0, 5.0, -0.25)]
             {
                 assert_eq!(seen(&code, side, turn, tilt).as_deref(), Some(said), "{side} {turn} {tilt}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_code_is_read_too() {
+        for (code, said) in [(SMALL, "HTTPS://EXAMPLE.ORG/1"), (NETWORK, "WIFI:T:WPA;S:Guests;P:long word;;")] {
+            let code = modules(code).mirrored();
+            assert_eq!(code.text(), None);
+            for (turn, tilt) in [(0.0, 0.0), (33.0, 0.0), (185.0, 0.2)] {
+                assert_eq!(seen(&code, 330.0, turn, tilt).as_deref(), Some(said), "{turn} {tilt}");
             }
         }
     }
