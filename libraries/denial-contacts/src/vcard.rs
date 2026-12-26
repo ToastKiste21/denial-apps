@@ -4,9 +4,11 @@
 
 use std::borrow::Cow;
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::Read;
 use std::ops::Range;
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::alphabet::STANDARD;
@@ -436,6 +438,9 @@ fn kind<'a>(types: impl Iterator<Item = &'a str>) -> Kind {
     }
 }
 
+/// The largest file a PHOTO names that is read.
+const LARGEST_PHOTO: u64 = 8 * 1024 * 1024;
+
 /// A PHOTO's bytes: base64 in the card (3.0's ENCODING=b, 4.0's data: URI),
 /// or the file a file: URI names. Web URIs are not fetched.
 fn photo(property: &Property) -> Option<Vec<u8>> {
@@ -456,7 +461,23 @@ fn photo(property: &Property) -> Option<Vec<u8>> {
     }
     let path = value.strip_prefix("file://")?;
     let path = path.strip_prefix("localhost").unwrap_or(path);
-    std::fs::read(PathBuf::from(OsString::from_vec(percent_decode(path)))).ok()
+    photo_file(&PathBuf::from(OsString::from_vec(percent_decode(path))))
+}
+
+/// The bytes of the file `path`, which a card from anywhere may name: only
+/// a plain one, and not beyond `LARGEST_PHOTO`.
+fn photo_file(path: &Path) -> Option<Vec<u8>> {
+    // A pipe or a device may never end.
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(LARGEST_PHOTO + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= LARGEST_PHOTO).then_some(bytes)
 }
 
 /// A URI path with its `%XX` escapes decoded.
@@ -585,6 +606,37 @@ mod tests {
         ));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(cards[0].photo.as_deref(), Some(&b"JPEG"[..]));
+    }
+
+    /// A card from anywhere may name anything as its photo.
+    #[test]
+    fn a_photo_is_a_plain_file_of_a_size() {
+        let dir = std::env::temp_dir().join(format!("denial-photo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (most, more, pipe) = (dir.join("most"), dir.join("more"), dir.join("pipe"));
+        let sized = |path: &Path, size| File::create(path).unwrap().set_len(size).unwrap();
+        sized(&most, LARGEST_PHOTO);
+        sized(&more, LARGEST_PHOTO + 1);
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: `name` is a string with its end, and lives through the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let photo = |path: &Path| {
+            let card = format!(
+                "BEGIN:VCARD\nVERSION:4.0\nFN:File\nPHOTO:file://{}\nEND:VCARD\n",
+                path.display()
+            );
+            // On its own thread: reading the pipe would never end.
+            let (said, hears) = std::sync::mpsc::channel();
+            std::thread::spawn(move || said.send(parse(&card).remove(0).photo));
+            let wait = std::time::Duration::from_secs(20);
+            hears.recv_timeout(wait).expect("reading it ends")
+        };
+        assert_eq!(photo(&most).unwrap().len() as u64, LARGEST_PHOTO);
+        assert!(photo(&more).is_none());
+        assert_eq!(photo(Path::new("/dev/null")), None);
+        assert_eq!(photo(&dir), None);
+        assert_eq!(photo(&pipe), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
