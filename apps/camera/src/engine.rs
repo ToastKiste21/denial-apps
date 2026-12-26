@@ -16,6 +16,7 @@ use denial_look::words::{fill, tr, translate};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
+use crate::codes::{Code, Reader};
 use crate::film::{Ending, Film};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +98,8 @@ pub enum Command {
     Exposure(f32),
     /// The lamp, as braun numbers it: off, on, or a flash for each photo.
     Light(u8),
+    /// Whether the shutter takes photos: only then codes are read.
+    Photos(bool),
     /// Record a video, or end the one running.
     Film(bool),
     /// The window is gone: the thread, and the camera with it, ends once the
@@ -124,6 +127,8 @@ pub enum Event {
     FilmEnded,
     /// The video is written, or why it is not.
     Filmed(Result<(), String>),
+    /// What a QR code in the preview says, for each time it is seen.
+    Code(Code),
     /// The sensor skipped: the camera opens again by itself.
     Again,
     /// The camera failed, or braun did.
@@ -220,6 +225,8 @@ struct Engine {
     folder: Option<PathBuf>,
     events: async_channel::Sender<Event>,
     recycle: async_channel::Receiver<Vec<u8>>,
+    codes: Option<Reader>,
+    photos: bool,
     session: Option<Box<dyn Link>>,
     cameras: Vec<Info>,
     /// The camera the window picked; until it does, the main back one.
@@ -260,13 +267,22 @@ const STEADY: u32 = 90;
 /// braun waits up to two seconds for the focus, and a burst takes nearly one.
 const CLOSE: Duration = Duration::from_secs(3);
 
-/// Runs the camera until the window goes away.
+/// Runs the camera until the window goes away; with `codes`, QR codes before
+/// it are read.
 pub fn run(
     inbox: Inbox,
     events: async_channel::Sender<Event>,
     recycle: async_channel::Receiver<Vec<u8>>,
+    codes: bool,
 ) {
-    Engine::new(connect, crate::library::folder(), events, recycle).run(&inbox);
+    let found = events.clone();
+    let mut engine = Engine::new(connect, crate::library::folder(), events, recycle);
+    if codes {
+        engine.codes = Reader::new(move |code| found.send_blocking(Event::Code(code)).is_ok())
+            .inspect_err(|error| eprintln!("camera: no QR codes: {error}"))
+            .ok();
+    }
+    engine.run(&inbox);
 }
 
 impl Engine {
@@ -281,6 +297,8 @@ impl Engine {
             folder,
             events,
             recycle,
+            codes: None,
+            photos: true,
             session: None,
             cameras: Vec::new(),
             wanted: None,
@@ -480,6 +498,7 @@ impl Engine {
                 self.light = light;
                 self.shine(light);
             }
+            Command::Photos(photos) => self.photos = photos,
             Command::Film(true) => self.film(),
             Command::Film(false) => self.end_film(None),
             Command::Finish => {
@@ -607,6 +626,7 @@ impl Engine {
 
     fn replies(&mut self) {
         loop {
+            let reads = self.shown && self.photos && !self.front();
             let Some(session) = &mut self.session else {
                 return;
             };
@@ -632,6 +652,13 @@ impl Engine {
                 }
                 Reply::Frame { slot, width, height, .. } => {
                     self.steady = self.steady.saturating_add(1);
+                    // A front camera's preview is mirrored.
+                    if reads
+                        && let Some(codes) = &mut self.codes
+                        && let Some(picture) = session.frame(slot, width, height)
+                    {
+                        codes.look(picture, width, height);
+                    }
                     // The window takes one preview at a time; skip copying
                     // frames it has no time for yet, or no one sees.
                     if self.events.is_full() || !self.shown {

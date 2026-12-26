@@ -29,6 +29,7 @@ use gpui::{
 use braun::client::Info;
 use braun::proto::{EXPOSURE_MOST, LIGHT_FLASH, LIGHT_OFF, LIGHT_ON};
 
+use crate::codes::Code;
 use crate::engine::{Command, Commands, Event, Facing, exposes};
 use crate::library::{self, Loaded, Request};
 use crate::turn;
@@ -82,12 +83,16 @@ const SUN: f32 = 22.0;
 const GRID_ALPHA: f32 = 0.4;
 /// Tint over the blurred last frame while the camera opens.
 const OPENING_TINT: f32 = 0.35;
+/// As much of a link as its card shows, in letters.
+const LINK_SHOWN: usize = 200;
 /// The preview blinks dark this deep when the burst starts.
 const BLINK: f32 = 0.75;
 /// One turn of the developing arc.
 const SPIN: Duration = Duration::from_millis(900);
 /// How far up from the lowest edge a swipe leaves the camera, lp.
 const LEAVE: f32 = 56.0;
+/// A code's card stays this long after the code was last seen.
+const CODE_FOR: Duration = Duration::from_millis(4000);
 const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
 
 enum State {
@@ -221,6 +226,9 @@ pub struct Camera {
     /// The last photo growing into its place when it is saved.
     arrival: Option<Tween>,
     notice: Option<Notice>,
+    /// What the code before the camera says, and when it was last seen.
+    code: Option<(Code, Instant)>,
+    _code: Option<Task<()>>,
 
     /// Newest first.
     photos: Vec<PathBuf>,
@@ -331,6 +339,8 @@ impl Camera {
             turn: None,
             arrival: None,
             notice: None,
+            code: None,
+            _code: None,
             photos: if locked { Vec::new() } else { library::photos() },
             thumbnails: HashMap::new(),
             screens: HashMap::new(),
@@ -546,6 +556,7 @@ impl Camera {
                     notice.stays = true;
                 }
             }
+            Event::Code(code) => return self.found(code, cx),
             Event::Again => self.state = State::Opening,
             Event::Failed(error) => self.state = State::Failed(error.into()),
         }
@@ -606,6 +617,7 @@ impl Camera {
             self.closed = closed;
             self.exposure = 0.0;
             self.mark = None;
+            self.code = None;
             if closed {
                 // The timer would find no camera.
                 self.cancel_countdown();
@@ -878,6 +890,45 @@ impl Camera {
         true
     }
 
+    /// A code is before the camera: its card shows, until it has not been seen
+    /// for a while. Nothing else comes of it.
+    fn found(&mut self, code: Code, cx: &mut Context<Self>) {
+        if !reads(self.locked, self.films(), self.closed) {
+            return;
+        }
+        let new = self.code.as_ref().is_none_or(|(shown, _)| *shown != code);
+        self.code = Some((code, Instant::now()));
+        if new {
+            self._code = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(500)).await;
+                    let shown = this.update(cx, |view, cx| {
+                        let gone = view.code.as_ref().is_none_or(|(_, seen)| seen.elapsed() >= CODE_FOR);
+                        if gone {
+                            view.code = None;
+                            cx.notify();
+                        }
+                        !gone
+                    });
+                    if !matches!(shown, Ok(true)) {
+                        return;
+                    }
+                }
+            }));
+            cx.notify();
+        }
+    }
+
+    /// The button on a link's card: the address goes to the browser. Never
+    /// from over the lock screen.
+    fn open_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        if reads(self.locked, self.films(), self.closed) {
+            self.code = None;
+            cx.open_url(url);
+            cx.notify();
+        }
+    }
+
     /// The camera open has a lamp.
     fn has_light(&self) -> bool {
         self.cameras
@@ -1023,6 +1074,8 @@ impl Camera {
                     this.video = !this.video;
                     this.note(tr(if this.video { "Video" } else { "Photo" }));
                     this.sync_light();
+                    this.code = None;
+                    let _ = this.commands.try_send(Command::Photos(!this.video));
                     cx.notify();
                 }))
         });
@@ -1209,7 +1262,65 @@ impl Camera {
                     ),
             )
         }));
-        area.child(self.lens_buttons(now, cx))
+        area.children(self.code_card(cx)).child(self.lens_buttons(now, cx))
+    }
+
+    /// What the code before the camera says, over the lenses: a link with its
+    /// host first and a button, a network with its password, or text.
+    fn code_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (code, _) = self.code.as_ref()?;
+        let look = &self.look;
+        let (title, lines, url) = match code {
+            Code::Link { url, host } => {
+                let mut whole: String = url.chars().take(LINK_SHOWN).collect();
+                if whole.len() < url.len() {
+                    whole.push('…');
+                }
+                (host.clone(), vec![whole], Some(url.clone()))
+            }
+            Code::Wifi { name, password } => {
+                let mut lines = vec![fill("Network: {name}", &[("name", name)])];
+                lines.push(match password {
+                    Some(password) => fill("Password: {password}", &[("password", password)]),
+                    None => tr("No password").into(),
+                });
+                (tr("Wi-Fi network").to_string(), lines, None)
+            }
+            Code::Text(text) => (tr("QR code").to_string(), vec![text.clone()], None),
+        };
+        Some(
+            div()
+                .absolute()
+                .left(px(INSET))
+                .right(px(INSET))
+                .bottom(px(12. + ZOOM + 6. + 10.))
+                .flex()
+                .justify_center()
+                .child(
+                    island(look)
+                        .id("code")
+                        .occlude()
+                        .max_w(px(480.))
+                        .p(px(14.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .text_color(solid(look.palette.foreground))
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(title))
+                        .children(lines.into_iter().map(|line| {
+                            div().text_size(px(14.)).text_color(solid(look.palette.secondary)).child(line)
+                        }))
+                        .children(url.map(|url| {
+                            div().mt(px(6.)).flex().child(self.pill("open-link", tr("Open link")).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_link(&url, cx);
+                                }),
+                            ))
+                        })),
+                ),
+        )
     }
 
     /// The exposure beside the mark at `at`: a line, and the sun on it as far
@@ -1515,6 +1626,12 @@ impl Camera {
     }
 }
 
+/// Whether the window heeds codes: on the camera screen, for photos, and
+/// never over the lock screen.
+fn reads(locked: bool, films: bool, closed: bool) -> bool {
+    !locked && !films && !closed
+}
+
 /// The exposure once a finger that started at `from` has moved up by `up`.
 fn stops(from: f32, up: f32) -> f32 {
     let stops = (from + up / STOP_LENGTH).clamp(-EXPOSURE_MOST, EXPOSURE_MOST);
@@ -1707,6 +1824,15 @@ mod tests {
     fn the_lamp_flashes_for_photos_and_is_lit_for_videos() {
         assert_eq!((lamp(false, false), lamp(false, true)), (0, 0));
         assert_eq!((lamp(true, false), lamp(true, true)), (2, 1));
+    }
+
+    #[test]
+    fn codes_are_for_photos_and_never_over_the_lock_screen() {
+        assert!(reads(false, false, false));
+        for (films, closed) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert!(!reads(true, films, closed));
+        }
+        assert!(!reads(false, true, false) && !reads(false, false, true));
     }
 
     #[test]

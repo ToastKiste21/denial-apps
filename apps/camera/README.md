@@ -30,6 +30,13 @@ line with a sun stands beside the mark: a finger moving up or down over the
 preview makes the picture up to two stops brighter or darker, until the next
 tap or another camera.
 
+A QR code before a back camera is read twice a second while the shutter takes
+photos (`src/qr.rs`, on a thread of its own), and a card says what is in it,
+until it has been gone for four seconds: text, a Wi-Fi network with its
+password, or a web address with its host first. Nothing happens by itself; an
+address has a button that opens it. Only a plain `http` or `https` address gets
+one. The camera over the lock screen reads no codes.
+
 Where a camera says it has a lamp, the pill starts with a lightning bolt: a
 flash for each photo, or the light on while the shutter takes videos. It goes
 out when the window is hidden. An older braun says of no camera that it has a

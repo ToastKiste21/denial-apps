@@ -1,8 +1,10 @@
 mod camera;
+mod codes;
 mod engine;
 mod exif;
 mod film;
 mod library;
+mod qr;
 mod turn;
 mod words;
 
@@ -34,7 +36,8 @@ fn main() {
     let finish = commands.clone();
     let engine = std::thread::Builder::new()
         .name("camera".into())
-        .spawn(move || engine::run(inbox, engine_events, recycle_rx))
+        // Over the lock screen no code is read: nothing opens from there.
+        .spawn(move || engine::run(inbox, engine_events, recycle_rx, !locked))
         .expect("camera thread");
     let (library, library_requests) = async_channel::unbounded();
     let (library_loaded, loaded) = async_channel::bounded(4);
