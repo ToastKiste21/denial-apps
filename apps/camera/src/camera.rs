@@ -489,6 +489,7 @@ impl Camera {
                 self.filming = None;
                 self.note(error);
             }
+            Event::Again => self.state = State::Opening,
             Event::Failed(error) => self.state = State::Failed(error.into()),
         }
         cx.notify();
@@ -567,9 +568,12 @@ impl Camera {
     }
 
     /// The shutter: the photo now, or after the timer; during the timer, a
-    /// stop.
+    /// stop; after a failure, another try.
     fn release(&mut self, cx: &mut Context<Self>) {
-        if self.countdown.is_some() {
+        if matches!(self.state, State::Failed(_)) {
+            self.cancel_countdown();
+            self.retry(cx);
+        } else if self.countdown.is_some() {
             self.cancel_countdown();
             cx.notify();
         } else if self.filming.is_some() {
@@ -580,6 +584,15 @@ impl Camera {
             }
         } else {
             self.shoot(cx);
+        }
+    }
+
+    /// Opens the camera that failed again; the camera thread also looks for
+    /// braun and its cameras anew when it had none.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        if self.commands.try_send(Command::Hide(self.closed)).is_ok() {
+            self.state = State::Opening;
+            cx.notify();
         }
     }
 
@@ -807,6 +820,25 @@ impl Camera {
             .active(move |control| control.bg(pressed))
     }
 
+    /// A button with a word in it, on an island over the preview.
+    fn pill(&self, id: &'static str, label: &'static str) -> Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .h(px(BAR))
+            .px(px(20.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(solid(self.look.palette.control))
+            .text_size(px(15.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(solid(self.look.palette.foreground))
+            .cursor_pointer()
+            .active(|pill| pill.opacity(0.7))
+            .child(label)
+    }
+
     fn top_bar(&self, top: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
         let tint = |on: bool| solid(if on { look.accent } else { look.palette.foreground });
@@ -1004,7 +1036,17 @@ impl Camera {
                     .p(px(16.))
                     .text_size(px(15.))
                     .text_color(solid(look.palette.foreground))
-                    .child(message),
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(div().text_center().child(message))
+                    .child(
+                        self.pill("retry", tr("Try again")).on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.retry(cx);
+                        })),
+                    ),
             )
         }));
         area.child(self.lens_buttons(now, cx))

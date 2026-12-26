@@ -16,6 +16,7 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("not enough room for a video", "空间不足，无法录制视频"),
     ("Macro on", "微距开启"),
     ("Macro off", "微距关闭"),
+    ("Try again", "重试"),
     // The gallery.
     ("Photos", "照片"),
     ("Photo", "照片"),
@@ -84,6 +85,7 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Saved to Videos", "In Videos gespeichert"),
     ("Macro on", "Makro an"),
     ("Macro off", "Makro aus"),
+    ("Try again", "Erneut versuchen"),
     // The gallery.
     ("Photos", "Fotos"),
     ("Photo", "Foto"),
@@ -174,6 +176,9 @@ pub static GERMAN: &[(&str, &str)] = &[
         "no GPU to render the video",
         "der Grafikchip steht dafür nicht bereit",
     ),
+    ("no frame from the sensor", "der Sensor liefert kein Bild"),
+    ("the camera closed", "die Kamera wurde geschlossen"),
+    ("a photo is being taken", "gerade wird ein Foto aufgenommen"),
     ("a video is being recorded", "gerade läuft eine Videoaufnahme"),
 ];
 

@@ -110,6 +110,8 @@ pub enum Event {
     FilmEnded,
     /// The video is written, or why it is not.
     Filmed(Result<(), String>),
+    /// The sensor skipped: the camera opens again by itself.
+    Again,
     /// The camera failed, or braun did.
     Failed(String),
 }
@@ -215,6 +217,10 @@ struct Engine {
     /// Something failed: nothing is tried again until the window asks for
     /// something, so that two apps never take the camera back and forth.
     stalled: bool,
+    /// The sensor sent no frame: the camera opens again then. That happens
+    /// once; `steady` counts the frames since, and enough allow it again.
+    again: Option<Instant>,
+    steady: u32,
     shots: HashMap<u32, Shot>,
     next_shot: u32,
     film: Option<Film>,
@@ -227,6 +233,12 @@ struct Engine {
 
 /// How long photos may still take once the window is gone.
 const FINISH: Duration = Duration::from_secs(20);
+/// What braun says when a sensor falls silent, after the camera's name.
+const SILENT: &str = "no frame from the sensor";
+/// How long after that the camera opens again.
+const AGAIN: Duration = Duration::from_secs(1);
+/// Frames after which a camera works: some three seconds of them.
+const STEADY: u32 = 90;
 /// How long the camera stays open for a burst once the window is hidden:
 /// braun waits up to two seconds for the focus, and a burst takes nearly one.
 const CLOSE: Duration = Duration::from_secs(3);
@@ -259,6 +271,8 @@ impl Engine {
             shown: true,
             open: None,
             stalled: false,
+            again: None,
+            steady: STEADY,
             shots: HashMap::new(),
             next_shot: 1,
             film: None,
@@ -275,9 +289,13 @@ impl Engine {
                     return;
                 }
             } else {
+                if self.again.is_some_and(|at| Instant::now() >= at) {
+                    self.again = None;
+                    self.stalled = false;
+                }
                 self.catch_up();
             }
-            let next = [self.finish, self.closing].into_iter().flatten().min();
+            let next = [self.finish, self.closing, self.again].into_iter().flatten().min();
             // Rounded up, so that it is past when the wait ends.
             let timeout = next.map_or(-1, |at| {
                 at.saturating_duration_since(Instant::now()).as_millis() as libc::c_int + 1
@@ -379,6 +397,11 @@ impl Engine {
 
     fn command(&mut self, command: Command) {
         self.stalled = false;
+        self.again = None;
+        if self.cameras.is_empty() {
+            // There may be some by now: braun says so to a new session.
+            self.session = None;
+        }
         match command {
             Command::Open(id) => {
                 self.end_film(None);
@@ -544,6 +567,7 @@ impl Engine {
                     });
                 }
                 Reply::Frame { slot, width, height, .. } => {
+                    self.steady = self.steady.saturating_add(1);
                     // The window takes one preview at a time; skip copying
                     // frames it has no time for yet, or no one sees.
                     if self.events.is_full() || !self.shown {
@@ -613,7 +637,15 @@ impl Engine {
                     // The bursts not yet in went with the camera.
                     self.fail_shots(|shot| !shot.captured, &error);
                     self.open = None;
-                    self.failed(error);
+                    if self.shown && self.steady >= STEADY && error.ends_with(SILENT) {
+                        eprintln!("camera: {error}, once more");
+                        self.steady = 0;
+                        self.stalled = true;
+                        self.again = Some(Instant::now() + AGAIN);
+                        let _ = self.events.send_blocking(Event::Again);
+                    } else {
+                        self.failed(error);
+                    }
                 }
                 Reply::Failed(shot, error) => {
                     if let Some(shot) = self.shots.remove(&shot) {
@@ -655,8 +687,13 @@ impl Engine {
 }
 
 /// What braun says went wrong, in the user's language when the app has it.
+/// It may start with a camera's name, which stays.
 fn worded(error: &str) -> String {
-    translate(error).unwrap_or(error).to_owned()
+    if let Some(words) = translate(error) {
+        return words.to_owned();
+    }
+    let named = error.split_once(": ").and_then(|(name, rest)| Some(format!("{name}: {}", translate(rest)?)));
+    named.unwrap_or_else(|| error.to_owned())
 }
 
 fn not_saved(error: &str) -> String {
@@ -951,6 +988,51 @@ mod tests {
         // Nothing else is left beside the photos.
         assert_eq!(std::fs::read_dir(&stage.folder).unwrap().count(), 9);
         stage.ends();
+    }
+
+    #[test]
+    fn a_silent_sensor_is_tried_once_more_and_then_when_asked() {
+        let mut stage = Stage::new("silent");
+        let open = Request::Open("back-main".into());
+        assert_eq!(stage.braun.hears(), open);
+        stage.braun.says(Reply::Failed(0, "OV50E40: no frame from the sensor".into()));
+        stage.event(|event| match event {
+            Event::Again => Some(()),
+            Event::Failed(error) => panic!("{error}"),
+            _ => None,
+        });
+        assert_eq!(stage.braun.hears(), open);
+        let failed = |stage: &Stage| {
+            stage.event(|event| match event {
+                Event::Failed(error) => Some(error),
+                _ => None,
+            })
+        };
+        stage.braun.says(Reply::Failed(0, "OV50E40: no frame from the sensor".into()));
+        assert_eq!(failed(&stage), "OV50E40: no frame from the sensor");
+        assert!(stage.braun.hears_nothing(AGAIN + Duration::from_millis(300)));
+        // Try again, as the window asks for it.
+        stage.tell(Command::Hide(false));
+        assert_eq!(stage.braun.hears(), open);
+        // Two apps never take the camera back and forth.
+        stage.braun.says(Reply::Failed(0, "another app took the camera".into()));
+        failed(&stage);
+        assert!(stage.braun.hears_nothing(AGAIN + Duration::from_millis(300)));
+        stage.ends();
+    }
+
+    #[test]
+    fn german_names_the_camera_that_failed() {
+        denial_look::words::in_german(
+            "engine::tests::german_names_the_camera_that_failed",
+            crate::words::GERMAN,
+            crate::words::GERMAN_ONE,
+            || {
+                assert_eq!(worded("S5KJN1: no frame from the sensor"), "S5KJN1: der Sensor liefert kein Bild");
+                assert_eq!(worded("another app took the camera"), "Eine andere App verwendet die Kamera");
+                assert_eq!(worded("S5KJN1: something new"), "S5KJN1: something new");
+            },
+        );
     }
 
     #[test]
