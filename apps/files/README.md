@@ -38,6 +38,8 @@ search and clipboard state intact across resizes:
 
 - Deleting always asks and always goes to Trash first; only what is in Trash can
   be deleted for good.
+- Moving to another storage, such as a card, and to or from Trash there,
+  removes the original only once the copy is written out (`syncfs`).
 - Directory reads, recursive search, folder size totals, thumbnail decoding,
   text previews, FreeDesktop Trash (`~/.local/share/Trash`), copy/move (with
   cross-device fallback and collision-safe naming), and deletion all run off

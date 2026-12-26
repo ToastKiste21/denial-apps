@@ -6,7 +6,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::os::unix::process::CommandExt;
@@ -637,10 +637,12 @@ pub fn run_transfer(
                 Some(dest_dir) => move_into(&source, dest_dir, &cancel, &mut reporter).map(Some),
                 None => Err(tr("No destination folder").to_owned()),
             },
-            TransferKind::Trash => move_to_trash(&source, &cancel, &mut reporter).map(|()| None),
-            TransferKind::Restore => {
-                restore_from_trash(&source, &cancel, &mut reporter).map(Some)
-            }
+            TransferKind::Trash => trash()
+                .and_then(|trash| move_to_trash(&trash, &source, &cancel, &mut reporter))
+                .map(|()| None),
+            TransferKind::Restore => trash()
+                .and_then(|trash| restore_from_trash(&trash, &source, &cancel, &mut reporter))
+                .map(Some),
             TransferKind::Delete => delete_path(&source, &cancel).map(|()| None),
             TransferKind::EmptyTrash => Ok(None),
         };
@@ -772,6 +774,41 @@ fn copy_whole(
     })
 }
 
+/// Copies `source` to `target` like `copy_whole`, for an original that is
+/// removed next: the copy is on the disk or card itself then, not only in
+/// memory. A card pulled out or a dead battery would leave neither.
+fn copy_to_last(
+    source: &Path,
+    target: &Path,
+    cancel: &AtomicBool,
+    reporter: &mut Reporter<'_>,
+) -> Result<(), String> {
+    // Opened before the copy, to hear of all that goes wrong writing it.
+    let folder = target
+        .parent()
+        .ok_or_else(|| tr("Invalid name").to_owned())?;
+    let storage = File::open(folder).map_err(why)?;
+    copy_whole(source, target, cancel, reporter)?;
+    write_out(&storage).map_err(|error| {
+        let _ = remove(target);
+        why(error)
+    })
+}
+
+/// Writes out what waits in memory for the storage `on_it` lies on, at once
+/// for a whole folder: a card is slow at one small file after the other.
+fn write_out(on_it: &File) -> io::Result<()> {
+    #[cfg(test)]
+    if tests::CARD_IS_GONE.get() {
+        return Err(io::Error::from_raw_os_error(libc::EIO));
+    }
+    // SAFETY: the descriptor is open for as long as `on_it` lives.
+    match unsafe { libc::syncfs(on_it.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 fn copy_recursive(
     source: &Path,
     target: &Path,
@@ -854,7 +891,7 @@ fn move_into(
     match fs::rename(source, &target) {
         Ok(()) => Ok(target),
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            copy_whole(source, &target, cancel, reporter)?;
+            copy_to_last(source, &target, cancel, reporter)?;
             remove(source).map_err(why)?;
             Ok(target)
         }
@@ -862,14 +899,19 @@ fn move_into(
     }
 }
 
+/// The user's Trash, or what to say without one.
+fn trash() -> Result<PathBuf, String> {
+    trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())
+}
+
 fn move_to_trash(
+    trash: &Path,
     source: &Path,
     cancel: &AtomicBool,
     reporter: &mut Reporter<'_>,
 ) -> Result<(), String> {
-    let root = trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())?;
     fs::symlink_metadata(source).map_err(why)?;
-    let place = denial_trash::reserve(&root, source).map_err(|error| match error.kind() {
+    let place = denial_trash::reserve(trash, source).map_err(|error| match error.kind() {
         io::ErrorKind::InvalidInput => tr("Invalid name").to_owned(),
         io::ErrorKind::AlreadyExists => tr("Could not reserve space in Trash").to_owned(),
         _ => why(error),
@@ -877,7 +919,7 @@ fn move_to_trash(
     match fs::rename(source, &place.file) {
         Ok(()) => Ok(()),
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            if let Err(error) = copy_whole(source, &place.file, cancel, reporter) {
+            if let Err(error) = copy_to_last(source, &place.file, cancel, reporter) {
                 place.give_up();
                 return Err(error);
             }
@@ -893,17 +935,17 @@ fn move_to_trash(
 }
 
 fn restore_from_trash(
+    trash: &Path,
     trashed_file: &Path,
     cancel: &AtomicBool,
     reporter: &mut Reporter<'_>,
 ) -> Result<PathBuf, String> {
-    let root = trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())?;
     let mut info_name = trashed_file
         .file_name()
         .ok_or_else(|| tr("Invalid name").to_owned())?
         .to_os_string();
     info_name.push(".trashinfo");
-    let info_file = root.join("info").join(info_name);
+    let info_file = trash.join("info").join(info_name);
     let home = crate::model::home_dir();
     let info = parse_trashinfo(&info_file, &home)
         .ok_or_else(|| tr("Original location is unknown").to_owned())?;
@@ -921,7 +963,7 @@ fn restore_from_trash(
     match fs::rename(trashed_file, &target) {
         Ok(()) => {}
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            copy_whole(trashed_file, &target, cancel, reporter)?;
+            copy_to_last(trashed_file, &target, cancel, reporter)?;
             remove(trashed_file).map_err(why)?;
         }
         Err(error) => return Err(why(error)),
@@ -945,8 +987,7 @@ fn delete_path(path: &Path, cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         return Err(tr("Cancelled").to_owned());
     }
-    let root = trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())?;
-    delete_from(&root, path)
+    delete_from(&trash()?, path)
 }
 
 fn delete_from(trash: &Path, path: &Path) -> Result<(), String> {
@@ -1022,9 +1063,16 @@ fn empty_trash(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::os::unix::fs::MetadataExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    thread_local! {
+        /// Writing out to the card fails, on this thread.
+        pub(super) static CARD_IS_GONE: Cell<bool> = const { Cell::new(false) };
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -1130,6 +1178,51 @@ mod tests {
         assert!(!to.exists());
         assert!(from.join("sub/b").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Between two storages the original goes only once its copy is written
+    /// out: by moving, to Trash and back.
+    #[test]
+    fn the_original_stays_until_the_copy_is_written_out() {
+        let here = temp_dir("card");
+        let card = Path::new("/dev/shm").join(here.file_name().unwrap());
+        if fs::create_dir(&card).is_err()
+            || fs::metadata(&card).unwrap().dev() == fs::metadata(&here).unwrap().dev()
+        {
+            eprintln!("skipped: no second storage here");
+            return;
+        }
+        let trash = here.join("Trash");
+        let photos = card.join("photos");
+        fs::create_dir(&photos).unwrap();
+        fs::write(photos.join("a.jpg"), b"photo").unwrap();
+        let (tx, _rx) = async_channel::unbounded();
+        let mut reporter = Reporter::new(&tx, 1, 0);
+        let cancel = AtomicBool::new(false);
+        let count = |folder: &Path| fs::read_dir(folder).unwrap().count();
+
+        CARD_IS_GONE.set(true);
+        assert!(move_into(&photos, &here, &cancel, &mut reporter).is_err());
+        assert!(!here.join("photos").exists());
+        assert!(move_to_trash(&trash, &photos, &cancel, &mut reporter).is_err());
+        assert_eq!(count(&trash.join("files")) + count(&trash.join("info")), 0);
+        assert_eq!(fs::read(photos.join("a.jpg")).unwrap(), b"photo");
+        CARD_IS_GONE.set(false);
+        move_to_trash(&trash, &photos, &cancel, &mut reporter).unwrap();
+        assert!(!photos.exists());
+
+        let trashed = trash.join("files/photos");
+        CARD_IS_GONE.set(true);
+        assert!(restore_from_trash(&trash, &trashed, &cancel, &mut reporter).is_err());
+        assert!(!photos.exists() && trash.join("info/photos.trashinfo").exists());
+        assert_eq!(fs::read(trashed.join("a.jpg")).unwrap(), b"photo");
+        CARD_IS_GONE.set(false);
+        restore_from_trash(&trash, &trashed, &cancel, &mut reporter).unwrap();
+        let moved = move_into(&photos, &here, &cancel, &mut reporter).unwrap();
+        assert_eq!(fs::read(moved.join("a.jpg")).unwrap(), b"photo");
+        assert!(!photos.exists());
+        fs::remove_dir_all(&card).unwrap();
+        fs::remove_dir_all(&here).unwrap();
     }
 
     #[test]

@@ -16,6 +16,8 @@ pass their tests on a PC, but nobody has used them for real yet:
 - **The wait after wrong PINs** in Settings: never waited out on the phone.
 - **Files and Gallery** in German, Trash, the note on HEIC and AVIF photos and
   "Open with another app": only on a PC, not with the phone's portal.
+- **Moving to and from a card** in Files: only between two storages of a PC,
+  not with a real card pulled out.
 - **How much of the processor a video takes** in Gallery: never measured on
   the phone.
 - **A tap of the motor on dialling keys**, and **bringing back an alarm**.
