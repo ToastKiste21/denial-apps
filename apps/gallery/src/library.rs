@@ -54,6 +54,7 @@ pub struct MediaItem {
     /// Unix seconds for sorting.
     pub timestamp: i64,
     pub bytes: u64,
+    pub modified: Option<SystemTime>,
     /// Oriented pixel dimensions when known (0 when unknown, e.g. videos).
     pub width: u32,
     pub height: u32,
@@ -279,6 +280,20 @@ fn save_index_cache(cache: &HashMap<String, CachedMeta>) {
     }
 }
 
+/// The files of `before` that `now` no longer has as they were: written to,
+/// replaced or gone. What was decoded from them is out of date.
+pub fn outdated(before: &[MediaItem], now: &[MediaItem]) -> Vec<PathBuf> {
+    let now: HashMap<&Path, _> = now
+        .iter()
+        .map(|item| (item.path.as_path(), (item.bytes, item.modified)))
+        .collect();
+    before
+        .iter()
+        .filter(|item| now.get(item.path.as_path()) != Some(&(item.bytes, item.modified)))
+        .map(|item| item.path.clone())
+        .collect()
+}
+
 /// Scans `extra_roots` plus default media roots, returning sorted items
 /// (newest first), grouped albums, and directories to watch with inotify.
 pub fn scan(extra_roots: &[PathBuf], favorites: &HashSet<PathBuf>) -> LibrarySnapshot {
@@ -408,6 +423,7 @@ pub fn scan(extra_roots: &[PathBuf], favorites: &HashSet<PathBuf>) -> LibrarySna
             taken,
             timestamp,
             bytes,
+            modified: mtime,
             width,
             height,
             favorite,
@@ -919,6 +935,52 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_read_while_it_was_copied_is_outdated_once_whole() {
+        let dir = std::env::temp_dir().join(format!("denial-gallery-copy-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.png");
+        let mut whole = io::Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(64, 64)
+            .write_to(&mut whole, image::ImageFormat::Png)
+            .unwrap();
+        let whole = whole.into_inner();
+        let item = |path: &Path| {
+            let meta = fs::metadata(path).unwrap();
+            MediaItem {
+                path: path.to_path_buf(),
+                name: "a.png".into(),
+                name_lower: "a.png".to_owned(),
+                album_path: dir.clone(),
+                album_name: "copy".into(),
+                album_lower: "copy".to_owned(),
+                kind: MediaKind::Photo,
+                taken: [2026, 12, 26, 10, 0],
+                timestamp: 0,
+                bytes: meta.len(),
+                modified: meta.modified().ok(),
+                width: 0,
+                height: 0,
+                favorite: false,
+            }
+        };
+
+        fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        let half = [item(&path)];
+        assert!(decode_thumbnail(&path, MediaKind::Photo).is_none());
+        assert!(outdated(&half, &half).is_empty());
+
+        fs::write(&path, &whole).unwrap();
+        let now = [item(&path)];
+        assert_eq!(outdated(&half, &now), std::slice::from_ref(&path));
+        assert!(decode_thumbnail(&path, MediaKind::Photo).is_some());
+
+        // Gone, so another file may take its name; a new one is not outdated.
+        assert_eq!(outdated(&now, &[]), std::slice::from_ref(&path));
+        assert!(outdated(&[], &now).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn builds_albums_with_camera_first() {
         let mk = |album: &str, name: &str, ts: i64| MediaItem {
             path: PathBuf::from(format!("/Pictures/{album}/{name}")),
@@ -931,6 +993,7 @@ mod tests {
             taken: [2026, 12, 21, 10, 0],
             timestamp: ts,
             bytes: 1024,
+            modified: None,
             width: 1920,
             height: 1080,
             favorite: false,

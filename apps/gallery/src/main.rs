@@ -4,6 +4,7 @@
 //! `gallery [PATH]` opens a specific photo, video or folder directly, or hands
 //! it to the running Gallery window over the session bus (`org.denialwm.Gallery`).
 
+mod attempts;
 mod editor;
 mod exif;
 mod external;

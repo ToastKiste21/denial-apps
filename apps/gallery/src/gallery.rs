@@ -34,6 +34,7 @@ use gpui::{
     Font, KeyboardInset, ListState, Pixels, RenderImage, SharedString, StyleRefinement,
     Subscription, Task, WeakEntity, Window, WindowVisibility, actions, div, prelude::*, px,
 };
+use crate::attempts::Attempts;
 use crate::editor::EditSpec;
 use crate::exif::{MediaDetails, day_label};
 use crate::external::ExternalApp;
@@ -304,10 +305,7 @@ pub struct Gallery {
     decoder: async_channel::Sender<DecodeRequest>,
     pub(super) thumbnails: HashMap<PathBuf, Arc<RenderImage>>,
     thumb_lru: VecDeque<PathBuf>,
-    pub(super) asked_thumbnails: RefCell<HashSet<PathBuf>>,
-    pub(super) no_thumbnail: HashSet<PathBuf>,
-    /// Pictures the decoder could not read for the viewer.
-    pub(super) unreadable: HashSet<PathBuf>,
+    attempts: Attempts,
     pub(super) screens: HashMap<PathBuf, Arc<RenderImage>>,
     asked_screens: HashSet<PathBuf>,
     pub(super) full: Option<(PathBuf, Arc<RenderImage>)>,
@@ -439,9 +437,7 @@ impl Gallery {
             decoder,
             thumbnails: HashMap::new(),
             thumb_lru: VecDeque::new(),
-            asked_thumbnails: RefCell::new(HashSet::new()),
-            no_thumbnail: HashSet::new(),
-            unreadable: HashSet::new(),
+            attempts: Attempts::default(),
             screens: HashMap::new(),
             asked_screens: HashSet::new(),
             full: None,
@@ -537,7 +533,7 @@ impl Gallery {
     ) {
         match result {
             DecodeResult::Thumbnail(path, image) => {
-                self.no_thumbnail.remove(&path);
+                self.attempts.thumbnail_read(&path);
                 let fresh = !self.thumbnails.contains_key(&path);
                 if let Some(old) = self.thumbnails.insert(path.clone(), image) {
                     let _ = window.drop_image(old);
@@ -554,17 +550,17 @@ impl Gallery {
                             let _ = window.drop_image(img);
                         }
                         self.thumb_fade.remove(&evicted);
-                        self.asked_thumbnails.borrow_mut().remove(&evicted);
+                        self.attempts.thumbnail_dropped(&evicted);
                     }
                 }
                 self.notify_browse(cx);
             }
             DecodeResult::NoThumbnail(path) => {
-                self.no_thumbnail.insert(path);
+                self.attempts.thumbnail_failed(path);
                 self.notify_browse(cx);
             }
             DecodeResult::Screen(path, image) => {
-                self.unreadable.remove(&path);
+                self.attempts.picture_read(&path);
                 if self.wanted_screens().contains(&path) {
                     if let Some(item) = self.items.iter_mut().find(|item| item.path == path)
                         && item.kind == MediaKind::Video
@@ -607,7 +603,7 @@ impl Gallery {
                 if self.asked_full.as_ref() == Some(&path) {
                     self.asked_full = None;
                 }
-                self.unreadable.insert(path);
+                self.attempts.picture_failed(path);
                 cx.notify();
             }
         }
@@ -635,6 +631,10 @@ impl Gallery {
     ) {
         self.scanning = false;
         let viewer_path = self.viewer_current_path();
+        // A photo may have been read while it was still being copied.
+        for path in library::outdated(&self.items, &snapshot.items) {
+            self.invalidate_path_cache(&path, window);
+        }
         self.items = snapshot.items;
         self.albums = snapshot.albums;
         let dirs_changed = self.watched_dirs != snapshot.watched_dirs;
@@ -851,7 +851,7 @@ impl Gallery {
         }
         self.query = next;
         let _ = self.decoder.try_send(DecodeRequest::ClearThumbnails);
-        self.asked_thumbnails.borrow_mut().clear();
+        self.attempts.thumbnails_cancelled();
         self.rebuild_visible();
         self.grid_list.reset(self.grid_rows.len());
         self.notify_browse(cx);
@@ -961,7 +961,7 @@ impl Gallery {
         }
         self.scroll_away = ScrollAway::default();
         let _ = self.decoder.try_send(DecodeRequest::ClearThumbnails);
-        self.asked_thumbnails.borrow_mut().clear();
+        self.attempts.thumbnails_cancelled();
         self.rebuild_visible();
         self.grid_list.reset(self.grid_rows.len());
         self.notify_browse(cx);
@@ -999,11 +999,7 @@ impl Gallery {
     }
 
     pub(super) fn request_thumbnail(&self, path: &Path, kind: MediaKind) {
-        if self.thumbnails.contains_key(path) || self.no_thumbnail.contains(path) {
-            return;
-        }
-        let mut asked = self.asked_thumbnails.borrow_mut();
-        if asked.insert(path.to_path_buf()) {
+        if !self.thumbnails.contains_key(path) && self.attempts.ask_thumbnail(path) {
             let _ = self
                 .decoder
                 .try_send(DecodeRequest::Thumbnail(path.to_path_buf(), kind));
@@ -1019,9 +1015,7 @@ impl Gallery {
             let _ = window.drop_image(img);
         }
         self.thumb_lru.retain(|p| p != path);
-        self.asked_thumbnails.borrow_mut().remove(path);
-        self.no_thumbnail.remove(path);
-        self.unreadable.remove(path);
+        self.attempts.forget(path);
         if let Some(img) = self.screens.remove(path) {
             let _ = window.drop_image(img);
         }
@@ -1115,8 +1109,7 @@ impl Gallery {
 
     /// Whether the picture at `path` was tried and could not be decoded.
     pub(super) fn cannot_show(&self, path: &Path) -> bool {
-        (self.no_thumbnail.contains(path) || self.unreadable.contains(path))
-            && library::media_kind(path) == Some(MediaKind::Photo)
+        self.attempts.failed(path) && library::media_kind(path) == Some(MediaKind::Photo)
     }
 
     pub(super) fn set_wallpaper_for(&mut self, path: PathBuf, cx: &mut Context<Self>) {
