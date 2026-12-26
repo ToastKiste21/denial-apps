@@ -237,6 +237,13 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Battery", "电池"),
     ("Level, health", "电量、健康度"),
     ("Storage", "存储"),
+    ("Storage is running low", "存储空间不足"),
+    ("Storage is almost full", "存储空间即将用尽"),
+    (
+        "{size} left. Delete what you no longer need, or move it elsewhere",
+        "剩余 {size}。请删除不再需要的内容，或将其移到别处",
+    ),
+    ("Photos and apps may not be saved", "照片和应用可能无法保存"),
     ("Used and free space", "已用和可用空间"),
     ("Wallpaper and style", "壁纸和风格"),
     ("Wallpaper, accent, glass", "壁纸、强调色、玻璃"),
@@ -2943,6 +2950,16 @@ pub static GERMAN: &[(&str, &str)] = &[
     ("Battery", "Akku"),
     ("Level, health", "Ladestand, Zustand"),
     ("Storage", "Speicher"),
+    ("Storage is running low", "Der Speicher wird knapp"),
+    ("Storage is almost full", "Der Speicher ist fast voll"),
+    (
+        "{size} left. Delete what you no longer need, or move it elsewhere",
+        "Noch {size} frei. Lösche, was du nicht mehr brauchst, oder verschiebe es",
+    ),
+    (
+        "Photos and apps may not be saved",
+        "Fotos und Apps lassen sich vielleicht nicht mehr speichern",
+    ),
     ("Used and free space", "Belegter und freier Speicher"),
     ("Wallpaper and style", "Hintergrundbild und Stil"),
     (

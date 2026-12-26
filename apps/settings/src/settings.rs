@@ -1309,7 +1309,10 @@ impl Settings {
             clock: None,
             weather: None,
             push: None,
-            storage: Storage::default(),
+            storage: Storage {
+                used: about::home_storage(),
+                ..Storage::default()
+            },
             installed: Installed::default(),
             wallpapers: Wallpapers {
                 current: wallpaper::current(None),
@@ -1611,6 +1614,8 @@ impl Settings {
         self.follow_app_info(cx);
         if self.screen.is_page("storage") {
             self.read_storage(cx);
+        } else if self.screen == Screen::Home {
+            self.storage.used = about::home_storage();
         }
         if self.screen.is_page("apps")
             || self.screen.is_page("battery")

@@ -94,8 +94,7 @@ impl Settings {
     /// Reads how full the storage is at once, and counts the home folder
     /// meanwhile.
     pub(super) fn read_storage(&mut self, cx: &mut Context<Self>) {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_owned());
-        self.storage.used = about::storage(&home);
+        self.storage.used = about::home_storage();
         if self.storage.counting.is_some() {
             return;
         }
@@ -1060,7 +1059,10 @@ impl Settings {
                 home.map(|home| used.saturating_sub(home)),
             ),
         ];
-        vec![
+        let alert = self
+            .storage_alert()
+            .map(|(title, detail)| self.missing(Icon::Alert, title, detail));
+        let parts = vec![
             self.storage_island(used, all),
             self.chip_row(tr("What uses it")),
             self.rows_island(
@@ -1072,12 +1074,34 @@ impl Settings {
                         .child(self.value(size))
                 },
             ),
-        ]
+        ];
+        alert.into_iter().chain(parts).collect()
+    }
+
+    /// What to say while the storage is running out, with how much is left.
+    pub(super) fn storage_alert(&self) -> Option<(&'static str, String)> {
+        let (used, all) = self.storage_taken()?;
+        let left = fill(
+            "{size} left. Delete what you no longer need, or move it elsewhere",
+            &[("size", &about::bytes(all.saturating_sub(used)))],
+        );
+        Some(match about::tight(used, all)? {
+            about::Tight::Soon => ("Storage is running low", left),
+            about::Tight::Now => (
+                "Storage is almost full",
+                format!("{left}. {}", tr("Photos and apps may not be saved")),
+            ),
+        })
+    }
+
+    /// Bytes used and in all, as last read.
+    fn storage_taken(&self) -> Option<(u64, u64)> {
+        self.storage.used.or(self.about.facts.as_ref()?.storage)
     }
 
     /// Storage's line on the home screen.
     pub(super) fn storage_summary(&self) -> Option<SharedString> {
-        let (used, all) = self.storage.used.or(self.about.facts.as_ref()?.storage)?;
+        let (used, all) = self.storage_taken()?;
         Some(
             tr("{used} used of {all}")
                 .replace("{used}", &about::bytes(used))

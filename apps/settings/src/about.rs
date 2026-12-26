@@ -135,6 +135,33 @@ pub fn storage(path: &str) -> Option<(u64, u64)> {
     (all > 0).then(|| (all.saturating_sub(free), all))
 }
 
+/// `storage` of the file system with the home folder.
+pub fn home_storage() -> Option<(u64, u64)> {
+    storage(&std::env::var("HOME").unwrap_or_else(|_| "/".to_owned()))
+}
+
+/// How little room the storage has left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tight {
+    /// Below 5 GB: photos and updates will soon not fit.
+    Soon,
+    /// Below 1 GB: things begin to fail.
+    Now,
+}
+
+/// Whether storage with `used` of `all` bytes taken is running out. A small
+/// one is measured by its own size.
+pub fn tight(used: u64, all: u64) -> Option<Tight> {
+    let free = all.saturating_sub(used);
+    if free < 1_000_000_000.min(all / 50) {
+        Some(Tight::Now)
+    } else if free < 5_000_000_000.min(all / 10) {
+        Some(Tight::Soon)
+    } else {
+        None
+    }
+}
+
 /// Bytes the files in the home folder take on its file system, as `du`
 /// counts them: links are not followed, other file systems mounted inside
 /// are left out. Takes a while on a full phone.
@@ -272,6 +299,24 @@ pub fn up_time(up: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn storage_runs_out_in_two_steps() {
+        const GB: u64 = 1_000_000_000;
+        let free = |free: u64| tight(128 * GB - free, 128 * GB);
+        assert_eq!(free(69 * GB), None);
+        assert_eq!(free(5 * GB), None);
+        assert_eq!(free(5 * GB - 1), Some(Tight::Soon));
+        assert_eq!(free(GB), Some(Tight::Soon));
+        assert_eq!(free(GB - 1), Some(Tight::Now));
+        assert_eq!(free(0), Some(Tight::Now));
+        // 4 GB free of 16 is a quarter, and no reason to worry.
+        assert_eq!(tight(12 * GB, 16 * GB), None);
+        assert_eq!(tight(15 * GB, 16 * GB), Some(Tight::Soon));
+        // Fuller than full, and nothing known.
+        assert_eq!(tight(17 * GB, 16 * GB), Some(Tight::Now));
+        assert_eq!(tight(0, 0), None);
+    }
 
     #[test]
     fn sizes_and_times() {

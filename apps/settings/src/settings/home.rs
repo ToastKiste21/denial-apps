@@ -32,68 +32,89 @@ impl Settings {
         if (self.searching || self.wide) && self.index.is_some() {
             return self.found(selected, layer, cx);
         }
-        GROUPS
-            .iter()
-            .filter_map(|group| {
-                let pages: Vec<&'static Page> = group
-                    .pages
-                    .iter()
-                    .filter(|page| catalog::shown(page))
-                    .collect();
-                // A group this machine has nothing of is not listed.
-                if pages.is_empty() {
-                    return None;
-                }
-                let count = pages.len();
-                let rows = pages.into_iter().enumerate().map(|(ix, page)| {
-                    let summary = match page.content {
-                        Content::Wifi => self.wifi_summary(),
-                        Content::Mobile => self.mobile_summary(),
-                        Content::Location => self.location_summary(),
-                        Content::Bluetooth => self.bluetooth_summary(),
-                        Content::Hotspot => self.hotspot_summary(),
-                        Content::Battery => self.battery_summary(),
-                        Content::About => self.about_summary(),
-                        Content::Storage => self.storage_summary(),
-                        Content::Plugins => self.plugins_summary(),
-                        Content::Developer => self.developer_summary(),
-                        Content::Android(_) => Some(self.android_summary()),
-                        Content::Monitor(_) => self.monitor_summary(),
-                        Content::Settings(_)
-                        | Content::Apps(_)
-                        | Content::AboutDenial
-                        | Content::Nfc
-                        | Content::Lights
-                        | Content::Color
-                        | Content::Display
-                        | Content::OutputConfiguration
-                        | Content::Input
-                        | Content::Permissions
-                        | Content::Profile
-                        | Content::Environment
-                        | Content::Shortcuts
-                        | Content::Hidden(_)
-                        | Content::Unavailable => None,
-                    };
-                    // Beside a page a row says only what it found: the
-                    // page's own description does not fit the list there.
-                    let summary = if self.wide {
-                        summary
-                    } else {
-                        Some(summary.unwrap_or(catalog::summary(page).into()))
-                    };
-                    self.page_row(
-                        page,
-                        summary,
-                        (self.wide && ix == 0, ix + 1 == count),
-                        selected == Some(page.id),
-                        layer,
-                        cx,
-                    )
-                });
-                Some(self.group(group.title, rows))
+        let alert = self.storage_warning(layer, cx);
+        let groups = GROUPS.iter().filter_map(|group| {
+            let pages: Vec<&'static Page> = group
+                .pages
+                .iter()
+                .filter(|page| catalog::shown(page))
+                .collect();
+            // A group this machine has nothing of is not listed.
+            if pages.is_empty() {
+                return None;
+            }
+            let count = pages.len();
+            let rows = pages.into_iter().enumerate().map(|(ix, page)| {
+                let summary = match page.content {
+                    Content::Wifi => self.wifi_summary(),
+                    Content::Mobile => self.mobile_summary(),
+                    Content::Location => self.location_summary(),
+                    Content::Bluetooth => self.bluetooth_summary(),
+                    Content::Hotspot => self.hotspot_summary(),
+                    Content::Battery => self.battery_summary(),
+                    Content::About => self.about_summary(),
+                    Content::Storage => self.storage_summary(),
+                    Content::Plugins => self.plugins_summary(),
+                    Content::Developer => self.developer_summary(),
+                    Content::Android(_) => Some(self.android_summary()),
+                    Content::Monitor(_) => self.monitor_summary(),
+                    Content::Settings(_)
+                    | Content::Apps(_)
+                    | Content::AboutDenial
+                    | Content::Nfc
+                    | Content::Lights
+                    | Content::Color
+                    | Content::Display
+                    | Content::OutputConfiguration
+                    | Content::Input
+                    | Content::Permissions
+                    | Content::Profile
+                    | Content::Environment
+                    | Content::Shortcuts
+                    | Content::Hidden(_)
+                    | Content::Unavailable => None,
+                };
+                // Beside a page a row says only what it found: the
+                // page's own description does not fit the list there.
+                let summary = if self.wide {
+                    summary
+                } else {
+                    Some(summary.unwrap_or(catalog::summary(page).into()))
+                };
+                self.page_row(
+                    page,
+                    summary,
+                    (self.wide && ix == 0, ix + 1 == count),
+                    selected == Some(page.id),
+                    layer,
+                    cx,
+                )
+            });
+            Some(self.group(group.title, rows))
+        });
+        // First, where it is seen without looking for it.
+        alert.into_iter().chain(groups).collect()
+    }
+
+    /// A row that opens Storage, while it is running out.
+    fn storage_warning(&self, layer: Layer, cx: &mut Context<Self>) -> Option<Div> {
+        let (title, detail) = self.storage_alert()?;
+        let page = catalog::page("storage")?;
+        let row = self.nav_row(
+            "storage-alert",
+            Icon::Alert,
+            title,
+            Some(detail.into()),
+            (true, true),
+        );
+        let row = if layer.live() {
+            self.tappable(row, cx, move |this, window, cx| {
+                this.open(Screen::Page(page), window, cx)
             })
-            .collect()
+        } else {
+            row
+        };
+        Some(island(&self.look).child(row))
     }
 
     /// `rows` in an island named `label`. Where the list is the whole
