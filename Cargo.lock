@@ -1098,6 +1098,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "denial-trash"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1423,6 +1430,7 @@ dependencies = [
  "async-io",
  "denial-look",
  "denial-look-gpui",
+ "denial-trash",
  "futures-lite",
  "gpui",
  "gpui_platform",
@@ -1714,6 +1722,7 @@ dependencies = [
  "cc",
  "denial-look",
  "denial-look-gpui",
+ "denial-trash",
  "futures-lite",
  "gpui",
  "gpui_platform",

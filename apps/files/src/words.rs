@@ -1,4 +1,5 @@
-//! Files' words in Simplified Chinese, by their English (`denial_look::words`).
+//! Files' words in Simplified Chinese and in German, by their English
+//! (`denial_look::words`).
 
 pub static CHINESE: &[(&str, &str)] = &[
     // App & chrome.
@@ -157,15 +158,367 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Deleted {count} items", "已删除 {count} 个项目"),
     ("Trash emptied", "已清空回收站"),
     ("{current} of {total}", "第 {current} 个，共 {total} 个"),
+    ("Move {name} to Trash?", "将 {name} 移到回收站？"),
+    (
+        "Move {count} items to Trash?",
+        "将 {count} 个项目移到回收站？",
+    ),
+    (
+        "You can bring it back from Trash until you empty it.",
+        "清空回收站之前，可以从中还原。",
+    ),
+    (
+        "Only things in Trash are deleted permanently",
+        "只能永久删除回收站中的项目",
+    ),
+    ("No permission", "没有权限"),
+    ("It is not there any more", "该项目已不存在"),
+    ("The storage is full", "存储空间已满"),
+    ("The storage cannot be written to", "无法写入该存储设备"),
+    ("No preview for this format", "此格式无法预览"),
+    ("{month} {day}", "{month}{day}日"),
+    ("{year}-{month}-{day}", "{year}-{month}-{day}"),
+    ("{year}-{month}-{day} {time}", "{year}-{month}-{day} {time}"),
+    ("Jan", "1月"),
+    ("Feb", "2月"),
+    ("Mar", "3月"),
+    ("Apr", "4月"),
+    ("May", "5月"),
+    ("Jun", "6月"),
+    ("Jul", "7月"),
+    ("Aug", "8月"),
+    ("Sep", "9月"),
+    ("Oct", "10月"),
+    ("Nov", "11月"),
+    ("Dec", "12月"),
+];
+
+/// Files's words in German.
+pub static GERMAN: &[(&str, &str)] = &[
+    ("Files", "Dateien"),
+    ("Browse", "Orte"),
+    ("Recent", "Zuletzt"),
+    ("Trash", "Papierkorb"),
+    ("Home", "Persönlicher Ordner"),
+    ("File system", "Dateisystem"),
+    ("Places", "Orte"),
+    ("Bookmarks", "Lesezeichen"),
+    ("Storage", "Speicher"),
+    ("Desktop", "Schreibtisch"),
+    ("Documents", "Dokumente"),
+    ("Downloads", "Downloads"),
+    ("Pictures", "Bilder"),
+    ("Music", "Musik"),
+    ("Videos", "Videos"),
+    ("Search files", "Dateien suchen"),
+    ("Enter path", "Pfad eingeben"),
+    ("All", "Alle"),
+    ("Folder", "Ordner"),
+    ("Image", "Bild"),
+    ("Video", "Video"),
+    ("Audio", "Audio"),
+    ("Document", "Dokument"),
+    ("Code", "Quelltext"),
+    ("Archive", "Archiv"),
+    ("Program", "Programm"),
+    ("Broken link", "Defekte Verknüpfung"),
+    ("File", "Datei"),
+    ("Yesterday", "Gestern"),
+    ("{free} free of {total}", "{free} von {total} frei"),
+    ("{free} free", "{free} frei"),
+    ("{count} items", "{count} Objekte"),
+    ("{count} items · {size}", "{count} Objekte · {size}"),
+    ("{count} selected", "{count} ausgewählt"),
+    ("{count} selected · {size}", "{count} ausgewählt · {size}"),
+    ("{count} items selected", "{count} Objekte ausgewählt"),
+    ("{count} items in Trash", "{count} Objekte im Papierkorb"),
+    ("{count} to copy", "{count} zum Kopieren"),
+    ("{count} to move", "{count} zum Verschieben"),
+    (
+        "{size} · {files} files, {folders} folders",
+        "{size} · Dateien: {files}, Ordner: {folders}",
+    ),
+    ("Cannot open folder", "Ordner lässt sich nicht öffnen"),
+    ("Parent folder", "Übergeordneter Ordner"),
+    ("Searching", "Suche läuft"),
+    ("Opening folder", "Ordner wird geöffnet"),
+    ("Nothing found", "Nichts gefunden"),
+    ("No files matching {query}", "Keine Dateien zu „{query}“"),
+    ("Trash is empty", "Der Papierkorb ist leer"),
+    (
+        "Items you delete appear here until you empty Trash.",
+        "Gelöschtes liegt hier, bis du den Papierkorb leerst.",
+    ),
+    ("No recent files", "Keine zuletzt verwendeten Dateien"),
+    (
+        "Files you open or save will appear here.",
+        "Dateien, die du öffnest oder speicherst, erscheinen hier.",
+    ),
+    ("Only hidden items here", "Hier ist nur Verstecktes"),
+    (
+        "{count} hidden items in this folder",
+        "{count} versteckte Objekte in diesem Ordner",
+    ),
+    ("This folder is empty", "Dieser Ordner ist leer"),
+    (
+        "Create a new folder or paste items here.",
+        "Lege einen Ordner an oder füge hier etwas ein.",
+    ),
+    ("Folder does not exist", "Den Ordner gibt es nicht"),
+    ("No terminal app found", "Keine Terminal-App gefunden"),
+    ("Invalid name", "Ungültiger Name"),
+    ("{name} already exists", "„{name}“ gibt es schon"),
+    ("Cannot rename this item", "Das lässt sich nicht umbenennen"),
+    ("No destination folder", "Kein Zielordner"),
+    (
+        "Cannot copy a folder into itself",
+        "Ein Ordner lässt sich nicht in sich selbst kopieren",
+    ),
+    (
+        "Cannot move a folder into itself",
+        "Ein Ordner lässt sich nicht in sich selbst verschieben",
+    ),
+    ("Trash is unavailable", "Der Papierkorb ist nicht verfügbar"),
+    (
+        "Could not reserve space in Trash",
+        "Im Papierkorb ist kein Platz für diesen Namen",
+    ),
+    (
+        "Original location is unknown",
+        "Der ursprüngliche Ort ist unbekannt",
+    ),
+    (
+        "Another operation is already running",
+        "Es läuft schon ein anderer Vorgang",
+    ),
+    ("Open", "Öffnen"),
+    ("Preview", "Vorschau"),
+    ("Preview and properties", "Vorschau und Eigenschaften"),
+    ("Properties", "Eigenschaften"),
+    (
+        "Select an item to preview",
+        "Wähle etwas für die Vorschau aus",
+    ),
+    ("Loading preview", "Vorschau wird geladen"),
+    ("Showing first 32 kB", "Nur die ersten 32 kB"),
+    ("Calculating", "Wird berechnet"),
+    ("Type", "Art"),
+    ("Size", "Größe"),
+    ("Modified", "Geändert"),
+    ("Permissions", "Rechte"),
+    ("Target", "Ziel"),
+    ("Original location", "Ursprünglicher Ort"),
+    ("Location", "Ort"),
+    ("Name", "Name"),
+    ("Select items", "Auswählen"),
+    ("Select all", "Alle auswählen"),
+    ("Copy", "Kopieren"),
+    ("Cut", "Ausschneiden"),
+    ("Move", "Verschieben"),
+    ("Paste", "Einfügen"),
+    ("Paste here", "Hier einfügen"),
+    ("Move here", "Hierher verschieben"),
+    ("Move to {name}", "Nach „{name}“ verschieben"),
+    ("Rename", "Umbenennen"),
+    ("Add to bookmarks", "Zu Lesezeichen hinzufügen"),
+    ("Bookmark this folder", "Lesezeichen für diesen Ordner"),
+    ("Remove bookmark", "Lesezeichen entfernen"),
+    ("Added to bookmarks", "Lesezeichen hinzugefügt"),
+    ("Removed from bookmarks", "Lesezeichen entfernt"),
+    ("Copy path", "Pfad kopieren"),
+    ("Path copied", "Pfad kopiert"),
+    ("Move to Trash", "In den Papierkorb"),
+    ("Restore", "Wiederherstellen"),
+    ("Delete", "Löschen"),
+    ("Delete permanently", "Endgültig löschen"),
+    ("Empty Trash", "Papierkorb leeren"),
+    ("Options", "Optionen"),
+    ("New folder", "Neuer Ordner"),
+    ("New file", "Neue Datei"),
+    ("Folder name", "Ordnername"),
+    ("File name", "Dateiname"),
+    ("New name", "Neuer Name"),
+    ("Path", "Pfad"),
+    ("Create", "Anlegen"),
+    ("Cancel", "Abbrechen"),
+    ("Cancelling", "Wird abgebrochen"),
+    ("Cancelled", "Abgebrochen"),
+    ("Grid view", "Rasteransicht"),
+    ("List view", "Listenansicht"),
+    ("Sort", "Sortieren"),
+    ("Sort by", "Sortieren nach"),
+    ("Ascending", "Aufsteigend"),
+    ("Descending", "Absteigend"),
+    ("Order: ascending", "Reihenfolge: aufsteigend"),
+    ("Order: descending", "Reihenfolge: absteigend"),
+    ("Folders first", "Ordner zuerst"),
+    ("On", "An"),
+    ("Off", "Aus"),
+    ("Show hidden files", "Versteckte Dateien zeigen"),
+    ("Hide hidden files", "Versteckte Dateien ausblenden"),
+    ("Go to folder", "Gehe zu Ordner"),
+    ("Open in terminal", "Im Terminal öffnen"),
+    ("Refresh", "Aktualisieren"),
+    ("Delete {name}?", "„{name}“ löschen?"),
+    ("Delete {count} items?", "{count} Objekte löschen?"),
+    (
+        "This cannot be undone. The files are removed permanently.",
+        "Das lässt sich nicht rückgängig machen. Die Dateien werden endgültig gelöscht.",
+    ),
+    ("Empty Trash?", "Papierkorb leeren?"),
+    (
+        "Every item in Trash is permanently removed.",
+        "Alles im Papierkorb wird endgültig gelöscht.",
+    ),
+    ("Copying", "Wird kopiert"),
+    ("Moving", "Wird verschoben"),
+    ("Moving to Trash", "Kommt in den Papierkorb"),
+    ("Restoring", "Wird wiederhergestellt"),
+    ("Deleting", "Wird gelöscht"),
+    ("Emptying Trash", "Papierkorb wird geleert"),
+    ("Copied {count} items", "{count} Objekte kopiert"),
+    ("Moved {count} items", "{count} Objekte verschoben"),
+    (
+        "Ready to move {count} items",
+        "{count} Objekte zum Verschieben bereit",
+    ),
+    (
+        "Moved {count} items to Trash",
+        "{count} Objekte in den Papierkorb gelegt",
+    ),
+    (
+        "Restored {count} items",
+        "{count} Objekte wiederhergestellt",
+    ),
+    ("Deleted {count} items", "{count} Objekte gelöscht"),
+    ("Trash emptied", "Papierkorb geleert"),
+    ("{current} of {total}", "{current} von {total}"),
+    ("Move {name} to Trash?", "„{name}“ in den Papierkorb legen?"),
+    (
+        "Move {count} items to Trash?",
+        "{count} Objekte in den Papierkorb legen?",
+    ),
+    (
+        "You can bring it back from Trash until you empty it.",
+        "Du kannst es aus dem Papierkorb zurückholen, bis du ihn leerst.",
+    ),
+    (
+        "Only things in Trash are deleted permanently",
+        "Endgültig gelöscht wird nur, was im Papierkorb liegt",
+    ),
+    ("No permission", "Keine Berechtigung"),
+    ("It is not there any more", "Es ist nicht mehr da"),
+    ("The storage is full", "Der Speicher ist voll"),
+    (
+        "The storage cannot be written to",
+        "Auf diesen Speicher lässt sich nicht schreiben",
+    ),
+    (
+        "No preview for this format",
+        "Keine Vorschau für dieses Format",
+    ),
+    ("{month} {day}", "{day}. {month}"),
+    ("{year}-{month}-{day}", "{day}.{month}.{year}"),
+    ("{year}-{month}-{day} {time}", "{day}.{month}.{year} {time}"),
+    ("Jan", "Jan."),
+    ("Feb", "Feb."),
+    ("Mar", "März"),
+    ("Apr", "Apr."),
+    ("May", "Mai"),
+    ("Jun", "Juni"),
+    ("Jul", "Juli"),
+    ("Aug", "Aug."),
+    ("Sep", "Sept."),
+    ("Oct", "Okt."),
+    ("Nov", "Nov."),
+    ("Dec", "Dez."),
+];
+
+/// German sentences in the form they take when a value is 1, for
+/// `denial_look::words::fill`.
+pub static GERMAN_ONE: &[(&str, &str)] = &[
+    ("{count} items", "{count} Objekt"),
+    ("{count} items · {size}", "{count} Objekt · {size}"),
+    ("{count} items selected", "{count} Objekt ausgewählt"),
+    ("{count} items in Trash", "{count} Objekt im Papierkorb"),
+    (
+        "{count} hidden items in this folder",
+        "{count} verstecktes Objekt in diesem Ordner",
+    ),
+    ("Delete {count} items?", "{count} Objekt löschen?"),
+    ("Copied {count} items", "{count} Objekt kopiert"),
+    ("Moved {count} items", "{count} Objekt verschoben"),
+    (
+        "Ready to move {count} items",
+        "{count} Objekt zum Verschieben bereit",
+    ),
+    (
+        "Moved {count} items to Trash",
+        "{count} Objekt in den Papierkorb gelegt",
+    ),
+    ("Restored {count} items", "{count} Objekt wiederhergestellt"),
+    ("Deleted {count} items", "{count} Objekt gelöscht"),
+    (
+        "Move {count} items to Trash?",
+        "{count} Objekt in den Papierkorb legen?",
+    ),
 ];
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use super::{CHINESE, GERMAN, GERMAN_ONE};
+
+    fn has(table: &[(&str, &str)], english: &str) -> bool {
+        table.iter().any(|(each, _)| *each == english)
+    }
+
     #[test]
-    fn chinese_words_are_whole() {
-        assert_eq!(
-            denial_look::words::faults(super::CHINESE),
-            Vec::<String>::new()
+    fn tables_are_sound() {
+        for table in [CHINESE, GERMAN, GERMAN_ONE] {
+            assert_eq!(denial_look::words::faults(table), Vec::<String>::new());
+        }
+        for (english, _) in CHINESE {
+            assert!(has(GERMAN, english), "no German for {english:?}");
+        }
+        for (english, _) in GERMAN_ONE {
+            assert!(has(GERMAN, english), "German for one only: {english:?}");
+        }
+    }
+
+    /// Every sentence the sources hand to `tr` or `fill` has its German.
+    #[test]
+    fn every_sentence_shown_has_german() {
+        fn look(folder: &Path, missing: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    look(&path, missing);
+                } else if path.extension().is_some_and(|end| end == "rs")
+                    && !path.ends_with("words.rs")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for call in ["tr(", "fill(", "say("] {
+                        for (at, _) in text.match_indices(call) {
+                            let rest = text[at + call.len()..].trim_start();
+                            let Some(rest) = rest.strip_prefix('"') else {
+                                continue;
+                            };
+                            let english = &rest[..rest.find('"').unwrap()];
+                            if !has(GERMAN, english) {
+                                missing.push(format!("{}: {english:?}", path.display()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        look(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut missing,
         );
+        assert_eq!(missing, Vec::<String>::new());
     }
 }

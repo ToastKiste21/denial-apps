@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, numeral, tr};
 use denial_look_gpui::Icon;
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
@@ -284,6 +284,9 @@ pub fn is_text_previewable(kind: FileKind, ext: &str, name: &str) -> bool {
 pub struct TrashInfo {
     pub original: PathBuf,
     pub original_display: SharedString,
+    /// When it was deleted, as the `.trashinfo` says it, to sort by.
+    pub deleted_at: String,
+    /// The same as the user reads it.
     pub deleted: SharedString,
 }
 
@@ -455,9 +458,19 @@ impl DateClock {
                 "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
             ];
             let mon = MONTHS.get(month as usize).copied().unwrap_or("Jan");
-            return format!("{mon} {day}");
+            return fill(
+                "{month} {day}",
+                &[("month", tr(mon)), ("day", &day.to_string())],
+            );
         }
-        format!("{year}-{:02}-{:02}", month + 1, day)
+        fill(
+            "{year}-{month}-{day}",
+            &[
+                ("year", &year.to_string()),
+                ("month", &format!("{:02}", month + 1)),
+                ("day", &format!("{day:02}")),
+            ],
+        )
     }
 
     pub fn format_full(secs: i64) -> String {
@@ -465,13 +478,14 @@ impl DateClock {
             return String::new();
         }
         let tm = local_tm(secs);
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}",
-            tm.tm_year + 1900,
-            tm.tm_mon + 1,
-            tm.tm_mday,
-            tm.tm_hour,
-            tm.tm_min
+        fill(
+            "{year}-{month}-{day} {time}",
+            &[
+                ("year", &(tm.tm_year + 1900).to_string()),
+                ("month", &format!("{:02}", tm.tm_mon + 1)),
+                ("day", &format!("{:02}", tm.tm_mday)),
+                ("time", &format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)),
+            ],
         )
     }
 }
@@ -891,19 +905,6 @@ pub fn decode_percent(input: &str) -> Vec<u8> {
     out
 }
 
-pub fn encode_uri_path(path: &Path) -> String {
-    let mut out = String::new();
-    for &b in path.as_os_str().as_bytes() {
-        let safe = b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~');
-        if safe {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{:02X}", b));
-        }
-    }
-    out
-}
-
 fn hex_nibble(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -939,7 +940,7 @@ pub fn format_size(bytes: u64) -> String {
         unit += 1;
     }
     if value < 10.0 {
-        format!("{value:.1} {}", UNITS[unit])
+        numeral(format!("{value:.1} {}", UNITS[unit]))
     } else {
         format!("{value:.0} {}", UNITS[unit])
     }
@@ -1038,10 +1039,10 @@ mod tests {
     }
 
     #[test]
-    fn file_uri_round_trips_spaces_and_unicode() {
+    fn file_uri_gives_back_spaces_and_unicode() {
         let path = PathBuf::from("/home/user/My Notes/文档 #1.txt");
-        let encoded = format!("file://{}", encode_uri_path(&path));
-        assert_eq!(decode_file_uri(&encoded), path);
+        let encoded = "file:///home/user/My%20Notes/%E6%96%87%E6%A1%A3%20%231.txt";
+        assert_eq!(decode_file_uri(encoded), path);
         assert_eq!(
             decode_file_uri("file://localhost/tmp/a%20b"),
             PathBuf::from("/tmp/a b")

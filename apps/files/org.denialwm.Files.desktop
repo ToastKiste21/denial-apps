@@ -1,8 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Files
+Name[de]=Dateien
 Name[zh_CN]=文件
 Comment=Browse and manage files
+Comment[de]=Dateien ansehen und verwalten
 Comment[zh_CN]=浏览和管理文件
 Exec=/home/logix/.local/bin/files %U
 Icon=org.denialwm.Files

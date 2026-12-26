@@ -54,6 +54,7 @@ pub enum Sheet {
     NewFile,
     Rename(Entry),
     GoToPath,
+    ConfirmTrash(Vec<PathBuf>),
     ConfirmDelete(Vec<PathBuf>),
     ConfirmEmptyTrash,
 }
@@ -289,7 +290,7 @@ impl Files {
                     }
 
                     items.push(divider());
-                    let trash_targets = targets.clone();
+                    let trash_targets = targets;
                     items.push(
                         self.ctx_row(
                             "ctx-trash",
@@ -299,27 +300,12 @@ impl Files {
                             cx,
                             move |this, _, cx| {
                                 this.close_context_menu(cx);
-                                this.start_transfer(TransferKind::Trash, trash_targets.clone(), None, cx);
+                                this.open_sheet(Sheet::ConfirmTrash(trash_targets.clone()), cx);
                             },
                         )
                         .into_any_element(),
                     );
-                    let del_targets = targets;
-                    items.push(
-                        self.ctx_row(
-                            "ctx-del-perm",
-                            Icon::Delete,
-                            tr("Delete permanently"),
-                            true,
-                            cx,
-                            move |this, _, cx| {
-                                this.close_context_menu(cx);
-                                this.open_sheet(Sheet::ConfirmDelete(del_targets.clone()), cx);
-                            },
-                        )
-                        .into_any_element(),
-                    );
-                    row_count += 2;
+                    row_count += 1;
                 }
             }
             ContextTarget::EmptySpace => match &self.location {
@@ -644,11 +630,15 @@ impl Files {
                 None,
                 cx,
             ),
+            Sheet::ConfirmTrash(paths) => self.confirm_trash_body(paths.clone(), cx),
             Sheet::ConfirmDelete(paths) => self.confirm_delete_body(paths.clone(), cx),
             Sheet::ConfirmEmptyTrash => self.confirm_empty_trash_body(cx),
         };
 
-        let is_confirm = matches!(sheet, Sheet::ConfirmDelete(_) | Sheet::ConfirmEmptyTrash);
+        let is_confirm = matches!(
+            sheet,
+            Sheet::ConfirmTrash(_) | Sheet::ConfirmDelete(_) | Sheet::ConfirmEmptyTrash
+        );
         let dim_click = div()
             .id("sheet-dim")
             .absolute()
@@ -952,7 +942,7 @@ impl Files {
                 ));
             }
 
-            let trash_targets = targets.clone();
+            let trash_targets = targets;
             rows.push(self.sheet_row(
                 "act-trash",
                 Icon::Delete,
@@ -960,22 +950,8 @@ impl Files {
                 false,
                 None,
                 cx,
-                move |this, window, cx| {
-                    this.close_sheet(window, cx);
-                    this.start_transfer(TransferKind::Trash, trash_targets.clone(), None, cx);
-                },
-            ));
-
-            let del_targets = targets;
-            rows.push(self.sheet_row(
-                "act-del-perm",
-                Icon::Delete,
-                tr("Delete permanently"),
-                true,
-                None,
-                cx,
                 move |this, _, cx| {
-                    this.open_sheet(Sheet::ConfirmDelete(del_targets.clone()), cx);
+                    this.open_sheet(Sheet::ConfirmTrash(trash_targets.clone()), cx);
                 },
             ));
         }
@@ -1361,6 +1337,71 @@ impl Files {
             )
     }
 
+    fn confirm_trash_body(&self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Div {
+        let look = &self.look;
+        let title = if paths.len() == 1 {
+            let name = paths[0]
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| paths[0].display().to_string());
+            fill("Move {name} to Trash?", &[("name", &name)])
+        } else {
+            fill(
+                "Move {count} items to Trash?",
+                &[("count", &paths.len().to_string())],
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .px(px(20.))
+            .pt(px(20.))
+            .pb(px(14.))
+            .child(
+                div()
+                    .text_size(px(19.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_color(secondary(look))
+                    .child(tr("You can bring it back from Trash until you empty it.")),
+            )
+            .child(
+                div()
+                    .pt(px(10.))
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap(px(INSET))
+                    .child(button(
+                        look,
+                        "trash-cancel",
+                        Face::Label(tr("Cancel")),
+                        Fill::Control,
+                        self.wide,
+                        true,
+                        cx,
+                        |this, window, cx| this.close_sheet(window, cx),
+                    ))
+                    .child(button(
+                        look,
+                        "trash-confirm",
+                        Face::Both(Icon::Delete, tr("Move to Trash")),
+                        Fill::Destructive,
+                        self.wide,
+                        true,
+                        cx,
+                        move |this, window, cx| {
+                            this.close_sheet(window, cx);
+                            this.start_transfer(TransferKind::Trash, paths.clone(), None, cx);
+                        },
+                    )),
+            )
+    }
+
     fn confirm_delete_body(&self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Div {
         let look = &self.look;
         let title = if paths.len() == 1 {
@@ -1397,6 +1438,7 @@ impl Files {
                 div()
                     .pt(px(10.))
                     .flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap(px(INSET))
                     .child(button(
@@ -1449,6 +1491,7 @@ impl Files {
                 div()
                     .pt(px(10.))
                     .flex()
+                    .flex_wrap()
                     .justify_end()
                     .gap(px(INSET))
                     .child(button(

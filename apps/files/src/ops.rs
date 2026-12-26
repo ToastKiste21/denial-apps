@@ -14,14 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use denial_look::words::{fill, tr};
+use denial_look::words::{fill, tr, why};
 use gpui::SharedString;
 
 use crate::model::{
-    DateClock, Entry, TrashInfo, data_dir, decode_file_uri, decode_percent, encode_uri_path,
-    shown_path, valid_name,
+    DateClock, Entry, TrashInfo, data_dir, decode_file_uri, decode_percent, shown_path, valid_name,
 };
 
 const COPY_BUF: usize = 64 * 1024;
@@ -31,7 +30,7 @@ const PROGRESS_STEP: Duration = Duration::from_millis(60);
 /// Reads every entry in `folder`.
 pub fn read_directory(folder: &Path) -> Result<Vec<Entry>, String> {
     let clock = DateClock::now();
-    let dir = fs::read_dir(folder).map_err(|error| error.to_string())?;
+    let dir = fs::read_dir(folder).map_err(why)?;
     let mut entries = Vec::new();
     for item in dir.flatten() {
         let name = item.file_name().to_string_lossy().into_owned();
@@ -163,7 +162,7 @@ fn unescape_xml(text: &str) -> String {
 
 /// FreeDesktop Trash directory (`~/.local/share/Trash`).
 pub fn trash_root() -> Option<PathBuf> {
-    data_dir().map(|dir| dir.join("Trash"))
+    denial_trash::root()
 }
 
 pub fn trash_count() -> usize {
@@ -206,8 +205,16 @@ pub fn read_trash(home: &Path) -> Vec<Entry> {
         }
     }
     entries.sort_by(|a, b| {
-        let ad = a.trash.as_ref().map(|t| t.deleted.as_ref()).unwrap_or("");
-        let bd = b.trash.as_ref().map(|t| t.deleted.as_ref()).unwrap_or("");
+        let ad = a
+            .trash
+            .as_ref()
+            .map(|t| t.deleted_at.as_str())
+            .unwrap_or("");
+        let bd = b
+            .trash
+            .as_ref()
+            .map(|t| t.deleted_at.as_str())
+            .unwrap_or("");
         bd.cmp(ad)
     });
     entries
@@ -237,15 +244,34 @@ fn parse_trashinfo(info_file: &Path, home: &Path) -> Option<TrashInfo> {
         .map(|parent| shown_path(parent, home))
         .unwrap_or_default()
         .into();
-    let deleted: SharedString = deleted_raw
-        .map(|s| s.replace('T', " "))
-        .unwrap_or_default()
-        .into();
+    let deleted_at = deleted_raw.unwrap_or_default();
+    let deleted = shown_deletion(&deleted_at).into();
     Some(TrashInfo {
         original,
         original_display,
+        deleted_at,
         deleted,
     })
+}
+
+/// `2026-12-20T10:00:00` of a `.trashinfo` as the user reads dates.
+fn shown_deletion(at: &str) -> String {
+    let parts = at.split_once('T').and_then(|(date, time)| {
+        let mut date = date.splitn(3, '-');
+        Some((date.next()?, date.next()?, date.next()?, time.get(..5)?))
+    });
+    match parts {
+        Some((year, month, day, time)) => fill(
+            "{year}-{month}-{day} {time}",
+            &[
+                ("year", year),
+                ("month", month),
+                ("day", day),
+                ("time", time),
+            ],
+        ),
+        None => at.to_owned(),
+    }
 }
 
 /// Breadth-first recursive search under `root`, matching `query` case-insensitively.
@@ -360,11 +386,11 @@ pub fn open_path(path: &Path) -> Result<(), String> {
     if launch_detached("gio", &["open".as_ref(), path.as_os_str()]).is_ok() {
         return Ok(());
     }
-    launch_detached("xdg-open", &[path.as_os_str()]).map_err(|error| error.to_string())
+    launch_detached("xdg-open", &[path.as_os_str()]).map_err(why)
 }
 
 fn open_via_portal(path: &Path) -> Result<(), String> {
-    let file = File::open(path).map_err(|error| error.to_string())?;
+    let file = File::open(path).map_err(why)?;
     let fd = zbus::zvariant::Fd::from(file.as_fd());
     let options: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
         std::collections::HashMap::new();
@@ -438,7 +464,7 @@ pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     if path.exists() {
         return Err(fill("{name} already exists", &[("name", name)]));
     }
-    fs::create_dir(&path).map_err(|error| error.to_string())?;
+    fs::create_dir(&path).map_err(why)?;
     Ok(path)
 }
 
@@ -456,7 +482,7 @@ pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf, String> {
             if error.kind() == io::ErrorKind::AlreadyExists {
                 fill("{name} already exists", &[("name", name)])
             } else {
-                error.to_string()
+                why(error)
             }
         })?;
     Ok(path)
@@ -477,7 +503,7 @@ pub fn rename_entry(from: &Path, new_name: &str) -> Result<PathBuf, String> {
     if to.symlink_metadata().is_ok() {
         return Err(fill("{name} already exists", &[("name", new_name)]));
     }
-    fs::rename(from, &to).map_err(|error| error.to_string())?;
+    fs::rename(from, &to).map_err(why)?;
     Ok(to)
 }
 
@@ -720,7 +746,7 @@ fn copy_into(
     cancel: &AtomicBool,
     reporter: &mut Reporter<'_>,
 ) -> Result<PathBuf, String> {
-    let meta = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+    let meta = fs::symlink_metadata(source).map_err(why)?;
     if !meta.file_type().is_symlink() && meta.is_dir() && is_self_or_descendant(source, dest_dir) {
         return Err(tr("Cannot copy a folder into itself").to_owned());
     }
@@ -729,8 +755,21 @@ fn copy_into(
         .map(|n| n.to_string_lossy().into_owned())
         .ok_or_else(|| tr("Invalid name").to_owned())?;
     let target = unique_dest(dest_dir, &name);
-    copy_recursive(source, &target, cancel, reporter)?;
+    copy_whole(source, &target, cancel, reporter)?;
     Ok(target)
+}
+
+/// Copies `source` to `target`, which is new, or leaves nothing there: a copy
+/// cut short, by a full storage or the user, is not left looking whole.
+fn copy_whole(
+    source: &Path,
+    target: &Path,
+    cancel: &AtomicBool,
+    reporter: &mut Reporter<'_>,
+) -> Result<(), String> {
+    copy_recursive(source, target, cancel, reporter).inspect_err(|_| {
+        let _ = remove(target);
+    })
 }
 
 fn copy_recursive(
@@ -742,25 +781,25 @@ fn copy_recursive(
     if cancel.load(Ordering::Relaxed) {
         return Err(tr("Cancelled").to_owned());
     }
-    let meta = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+    let meta = fs::symlink_metadata(source).map_err(why)?;
     let label = source
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     if meta.file_type().is_symlink() {
-        let link_target = fs::read_link(source).map_err(|error| error.to_string())?;
-        symlink(&link_target, target).map_err(|error| error.to_string())?;
+        let link_target = fs::read_link(source).map_err(why)?;
+        symlink(&link_target, target).map_err(why)?;
         reporter.state.done_items += 1;
         reporter.tick(&label, false);
         return Ok(());
     }
     if meta.is_dir() {
-        fs::create_dir(target).map_err(|error| error.to_string())?;
+        fs::create_dir(target).map_err(why)?;
         let _ = fs::set_permissions(target, meta.permissions());
         reporter.state.done_items += 1;
         reporter.tick(&label, false);
         let entries: Vec<PathBuf> = fs::read_dir(source)
-            .map_err(|error| error.to_string())?
+            .map_err(why)?
             .flatten()
             .map(|e| e.path())
             .collect();
@@ -771,8 +810,8 @@ fn copy_recursive(
         }
         return Ok(());
     }
-    let mut input = File::open(source).map_err(|error| error.to_string())?;
-    let mut output = File::create(target).map_err(|error| error.to_string())?;
+    let mut input = File::open(source).map_err(why)?;
+    let mut output = File::create(target).map_err(why)?;
     let mut buf = vec![0u8; COPY_BUF];
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -780,13 +819,11 @@ fn copy_recursive(
             let _ = fs::remove_file(target);
             return Err(tr("Cancelled").to_owned());
         }
-        let read = input.read(&mut buf).map_err(|error| error.to_string())?;
+        let read = input.read(&mut buf).map_err(why)?;
         if read == 0 {
             break;
         }
-        output
-            .write_all(&buf[..read])
-            .map_err(|error| error.to_string())?;
+        output.write_all(&buf[..read]).map_err(why)?;
         reporter.state.done_bytes = reporter.state.done_bytes.saturating_add(read as u64);
         reporter.tick(&label, false);
     }
@@ -805,7 +842,7 @@ fn move_into(
     if source.parent() == Some(dest_dir) {
         return Ok(source.to_path_buf());
     }
-    let meta = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+    let meta = fs::symlink_metadata(source).map_err(why)?;
     if !meta.file_type().is_symlink() && meta.is_dir() && is_self_or_descendant(source, dest_dir) {
         return Err(tr("Cannot move a folder into itself").to_owned());
     }
@@ -817,11 +854,11 @@ fn move_into(
     match fs::rename(source, &target) {
         Ok(()) => Ok(target),
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            copy_recursive(source, &target, cancel, reporter)?;
-            delete_path(source, cancel)?;
+            copy_whole(source, &target, cancel, reporter)?;
+            remove(source).map_err(why)?;
             Ok(target)
         }
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(why(error)),
     }
 }
 
@@ -831,103 +868,28 @@ fn move_to_trash(
     reporter: &mut Reporter<'_>,
 ) -> Result<(), String> {
     let root = trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())?;
-    let files_dir = root.join("files");
-    let info_dir = root.join("info");
-    fs::create_dir_all(&files_dir).map_err(|error| error.to_string())?;
-    fs::create_dir_all(&info_dir).map_err(|error| error.to_string())?;
-
-    let base_name = source
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| tr("Invalid name").to_owned())?;
-
-    // Reserve a unique `.trashinfo` atomically first per FreeDesktop Trash spec.
-    let (trash_name, info_path) = reserve_trash_slot(&info_dir, &files_dir, &base_name)?;
-    let abs = if source.is_absolute() {
-        source.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .map(|cwd| cwd.join(source))
-            .unwrap_or_else(|_| source.to_path_buf())
-    };
-    let info_body = format!(
-        "[Trash Info]\nPath={}\nDeletionDate={}\n",
-        encode_uri_path(&abs),
-        deletion_timestamp()
-    );
-    if let Err(error) = fs::write(&info_path, info_body) {
-        let _ = fs::remove_file(&info_path);
-        return Err(error.to_string());
-    }
-
-    let dest = files_dir.join(&trash_name);
-    let moved = match fs::rename(source, &dest) {
+    fs::symlink_metadata(source).map_err(why)?;
+    let place = denial_trash::reserve(&root, source).map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidInput => tr("Invalid name").to_owned(),
+        io::ErrorKind::AlreadyExists => tr("Could not reserve space in Trash").to_owned(),
+        _ => why(error),
+    })?;
+    match fs::rename(source, &place.file) {
         Ok(()) => Ok(()),
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            copy_recursive(source, &dest, cancel, reporter)
-                .and_then(|()| delete_path(source, cancel))
+            if let Err(error) = copy_whole(source, &place.file, cancel, reporter) {
+                place.give_up();
+                return Err(error);
+            }
+            // The copy is whole. When removing the original stops half way,
+            // the copy is all there is, so it stays in Trash.
+            remove(source).map_err(why)
         }
-        Err(error) => Err(error.to_string()),
-    };
-    if let Err(error) = moved {
-        let _ = fs::remove_file(&info_path);
-        return Err(error);
-    }
-    Ok(())
-}
-
-fn reserve_trash_slot(
-    info_dir: &Path,
-    files_dir: &Path,
-    base_name: &str,
-) -> Result<(String, PathBuf), String> {
-    let (stem, ext) = match base_name.rfind('.') {
-        Some(at) if at > 0 => base_name.split_at(at),
-        _ => (base_name, ""),
-    };
-    for attempt in 0u32..10_000 {
-        let name = if attempt == 0 {
-            base_name.to_owned()
-        } else {
-            format!("{stem}.{attempt}{ext}")
-        };
-        let info_path = info_dir.join(format!("{name}.trashinfo"));
-        let file_path = files_dir.join(&name);
-        if file_path.symlink_metadata().is_ok() {
-            continue;
-        }
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&info_path)
-        {
-            Ok(_) => return Ok((name, info_path)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.to_string()),
+        Err(error) => {
+            place.give_up();
+            Err(why(error))
         }
     }
-    Err(tr("Could not reserve space in Trash").to_owned())
-}
-
-fn deletion_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: localtime_r writes to our stack-allocated `tm`.
-    unsafe {
-        libc::localtime_r(&secs, &mut tm);
-    }
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
 }
 
 fn restore_from_trash(
@@ -949,7 +911,7 @@ fn restore_from_trash(
         .original
         .parent()
         .ok_or_else(|| tr("Original location is unknown").to_owned())?;
-    fs::create_dir_all(dest_dir).map_err(|error| error.to_string())?;
+    fs::create_dir_all(dest_dir).map_err(why)?;
     let orig_name = info
         .original
         .file_name()
@@ -959,34 +921,45 @@ fn restore_from_trash(
     match fs::rename(trashed_file, &target) {
         Ok(()) => {}
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-            copy_recursive(trashed_file, &target, cancel, reporter)?;
-            delete_path(trashed_file, cancel)?;
+            copy_whole(trashed_file, &target, cancel, reporter)?;
+            remove(trashed_file).map_err(why)?;
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(why(error)),
     }
     let _ = fs::remove_file(&info_file);
     Ok(target)
 }
 
+/// Removes `path` from the disk, a folder with all in it.
+fn remove(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+/// Deletes what lies in Trash for good. Anything else goes to Trash first,
+/// so nothing that is not there is ever deleted here.
 fn delete_path(path: &Path, cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         return Err(tr("Cancelled").to_owned());
     }
-    let meta = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-    if !meta.file_type().is_symlink() && meta.is_dir() {
-        fs::remove_dir_all(path).map_err(|error| error.to_string())?;
-    } else {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
-    // If deleting a file directly inside Trash/files, clean up its .trashinfo too.
-    if let Some(root) = trash_root()
-        && path.parent() == Some(root.join("files").as_path())
-        && let Some(file_name) = path.file_name()
-    {
-        let mut info_name = file_name.to_os_string();
-        info_name.push(".trashinfo");
-        let _ = fs::remove_file(root.join("info").join(info_name));
-    }
+    let root = trash_root().ok_or_else(|| tr("Trash is unavailable").to_owned())?;
+    delete_from(&root, path)
+}
+
+fn delete_from(trash: &Path, path: &Path) -> Result<(), String> {
+    let Some(file_name) = path
+        .file_name()
+        .filter(|_| path.parent() == Some(trash.join("files").as_path()))
+    else {
+        return Err(tr("Only things in Trash are deleted permanently").to_owned());
+    };
+    remove(path).map_err(why)?;
+    let mut info_name = file_name.to_os_string();
+    info_name.push(".trashinfo");
+    let _ = fs::remove_file(trash.join("info").join(info_name));
     Ok(())
 }
 
@@ -1049,6 +1022,8 @@ fn empty_trash(
 
 #[cfg(test)]
 mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -1119,6 +1094,48 @@ mod tests {
         assert_eq!(folders, 1);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_things_in_trash_are_deleted() {
+        let dir = temp_dir("guard");
+        let trash = dir.join("Trash");
+        fs::create_dir_all(trash.join("files/old")).unwrap();
+        fs::create_dir_all(trash.join("info")).unwrap();
+        fs::write(trash.join("info/old.trashinfo"), b"[Trash Info]").unwrap();
+        let kept = dir.join("letter.txt");
+        fs::write(&kept, b"dear").unwrap();
+        assert!(delete_from(&trash, &kept).is_err());
+        assert!(delete_from(&trash, &trash.join("files/../../letter.txt")).is_err());
+        assert_eq!(fs::read(&kept).unwrap(), b"dear");
+        delete_from(&trash, &trash.join("files/old")).unwrap();
+        assert!(!trash.join("files/old").exists());
+        assert!(!trash.join("info/old.trashinfo").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_copy_cut_short_leaves_nothing() {
+        let dir = temp_dir("short");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        fs::create_dir_all(from.join("sub")).unwrap();
+        fs::write(from.join("a"), b"a").unwrap();
+        // Not a file that can be read to its end: the copy fails on it.
+        fs::write(from.join("sub/b"), b"b").unwrap();
+        std::os::unix::net::UnixListener::bind(from.join("sub/socket")).unwrap();
+        let (tx, _rx) = async_channel::unbounded();
+        let mut reporter = Reporter::new(&tx, 1, 0);
+        let cancel = AtomicBool::new(false);
+        assert!(copy_whole(&from, &to, &cancel, &mut reporter).is_err());
+        assert!(!to.exists());
+        assert!(from.join("sub/b").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dates_of_the_trash_are_shown_the_users_way() {
+        assert_eq!(shown_deletion("2026-12-20T10:07:33"), "2026-12-20 10:07");
+        assert_eq!(shown_deletion("yesterday"), "yesterday");
     }
 
     #[test]

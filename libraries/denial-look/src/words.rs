@@ -143,6 +143,20 @@ pub fn translate(text: &str) -> Option<&'static str> {
     }
 }
 
+/// What went wrong with a file, in the app's language for what happens
+/// often, else in the system's words. An app that calls this has the
+/// sentences in its tables.
+pub fn why(error: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::PermissionDenied => tr("No permission").to_owned(),
+        ErrorKind::NotFound => tr("It is not there any more").to_owned(),
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => tr("The storage is full").to_owned(),
+        ErrorKind::ReadOnlyFilesystem => tr("The storage cannot be written to").to_owned(),
+        _ => error.to_string(),
+    }
+}
+
 /// `text`, already in the app's language, as it stands inside a sentence:
 /// in small letters, but German keeps the capitals of its nouns.
 pub fn inside(text: &str) -> String {

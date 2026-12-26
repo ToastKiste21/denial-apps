@@ -1731,13 +1731,7 @@ impl Files {
         if self.location == Location::Trash {
             self.open_sheet(Sheet::ConfirmDelete(paths), cx);
         } else {
-            let was_sel = self.selection_mode;
-            self.selection_mode = false;
-            self.sync_selection_chrome();
-            if was_sel {
-                self.trigger_top_fade();
-            }
-            self.start_transfer(TransferKind::Trash, paths, None, cx);
+            self.open_sheet(Sheet::ConfirmTrash(paths), cx);
         }
     }
 
@@ -1754,11 +1748,10 @@ impl Files {
         }
     }
 
+    /// Asks before what is selected goes for good; outside Trash it can only
+    /// go to Trash.
     pub(super) fn confirm_delete_selected(&mut self, cx: &mut Context<Self>) {
-        let paths = self.selected_paths();
-        if !paths.is_empty() {
-            self.open_sheet(Sheet::ConfirmDelete(paths), cx);
-        }
+        self.trash_selected(cx);
     }
 
     pub(super) fn start_transfer(
@@ -1781,7 +1774,7 @@ impl Files {
                 this.pending_select = Some(first.clone());
             }
             if done.kind == TransferKind::Delete || done.kind == TransferKind::Trash {
-                this.selected.clear();
+                this.clear_selection(cx);
             }
             this.show_notice(
                 done.outcome.summary.clone(),
@@ -2284,7 +2277,7 @@ impl Files {
                             );
                         }
                         DropTarget::Trash => {
-                            self.start_transfer(TransferKind::Trash, file_drag.paths, None, cx);
+                            self.open_sheet(Sheet::ConfirmTrash(file_drag.paths), cx);
                         }
                     }
                 }

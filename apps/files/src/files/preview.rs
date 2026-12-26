@@ -310,6 +310,8 @@ impl Files {
         } else {
             let note = if self.preview.image_loading || self.preview.text_loading {
                 Some(tr("Loading preview"))
+            } else if entry.kind == crate::model::FileKind::Image && !entry.can_thumbnail() {
+                Some(tr("No preview for this format"))
             } else {
                 None
             };

@@ -19,7 +19,7 @@ search and clipboard state intact across resizes:
   - Single-click selection (`Ctrl+Click` toggle, `Shift+Click` range),
     double-click open, right-click action menu, full keyboard navigation
     (arrows, `Enter`, `Backspace`/`Alt+Up`, `F2` rename, `Ctrl+C`/`X`/`V`,
-    `Delete` trash, `Shift+Delete` permanent delete, `Ctrl+H` hidden files,
+    `Delete` trash after asking, `Ctrl+H` hidden files,
     `Ctrl+A` select all, `F5`/`Ctrl+R` refresh).
   - Toggleable right-hand Preview and Properties inspector showing decoded
     image previews, UTF-8 text/code previews, async recursive folder totals,
@@ -36,6 +36,8 @@ search and clipboard state intact across resizes:
 
 ## File operations and performance
 
+- Deleting always asks and always goes to Trash first; only what is in Trash can
+  be deleted for good.
 - Directory reads, recursive search, folder size totals, thumbnail decoding,
   text previews, FreeDesktop Trash (`~/.local/share/Trash`), copy/move (with
   cross-device fallback and collision-safe naming), and deletion all run off
