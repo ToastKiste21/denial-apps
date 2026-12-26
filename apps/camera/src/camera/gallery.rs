@@ -8,6 +8,8 @@
 //! reports taps), so it pans on both axes and keeps going after a fling.
 
 use denial_look::words::{fill, numeral, tr};
+use std::collections::HashSet;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,10 @@ const BOTTOM_BAR: f32 = 56.0;
 /// Between grid tiles.
 const TILE_GAP: f32 = 1.5;
 const TILES_A_ROW: usize = 3;
+/// Rows above and below the grid's first one on the screen whose thumbnails
+/// stay: some eight are on it, and a thumbnail takes 700 KB.
+const ROWS_ABOVE: usize = 8;
+const ROWS_BELOW: usize = 20;
 /// The confirmation dims what is under it to this.
 const DIM: f32 = 0.6;
 /// A double tap zooms to this, around where it lands.
@@ -827,6 +833,36 @@ impl Camera {
         keep_count(&self.grid_list, self.grid_rows.len());
     }
 
+    pub(super) fn kept_thumbnails(&self) -> impl Iterator<Item = &PathBuf> {
+        let kept = self.photos.get(self.kept.clone()).unwrap_or_default();
+        self.photos.first().into_iter().chain(kept)
+    }
+
+    /// Lets go of the thumbnails far from what the grid shows; on the camera
+    /// screen only the newest photo has one.
+    pub(super) fn keep_thumbnails(&mut self, window: &mut Window) {
+        let kept = match self.screen {
+            Screen::Camera => 0..0,
+            // The grid is where it was when the viewer goes back to it.
+            Screen::Viewer => return,
+            Screen::Grid => near(&self.grid_rows, self.grid_list.logical_scroll_top().item_ix),
+        };
+        // Photos taken meanwhile leave theirs behind.
+        if kept == self.kept && self.thumbnails.len() <= kept.len() + 1 {
+            return;
+        }
+        self.kept = kept;
+        let kept: HashSet<PathBuf> = self.kept_thumbnails().cloned().collect();
+        self.asked_thumbnails.retain(|path| kept.contains(path));
+        self.thumbnails.retain(|path, image| {
+            let keep = kept.contains(path);
+            if !keep {
+                let _ = window.drop_image(image.clone());
+            }
+            keep
+        });
+    }
+
     /// Row `ix` of the grid, its thumbnails asked for as it comes near the
     /// screen.
     fn grid_row(&mut self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -903,6 +939,20 @@ impl Camera {
     }
 }
 
+/// The photos in the rows near row `top`.
+fn near(rows: &[GridRow], top: usize) -> Range<usize> {
+    let end = (top + ROWS_BELOW).min(rows.len());
+    let start = top.saturating_sub(ROWS_ABOVE).min(end);
+    let mut tiles = rows[start..end].iter().filter_map(|row| match row {
+        GridRow::Tiles(tiles) => Some(tiles),
+        GridRow::Day(_) => None,
+    });
+    let Some(first) = tiles.next() else {
+        return 0..0;
+    };
+    first.start..tiles.last().unwrap_or(first).end
+}
+
 /// "Today", "Yesterday", "21 October", or with the year when it is not this
 /// one.
 fn day([year, month, date, ..]: [u32; 5]) -> String {
@@ -953,5 +1003,35 @@ fn file_size(bytes: u64) -> String {
         numeral(format!("{:.1} MB", bytes as f32 / (1 << 20) as f32))
     } else {
         format!("{} KB", bytes.div_ceil(1 << 10))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumbnails_are_kept_near_what_the_grid_shows() {
+        // A thousand photos, a caption over every ten rows of them.
+        let mut rows = Vec::new();
+        for start in (0..1000).step_by(TILES_A_ROW) {
+            if start % 30 == 0 {
+                rows.push(GridRow::Day("Day".into()));
+            }
+            rows.push(GridRow::Tiles(start..(start + TILES_A_ROW).min(1000)));
+        }
+        assert_eq!(near(&rows, 0).start, 0);
+        assert_eq!(near(&rows, rows.len()).end, 1000);
+        for top in 0..rows.len() {
+            let kept = near(&rows, top);
+            assert!(kept.len() <= (ROWS_ABOVE + ROWS_BELOW) * TILES_A_ROW);
+            // All that eight rows from there on show.
+            for row in rows.iter().skip(top).take(8) {
+                if let GridRow::Tiles(tiles) = row {
+                    assert!(kept.start <= tiles.start && tiles.end <= kept.end, "{top}");
+                }
+            }
+        }
+        assert_eq!(near(&[], 0), 0..0);
     }
 }

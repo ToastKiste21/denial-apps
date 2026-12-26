@@ -12,6 +12,7 @@ mod gallery;
 
 use denial_look::words::{Language, fill, language, numeral, tr};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -227,6 +228,8 @@ pub struct Camera {
     /// The photos the viewer shows and its neighbours, screen-sized.
     screens: HashMap<PathBuf, Arc<RenderImage>>,
     asked_thumbnails: HashSet<PathBuf>,
+    /// The photos whose thumbnails the grid needs, beside the newest one's.
+    kept: Range<usize>,
     asked_screens: HashSet<PathBuf>,
     /// The zoomed photo at its full size, and the one asked for.
     full: Option<(PathBuf, Arc<RenderImage>)>,
@@ -330,6 +333,7 @@ impl Camera {
             thumbnails: HashMap::new(),
             screens: HashMap::new(),
             asked_thumbnails: HashSet::new(),
+            kept: 0..0,
             asked_screens: HashSet::new(),
             full: None,
             asked_full: None,
@@ -548,9 +552,10 @@ impl Camera {
     fn loaded(&mut self, image: Loaded, window: &mut Window, cx: &mut Context<Self>) {
         match image {
             Loaded::Thumbnail(path, image) => {
-                if self.photos.contains(&path) {
+                if self.kept_thumbnails().any(|kept| *kept == path) {
                     self.thumbnails.insert(path, image);
                 } else {
+                    self.asked_thumbnails.remove(&path);
                     let _ = window.drop_image(image);
                 }
             }
@@ -1606,6 +1611,7 @@ impl Render for Camera {
         if self.animating(now) {
             window.request_animation_frame();
         }
+        self.keep_thumbnails(window);
         if self.screen == Screen::Camera {
             let size = window.viewport_size();
             self.wide = size.width > size.height;

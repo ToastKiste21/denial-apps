@@ -58,7 +58,8 @@ panels are smoke over the backdrop blur. The top bar has the day,
 time and place, the bottom bar All photos, Info (date, size, file, and the
 exposure when the raw notes are kept) and Delete, with a confirmation. The
 JPEG and its thumbnail go; a kept raw stays. All photos is a grid by day.
-Thumbnails are cached in `~/.cache/denial-camera/thumbnails`; photos are
+Thumbnails are cached in `~/.cache/denial-camera/thumbnails`; in memory are
+only those near what the grid shows. Photos are
 decoded screen-sized on a thread of their own, the shown one and its
 neighbours only. The camera is closed while the gallery is open.
 

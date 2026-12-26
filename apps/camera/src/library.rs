@@ -17,6 +17,7 @@ const THUMBNAIL: u32 = 420;
 const SCREEN: u32 = 2048;
 const THUMBNAIL_QUALITY: u8 = 85;
 
+#[derive(Debug, PartialEq)]
 pub enum Request {
     Thumbnail(PathBuf),
     Screen(PathBuf),
@@ -69,51 +70,74 @@ fn thumbnail_path(photo: &Path) -> Option<PathBuf> {
     Some(cache.join("denial-camera/thumbnails").join(photo.file_name()?))
 }
 
-/// Serves `requests` until the window goes away: the zoomed photo first,
-/// then screen photos, as someone is looking at them, then thumbnails in the
-/// order asked. Only the latest zoomed photo asked for is decoded.
+/// What is asked for and not yet decoded.
+#[derive(Default)]
+struct Queue {
+    full: Option<PathBuf>,
+    screens: VecDeque<PathBuf>,
+    thumbnails: Vec<PathBuf>,
+}
+
+impl Queue {
+    fn take(&mut self, request: Request) {
+        match request {
+            Request::Full(path) => self.full = Some(path),
+            Request::Screen(path) => self.screens.push_back(path),
+            Request::Thumbnail(path) => {
+                // Asked for again after it was let go: once is enough.
+                self.thumbnails.retain(|asked| *asked != path);
+                self.thumbnails.push(path);
+            }
+        }
+    }
+
+    /// The zoomed photo first, then screen photos, as someone is looking at
+    /// them, then thumbnails, the last asked for first: those are the ones
+    /// on the screen now. Only the latest zoomed photo counts.
+    fn next(&mut self) -> Option<Request> {
+        let full = self.full.take().map(Request::Full);
+        full.or_else(|| self.screens.pop_front().map(Request::Screen))
+            .or_else(|| self.thumbnails.pop().map(Request::Thumbnail))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.full.is_none() && self.screens.is_empty() && self.thumbnails.is_empty()
+    }
+}
+
+/// Serves `requests` until the window goes away.
 pub fn run(requests: async_channel::Receiver<Request>, loaded: async_channel::Sender<Loaded>) {
-    let mut full = None;
-    let mut screens = VecDeque::new();
-    let mut thumbnails = VecDeque::new();
+    let mut queue = Queue::default();
     loop {
-        let wait = full.is_none() && screens.is_empty() && thumbnails.is_empty();
+        let wait = queue.is_empty();
         let next = if wait {
             requests.recv_blocking().ok()
         } else {
             requests.try_recv().ok()
         };
-        let mut take = |request| match request {
-            Request::Full(path) => full = Some(path),
-            Request::Screen(path) => screens.push_back(path),
-            Request::Thumbnail(path) => thumbnails.push_back(path),
-        };
         match next {
-            Some(request) => take(request),
+            Some(request) => queue.take(request),
             None if wait => return,
             None => {}
         }
         // Take everything asked meanwhile before choosing.
         while let Ok(request) = requests.try_recv() {
-            take(request);
+            queue.take(request);
         }
-        let event = if let Some(path) = full.take() {
-            match open(&path) {
+        let event = match queue.next() {
+            Some(Request::Full(path)) => match open(&path) {
                 Ok((rgb, held)) => Loaded::Full(path, render(&turned(rgb, held))),
                 Err(_) => Loaded::Failed(path),
-            }
-        } else if let Some(path) = screens.pop_front() {
-            match screen(&path) {
+            },
+            Some(Request::Screen(path)) => match screen(&path) {
                 Some(image) => Loaded::Screen(path, image),
                 None => Loaded::Failed(path),
-            }
-        } else if let Some(path) = thumbnails.pop_front() {
-            match thumbnail(&path) {
+            },
+            Some(Request::Thumbnail(path)) => match thumbnail(&path) {
                 Some(image) => Loaded::Thumbnail(path, image),
                 None => Loaded::Failed(path),
-            }
-        } else {
-            continue;
+            },
+            None => continue,
         };
         if loaded.send_blocking(event).is_err() {
             return;
@@ -253,6 +277,25 @@ pub fn info(photo: &Path) -> Option<Info> {
 mod tests {
     use super::*;
     use image::Rgb;
+
+    #[test]
+    fn what_is_on_the_screen_is_decoded_first() {
+        let path = |name: &str| PathBuf::from(name);
+        let mut queue = Queue::default();
+        for name in ["a", "b", "c", "a"] {
+            queue.take(Request::Thumbnail(path(name)));
+        }
+        for name in ["d", "e"] {
+            queue.take(Request::Screen(path(name)));
+            queue.take(Request::Full(path(name)));
+        }
+        let served: Vec<Request> = std::iter::from_fn(|| queue.next()).collect();
+        let thumbnails = ["a", "c", "b"].map(|name| Request::Thumbnail(path(name)));
+        let mut expected = vec![Request::Full(path("e")), Request::Screen(path("d")), Request::Screen(path("e"))];
+        expected.extend(thumbnails);
+        assert_eq!(served, expected);
+        assert!(queue.is_empty());
+    }
 
     #[test]
     fn photos_are_shown_as_they_were_held() {
