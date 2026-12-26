@@ -266,7 +266,7 @@ fn made_uid(block: &Block) -> String {
 fn hash<'a>(parts: impl IntoIterator<Item = &'a str>) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for part in parts {
-        for byte in part.bytes().chain([b'\n']) {
+        for byte in part.bytes().chain(*b"\n") {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
         }
     }

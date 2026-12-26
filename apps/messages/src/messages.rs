@@ -1755,7 +1755,7 @@ impl Messages {
 
     /// Opens Calls with `number` on its keypad. It calls no one: that is the
     /// user's to do there.
-    fn to_keypad(&mut self, number: &str, cx: &mut Context<Self>) {
+    fn show_on_keypad(&mut self, number: &str, cx: &mut Context<Self>) {
         self.dismiss(cx);
         // Installed beside Messages, else on the PATH. A running Calls takes
         // the number and raises its window.

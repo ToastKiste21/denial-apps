@@ -310,7 +310,7 @@ impl Messages {
                         Fill::Control,
                         true,
                         cx,
-                        move |this, _, cx| this.to_keypad(&dial, cx),
+                        move |this, _, cx| this.show_on_keypad(&dial, cx),
                     ))
                     .child(self.button(
                         "write",
