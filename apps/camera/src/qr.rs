@@ -1,5 +1,6 @@
 //! Reads a QR code (ISO/IEC 18004) out of a grey picture: any version and
-//! level, turned and tilted, dark on light. What a code holds comes from
+//! level, turned and tilted, dark on light or, as on a dark screen, light on
+//! dark. What a code holds comes from
 //! whoever printed it, so nothing here trusts a length or a count in it.
 
 /// Codewords of error correction in each block, by level (L, M, Q, H) and
@@ -58,8 +59,9 @@ pub fn read(grey: &[u8], width: usize, height: usize) -> Option<String> {
     }
     // A wide neighbourhood takes a large code, a narrow one uneven light.
     let side = width.min(height);
-    [side / 3, side / 10].into_iter().find_map(|around| {
-        let picture = Picture::of(grey, width, height, around.max(8));
+    let ways = [(side / 3, false), (side / 10, false), (side / 3, true), (side / 10, true)];
+    ways.into_iter().find_map(|(around, inverted)| {
+        let picture = Picture::of(grey, width, height, around.max(8), inverted);
         let finders = picture.finders();
         corners(&finders)
             .into_iter()
@@ -90,8 +92,9 @@ struct Finder {
 }
 
 impl Picture {
-    /// Each cell against the mean of the `around` cells about it.
-    fn of(grey: &[u8], width: usize, height: usize, around: usize) -> Self {
+    /// Each cell against the mean of the `around` cells about it. In an
+    /// `inverted` one the light cells count as dark.
+    fn of(grey: &[u8], width: usize, height: usize, around: usize, inverted: bool) -> Self {
         // Sums of everything above and left.
         let row = width + 1;
         let mut sums = vec![0u32; row * (height + 1)];
@@ -113,7 +116,12 @@ impl Picture {
                     .wrapping_sub(sums[bottom * row + left])
                     .wrapping_add(sums[top * row + left]);
                 let cells = ((bottom - top) * (right - left)) as u64;
-                dark[y * width + x] = u64::from(grey[y * width + x]) * cells * 100 < u64::from(sum) * DARKER;
+                let (cell, mean) = (u64::from(grey[y * width + x]) * cells * 100, u64::from(sum));
+                dark[y * width + x] = if inverted {
+                    cell > mean * (200 - DARKER)
+                } else {
+                    cell < mean * DARKER
+                };
             }
         }
         Self { dark, width, height }
@@ -913,6 +921,15 @@ mod tests {
             {
                 assert_eq!(seen(&code, side, turn, tilt).as_deref(), Some(said), "{side} {turn} {tilt}");
             }
+        }
+    }
+
+    #[test]
+    fn a_code_light_on_dark_is_read_too() {
+        for (code, said) in [(SMALL, "HTTPS://EXAMPLE.ORG/1"), (NETWORK, "WIFI:T:WPA;S:Guests;P:long word;;")] {
+            let (mut grey, width, height) = picture(&modules(code), 330.0, 12.0, 0.2);
+            grey.iter_mut().for_each(|cell| *cell = 255 - *cell);
+            assert_eq!(read(&grey, width, height).as_deref(), Some(said));
         }
     }
 
