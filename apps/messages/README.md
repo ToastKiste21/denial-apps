@@ -43,9 +43,13 @@ new SMS, one per conversation, as the default SMS app does on Android; dmail
 never notifies. It uses zbus only, no GPUI. Notifications carry the contact's
 name when the number has one. Tapping one opens its conversation in the
 running Messages, or starts Messages on it, with Denial's activation token;
-"Mark as read" marks the conversation read in dmail. A conversation read or
-deleted anywhere takes its notification away. `packaging/messages-notifier.service`
-starts it with the graphical session.
+"Mark as read" marks the conversation read in dmail. "Copy code" copies a
+one-time code with `wl-copy`; it is there only while the phone is unlocked,
+and not at all without that program. A conversation read or deleted anywhere
+takes its notification away. What came in before it listened, or before dmail
+was back, it tells once, without a sound. It also tells when a message was not
+sent or delivered; only the user sends it again.
+`packaging/messages-notifier.service` starts it with the graphical session.
 
 ## Dependencies
 
@@ -57,6 +61,7 @@ starts it with the graphical session.
   and the icons, as GPUI elements.
 - `libraries/denial-contacts`: the contacts folder, and the number matching
   dmail uses.
+- `wl-clipboard` on the phone, for "Copy code" in notifications.
 - `noto-fonts-emoji` on the phone, for colour emoji.
 - [denialwm/gpui](https://github.com/denialwm/gpui), branch
   `main`: standalone `zed-industries/gpui` plus

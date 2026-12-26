@@ -135,6 +135,10 @@ pub static CHINESE: &[(&str, &str)] = &[
     // The notifier.
     ("Open", "打开"),
     ("Mark as read", "标为已读"),
+    ("Copy code", "复制验证码"),
+    ("Message not sent", "信息未发送"),
+    ("Message not delivered", "信息未送达"),
+    ("Open Messages to try again", "打开“信息”重试"),
     // Numbers' kinds.
     ("Mobile", "手机"),
     ("Home", "住宅"),
@@ -326,6 +330,13 @@ pub static GERMAN: &[(&str, &str)] = &[
     // The notifier.
     ("Open", "Öffnen"),
     ("Mark as read", "Als gelesen markieren"),
+    ("Copy code", "Code kopieren"),
+    ("Message not sent", "Nachricht nicht gesendet"),
+    ("Message not delivered", "Nachricht nicht zugestellt"),
+    (
+        "Open Messages to try again",
+        "Nachrichten öffnen, um es noch einmal zu versuchen",
+    ),
     // Numbers' kinds.
     ("Mobile", "Mobil"),
     ("Home", "Privat"),

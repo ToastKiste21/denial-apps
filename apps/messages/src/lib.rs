@@ -5,4 +5,5 @@
 pub mod app;
 pub mod detect;
 pub mod dmail;
+pub mod session;
 pub mod words;
