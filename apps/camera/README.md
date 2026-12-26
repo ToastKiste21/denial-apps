@@ -45,7 +45,9 @@ decoded screen-sized on a thread of their own, the shown one and its
 neighbours only. The camera is closed while the gallery is open.
 
 While Denial suspends the window (minimized, or not in front), the camera is
-closed, and it opens again when the window is shown.
+closed, and it opens again when the window is shown. A photo asked for just
+before is taken first: braun may still wait for the focus, so the camera stays
+open until the burst is in, three seconds at most.
 
 ## Over the lock screen
 

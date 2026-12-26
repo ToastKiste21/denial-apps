@@ -463,7 +463,10 @@ impl Camera {
         let closed = !self.shown || self.screen != Screen::Camera;
         if closed != self.closed && self.commands.try_send(Command::Hide(closed)).is_ok() {
             self.closed = closed;
-            if !closed {
+            if closed {
+                // The timer would find no camera.
+                self.cancel_countdown();
+            } else {
                 self.state = State::Opening;
             }
         }

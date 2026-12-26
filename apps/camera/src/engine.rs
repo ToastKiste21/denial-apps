@@ -5,7 +5,7 @@
 //! and hears back through `Event`s.
 
 use std::collections::HashMap;
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -158,10 +158,49 @@ struct Shot {
     captured: bool,
 }
 
+/// What this thread needs of a session with braun.
+trait Link {
+    fn fd(&self) -> BorrowedFd<'_>;
+    fn send(&self, request: &Request, fds: &[BorrowedFd<'_>]) -> std::io::Result<()>;
+    fn next(&mut self) -> std::io::Result<Option<Reply>>;
+    fn frame(&self, slot: u32, width: u32, height: u32) -> Option<&[u8]>;
+    fn video(&self, slot: u32) -> Option<&[u8]>;
+}
+
+impl Link for Session {
+    fn fd(&self) -> BorrowedFd<'_> {
+        self.fd()
+    }
+    fn send(&self, request: &Request, fds: &[BorrowedFd<'_>]) -> std::io::Result<()> {
+        self.send(request, fds)
+    }
+    fn next(&mut self) -> std::io::Result<Option<Reply>> {
+        self.next(false)
+    }
+    fn frame(&self, slot: u32, width: u32, height: u32) -> Option<&[u8]> {
+        self.frame(slot, width, height)
+    }
+    fn video(&self, slot: u32) -> Option<&[u8]> {
+        self.video(slot)
+    }
+}
+
+/// A new session with braun, and the cameras it offers.
+type Connect = fn() -> Result<(Box<dyn Link>, Vec<Info>), String>;
+
+fn connect() -> Result<(Box<dyn Link>, Vec<Info>), String> {
+    Session::connect()
+        .and_then(|session| Ok((Box::new(session) as Box<dyn Link>, client::cameras()?)))
+        .map_err(|error| error.to_string())
+}
+
 struct Engine {
+    connect: Connect,
+    /// Where photos go.
+    folder: Option<PathBuf>,
     events: async_channel::Sender<Event>,
     recycle: async_channel::Receiver<Vec<u8>>,
-    session: Option<Session>,
+    session: Option<Box<dyn Link>>,
     cameras: Vec<Info>,
     /// The camera the window picked; until it does, the main back one.
     wanted: Option<String>,
@@ -175,12 +214,18 @@ struct Engine {
     shots: HashMap<u32, Shot>,
     next_shot: u32,
     film: Option<Film>,
+    /// The window is hidden, but a photo's burst is still to come: the camera
+    /// closes after it, and by then at the latest.
+    closing: Option<Instant>,
     /// The window is gone: nothing goes on past this.
     finish: Option<Instant>,
 }
 
 /// How long photos may still take once the window is gone.
 const FINISH: Duration = Duration::from_secs(20);
+/// How long the camera stays open for a burst once the window is hidden:
+/// braun waits up to two seconds for the focus, and a burst takes nearly one.
+const CLOSE: Duration = Duration::from_secs(3);
 
 /// Runs the camera until the window goes away.
 pub fn run(
@@ -188,68 +233,97 @@ pub fn run(
     events: async_channel::Sender<Event>,
     recycle: async_channel::Receiver<Vec<u8>>,
 ) {
-    let mut engine = Engine {
-        events,
-        recycle,
-        session: None,
-        cameras: Vec::new(),
-        wanted: None,
-        zoom: 1.0,
-        shown: true,
-        open: None,
-        stalled: false,
-        shots: HashMap::new(),
-        next_shot: 1,
-        film: None,
-        finish: None,
-    };
-    loop {
-        let timeout = match engine.finish {
-            Some(end) => {
-                let left = end.saturating_duration_since(Instant::now());
-                if engine.shots.is_empty() || engine.session.is_none() || left.is_zero() {
-                    return;
-                }
-                left.as_millis() as libc::c_int
-            }
-            None => {
-                engine.catch_up();
-                -1
-            }
-        };
-        let mut fds = vec![libc::pollfd {
-            fd: inbox.wake.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        }];
-        if let Some(session) = &engine.session {
-            fds.push(libc::pollfd {
-                fd: session.fd().as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
-        }
-        // SAFETY: `fds` holds valid pollfds for the call.
-        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
-        let mut count = [0u8; 8];
-        // SAFETY: reads the eventfd's count into 8 bytes.
-        unsafe { libc::read(inbox.wake.as_raw_fd(), count.as_mut_ptr().cast(), count.len()) };
-        loop {
-            match inbox.receiver.try_recv() {
-                Ok(command) => engine.command(command),
-                Err(async_channel::TryRecvError::Empty) => break,
-                // ffmpeg closes a running video's file by itself.
-                Err(async_channel::TryRecvError::Closed) => return,
-            }
-        }
-        engine.replies();
-        if engine.finish.is_none() && engine.events.is_closed() {
-            return;
-        }
-    }
+    Engine::new(connect, crate::library::folder(), events, recycle).run(&inbox);
 }
 
 impl Engine {
+    fn new(
+        connect: Connect,
+        folder: Option<PathBuf>,
+        events: async_channel::Sender<Event>,
+        recycle: async_channel::Receiver<Vec<u8>>,
+    ) -> Self {
+        Self {
+            connect,
+            folder,
+            events,
+            recycle,
+            session: None,
+            cameras: Vec::new(),
+            wanted: None,
+            zoom: 1.0,
+            shown: true,
+            open: None,
+            stalled: false,
+            shots: HashMap::new(),
+            next_shot: 1,
+            film: None,
+            closing: None,
+            finish: None,
+        }
+    }
+
+    fn run(mut self, inbox: &Inbox) {
+        loop {
+            self.close_when_taken();
+            if let Some(end) = self.finish {
+                if self.shots.is_empty() || self.session.is_none() || Instant::now() >= end {
+                    return;
+                }
+            } else {
+                self.catch_up();
+            }
+            let next = [self.finish, self.closing].into_iter().flatten().min();
+            // Rounded up, so that it is past when the wait ends.
+            let timeout = next.map_or(-1, |at| {
+                at.saturating_duration_since(Instant::now()).as_millis() as libc::c_int + 1
+            });
+            let mut fds = vec![libc::pollfd {
+                fd: inbox.wake.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            }];
+            if let Some(session) = &self.session {
+                fds.push(libc::pollfd {
+                    fd: session.fd().as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
+            }
+            // SAFETY: `fds` holds valid pollfds for the call.
+            unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+            let mut count = [0u8; 8];
+            // SAFETY: reads the eventfd's count into 8 bytes.
+            unsafe { libc::read(inbox.wake.as_raw_fd(), count.as_mut_ptr().cast(), count.len()) };
+            loop {
+                match inbox.receiver.try_recv() {
+                    Ok(command) => self.command(command),
+                    Err(async_channel::TryRecvError::Empty) => break,
+                    // ffmpeg closes a running video's file by itself.
+                    Err(async_channel::TryRecvError::Closed) => return,
+                }
+            }
+            self.replies();
+            if self.finish.is_none() && self.events.is_closed() {
+                return;
+            }
+        }
+    }
+
+    /// Closes the camera of a hidden window once no burst needs it any more.
+    fn close_when_taken(&mut self) {
+        let Some(end) = self.closing else {
+            return;
+        };
+        if Instant::now() < end && self.shots.values().any(|shot| !shot.captured) {
+            return;
+        }
+        self.closing = None;
+        if self.open.take().is_some() {
+            self.send(&Request::Close, &[]);
+        }
+    }
+
     /// Connects to braun and opens the camera when they should be and are
     /// not, unless stalled.
     fn catch_up(&mut self) {
@@ -257,7 +331,7 @@ impl Engine {
             return;
         }
         if self.session.is_none() {
-            match Session::connect().and_then(|session| Ok((session, client::cameras()?))) {
+            match (self.connect)() {
                 Ok((session, cameras)) => {
                     let _ = self.events.send_blocking(Event::Cameras(cameras.clone()));
                     self.cameras = cameras;
@@ -267,7 +341,7 @@ impl Engine {
                 Err(error) => {
                     return self.failed(fill(
                         "camera service: {error}",
-                        &[("error", &error.to_string())],
+                        &[("error", &error)],
                     ));
                 }
             }
@@ -288,7 +362,7 @@ impl Engine {
     }
 
     /// Sends `request`; false if braun is gone.
-    fn send(&mut self, request: &Request, fds: &[std::os::fd::BorrowedFd<'_>]) -> bool {
+    fn send(&mut self, request: &Request, fds: &[BorrowedFd<'_>]) -> bool {
         let Some(session) = &self.session else {
             return false;
         };
@@ -312,9 +386,8 @@ impl Engine {
             Command::Hide(hidden) => {
                 self.shown = !hidden;
                 self.end_film(None);
-                if hidden && self.open.take().is_some() {
-                    self.send(&Request::Close, &[]);
-                }
+                // Shown again in time, the camera simply stays open.
+                self.closing = hidden.then(|| Instant::now() + CLOSE);
             }
             Command::Zoom(zoom) => {
                 self.zoom = zoom;
@@ -404,7 +477,7 @@ impl Engine {
     /// exposed and rendered, beside the name of the photo: `<name>.raw`
     /// (packed RAW10 as the sensor sends it) and `<name>.txt`.
     fn shoot(&mut self) -> std::io::Result<()> {
-        let path = photo_path().ok_or_else(|| std::io::Error::other(tr("no home folder")))?;
+        let path = self.photo_path().ok_or_else(|| std::io::Error::other(tr("no home folder")))?;
         let folder = path.parent().expect("a photo's folder").to_path_buf();
         std::fs::create_dir_all(&folder)?;
         let partial = path.with_extension("jpg.partial");
@@ -434,12 +507,17 @@ impl Engine {
         Ok(())
     }
 
+    /// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.
+    fn photo_path(&self) -> Option<PathBuf> {
+        Some(dated(self.folder.as_ref()?, "IMG", "jpg"))
+    }
+
     fn replies(&mut self) {
         loop {
             let Some(session) = &mut self.session else {
                 return;
             };
-            let reply = match session.next(false) {
+            let reply = match session.next() {
                 Ok(Some(reply)) => reply,
                 Ok(None) => return,
                 Err(_) => return self.lost(tr("the camera service stopped").into()),
@@ -454,8 +532,8 @@ impl Engine {
                 }
                 Reply::Frame { slot, width, height, .. } => {
                     // The window takes one preview at a time; skip copying
-                    // frames it has no time for yet.
-                    if self.events.is_full() {
+                    // frames it has no time for yet, or no one sees.
+                    if self.events.is_full() || !self.shown {
                         self.send(&Request::Release(slot), &[]);
                         continue;
                     }
@@ -576,11 +654,6 @@ fn not_filmed(error: &str) -> String {
     fill("saving the video: {error}", &[("error", &worded(error))])
 }
 
-/// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.
-fn photo_path() -> Option<PathBuf> {
-    Some(dated(&crate::library::folder()?, "IMG", "jpg"))
-}
-
 /// A file no one has yet in `folder`: `<kind>_<date>_<time>.<extension>`.
 pub fn dated(folder: &std::path::Path, kind: &str, extension: &str) -> PathBuf {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
@@ -608,6 +681,7 @@ pub fn dated(folder: &std::path::Path, kind: &str, extension: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use braun::proto;
 
     fn camera(id: &str, facing: &str, role: &str, zoom: Option<f32>) -> Info {
         Info {
@@ -641,6 +715,206 @@ mod tests {
 
     fn ids<'a>(cameras: impl Iterator<Item = &'a Info>) -> Vec<&'a str> {
         cameras.map(|camera| camera.id.as_str()).collect()
+    }
+
+    /// braun's side of a session, as a test plays it.
+    struct Braun {
+        socket: OwnedFd,
+        /// The photos asked for and not yet written, and their files.
+        shots: Vec<(u32, OwnedFd)>,
+    }
+
+    impl Braun {
+        /// The next request that is not one of housekeeping.
+        fn hears(&mut self) -> Request {
+            loop {
+                let mut poll = libc::pollfd {
+                    fd: self.socket.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: one valid pollfd.
+                assert!(unsafe { libc::poll(&mut poll, 1, 10_000) } > 0, "the app says nothing");
+                let (bytes, fds) = proto::recv(self.socket.as_fd(), true).unwrap().unwrap();
+                match Request::decode(&bytes).unwrap() {
+                    Request::Release(_) | Request::Zoom(_) => {}
+                    Request::Shoot(shot, size) => {
+                        self.shots.push((shot, fds.into_iter().next().unwrap()));
+                        return Request::Shoot(shot, size);
+                    }
+                    request => return request,
+                }
+            }
+        }
+
+        /// Whether the app says nothing for `time`.
+        fn hears_nothing(&self, time: Duration) -> bool {
+            std::thread::sleep(time);
+            matches!(proto::recv(self.socket.as_fd(), false), Ok(None))
+        }
+
+        fn says(&self, reply: Reply) {
+            proto::send(self.socket.as_fd(), &reply.encode(), &[]).unwrap();
+        }
+
+        /// Writes photo `shot`: a small grey JPEG, wider than it is tall.
+        fn saves(&mut self, shot: u32) {
+            let at = self.shots.iter().position(|(id, _)| *id == shot).unwrap();
+            let file = std::fs::File::from(self.shots.remove(at).1);
+            image::codecs::jpeg::JpegEncoder::new(file)
+                .encode_image(&image::RgbImage::from_pixel(32, 24, image::Rgb([90; 3])))
+                .unwrap();
+            self.says(Reply::Saved(shot));
+        }
+    }
+
+    struct Wire(OwnedFd);
+
+    impl Link for Wire {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.0.as_fd()
+        }
+        fn send(&self, request: &Request, fds: &[BorrowedFd<'_>]) -> std::io::Result<()> {
+            proto::send(self.0.as_fd(), &request.encode(), fds)
+        }
+        fn next(&mut self) -> std::io::Result<Option<Reply>> {
+            Ok(proto::recv(self.0.as_fd(), false)?.and_then(|(bytes, _)| Reply::decode(&bytes)))
+        }
+        fn frame(&self, _: u32, width: u32, height: u32) -> Option<&[u8]> {
+            static GREY: [u8; 4 * 64 * 64] = [90; 4 * 64 * 64];
+            GREY.get(..(width * height * 4) as usize)
+        }
+        fn video(&self, _: u32) -> Option<&[u8]> {
+            None
+        }
+    }
+
+    thread_local! {
+        /// The sockets the engine of this thread connects to.
+        static SOCKETS: std::cell::RefCell<Vec<OwnedFd>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// The engine on a thread of its own, with a braun the test plays and a
+    /// folder of its own.
+    struct Stage {
+        commands: Commands,
+        events: async_channel::Receiver<Event>,
+        braun: Braun,
+        folder: PathBuf,
+        engine: std::thread::JoinHandle<()>,
+    }
+
+    impl Stage {
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("camera-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            let (ours, theirs) = proto::pair().unwrap();
+            let (commands, inbox) = commands();
+            let (sender, events) = async_channel::bounded(64);
+            let photos = folder.clone();
+            let engine = std::thread::spawn(move || {
+                SOCKETS.with_borrow_mut(|sockets| sockets.push(theirs));
+                let connect: Connect = || {
+                    let socket = SOCKETS.with_borrow_mut(Vec::pop).ok_or("no braun")?;
+                    Ok((Box::new(Wire(socket)), phone()))
+                };
+                Engine::new(connect, Some(photos), sender, async_channel::bounded(1).1).run(&inbox);
+            });
+            Self {
+                commands,
+                events,
+                braun: Braun {
+                    socket: ours,
+                    shots: Vec::new(),
+                },
+                folder,
+                engine,
+            }
+        }
+
+        fn tell(&self, command: Command) {
+            assert!(self.commands.try_send(command).is_ok());
+        }
+
+        /// The first event `pick` takes.
+        fn event<T>(&self, mut pick: impl FnMut(Event) -> Option<T>) -> T {
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(picked) = self.events.try_recv().ok().and_then(&mut pick) {
+                    return picked;
+                }
+                assert!(Instant::now() < end, "the engine does not say so");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        fn saved(&self) -> PathBuf {
+            self.event(|event| match event {
+                Event::Saved(path) => Some(path),
+                Event::PhotoFailed(error) => panic!("no photo: {error}"),
+                _ => None,
+            })
+        }
+
+        /// Opens the main camera and asks for a photo.
+        fn shoots(&mut self) {
+            assert_eq!(self.braun.hears(), Request::Open("back-main".into()));
+            self.tell(Command::Shoot);
+            assert_eq!(self.braun.hears(), Request::Shoot(1, None));
+        }
+
+        fn ends(self) {
+            self.tell(Command::Finish);
+            self.engine.join().unwrap();
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    #[test]
+    fn a_photo_is_taken_before_a_hidden_camera_closes() {
+        let mut stage = Stage::new("hidden");
+        stage.shoots();
+        stage.tell(Command::Hide(true));
+        // braun still waits for the focus.
+        assert!(stage.braun.hears_nothing(Duration::from_millis(300)));
+        stage.braun.says(Reply::Captured(1));
+        assert_eq!(stage.braun.hears(), Request::Close);
+        stage.braun.saves(1);
+        assert!(stage.saved().is_file());
+        stage.ends();
+    }
+
+    #[test]
+    fn a_hidden_camera_does_not_wait_forever_and_not_without_a_photo() {
+        let mut stage = Stage::new("late");
+        stage.shoots();
+        let hidden = Instant::now();
+        stage.tell(Command::Hide(true));
+        assert_eq!(stage.braun.hears(), Request::Close);
+        let waited = hidden.elapsed();
+        assert!(waited >= CLOSE && waited < CLOSE + Duration::from_secs(1), "{waited:?}");
+        stage.braun.says(Reply::Captured(1));
+        stage.tell(Command::Hide(false));
+        assert_eq!(stage.braun.hears(), Request::Open("back-main".into()));
+        let hidden = Instant::now();
+        stage.tell(Command::Hide(true));
+        assert_eq!(stage.braun.hears(), Request::Close);
+        assert!(hidden.elapsed() < Duration::from_secs(1));
+        stage.braun.saves(1);
+        stage.ends();
+    }
+
+    #[test]
+    fn a_camera_shown_again_during_a_burst_stays_open() {
+        let mut stage = Stage::new("again");
+        stage.shoots();
+        stage.tell(Command::Hide(true));
+        stage.tell(Command::Hide(false));
+        stage.braun.says(Reply::Captured(1));
+        assert!(stage.braun.hears_nothing(Duration::from_millis(300)));
+        stage.braun.saves(1);
+        stage.saved();
+        stage.ends();
     }
 
     #[test]
