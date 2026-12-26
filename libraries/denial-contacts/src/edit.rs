@@ -2,6 +2,7 @@
 //! and one changed in the card it is in. What this library does not know of
 //! a card stays as its writer left it.
 
+use std::collections::HashSet;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -115,25 +116,31 @@ fn offered_in(folders: &[PathBuf]) -> Vec<Offered> {
     files
 }
 
-/// Takes the contacts in `file` into `folder`. The same file taken in again
-/// replaces what it brought, and a card without a UID gets one made from
-/// what is in it, so a contact in two files is still one.
+/// Takes the contacts in `file` into `folder`. A card without a UID gets one
+/// made from what is in it, so a contact in two files is still one. A file of
+/// the same name taken in again brings its contacts up to date; those only
+/// the earlier one had stay, as many an address book is named contacts.vcf.
 pub fn import(file: &Path, folder: &Path) -> Result<Imported, Failure> {
     let text = read(file)?;
     let mut cards = String::new();
     let mut contacts = 0;
+    let mut uids = HashSet::new();
     let begun = vcard::begun(&text);
     for block in vcard::blocks(&text) {
         let Some(contact) = &block.contact else {
             continue;
         };
         contacts += 1;
-        match contact.uid {
-            Some(_) => cards.push_str(&block.text),
-            None => cards.push_str(&vcard::with_uid(&block.text, &made_uid(&block))),
-        }
-        if !cards.ends_with('\n') {
-            cards.push_str("\r\n");
+        match &contact.uid {
+            Some(uid) => {
+                push_card(&mut cards, &block.text);
+                uids.insert(uid.clone());
+            }
+            None => {
+                let uid = made_uid(&block);
+                push_card(&mut cards, &vcard::with_uid(&block.text, &uid));
+                uids.insert(uid);
+            }
         }
     }
     if contacts == 0 {
@@ -142,11 +149,32 @@ pub fn import(file: &Path, folder: &Path) -> Result<Imported, Failure> {
     let name = file.file_name().ok_or(Failure::NoContacts)?;
     let imported = folder.join(IMPORTED);
     make_folder(&imported)?;
-    write(&imported.join(name), &cards)?;
+    let target = imported.join(name);
+    // What cannot be read is not written over.
+    let earlier = match std::fs::read(&target) {
+        Ok(bytes) => decoded(bytes),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    for block in vcard::blocks(&earlier) {
+        let uid = block.contact.as_ref().and_then(|c| c.uid.as_ref());
+        if uid.is_none_or(|uid| !uids.contains(uid)) {
+            push_card(&mut cards, &block.text);
+        }
+    }
+    write(&target, &cards)?;
     Ok(Imported {
         contacts,
         left_out: begun.saturating_sub(contacts),
     })
+}
+
+/// Adds `card` to `cards`, on lines of its own.
+fn push_card(cards: &mut String, card: &str) {
+    cards.push_str(card);
+    if !cards.ends_with('\n') {
+        cards.push_str("\r\n");
+    }
 }
 
 /// Makes a contact in `folder`; its UID.
@@ -245,11 +273,15 @@ fn read(file: &Path) -> Result<String, Failure> {
     if bytes.len() as u64 > LARGEST {
         return Err(Failure::TooLarge);
     }
-    Ok(match String::from_utf8(bytes) {
+    Ok(decoded(bytes))
+}
+
+fn decoded(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
         Ok(text) => text,
         // Old phones write Latin-1, whose bytes are the first characters.
         Err(error) => error.as_bytes().iter().copied().map(char::from).collect(),
-    })
+    }
 }
 
 /// The UID of a card that came without: the same for the same card.
@@ -378,6 +410,38 @@ mod tests {
         assert_eq!(mode(&imported.join("alle.vcf")), 0o600);
         // Nothing half written stays behind.
         assert_eq!(std::fs::read_dir(&imported).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn another_file_of_the_same_name_takes_no_contact_away() {
+        let place = Place::new("same-name");
+        let folder = place.folder();
+        let card = |rest: &str| format!("BEGIN:VCARD\r\nVERSION:3.0\r\n{rest}\r\nEND:VCARD\r\n");
+        let take = |text: &str| {
+            let taken = import(&place.file("contacts.vcf", text), &folder).unwrap();
+            assert_eq!(taken.left_out, 0);
+            taken.contacts
+        };
+        // Without a UID, as Android writes them, and with one; the last line
+        // without its end.
+        let first = card("FN:Anna") + card("UID:b\r\nFN:Bea").trim_end();
+        let second = card("UID:c\r\nFN:Ben");
+        assert_eq!(take(&first), 2);
+        assert_eq!(take(&second), 1);
+        assert_eq!(place.names(), ["Anna", "Bea", "Ben"]);
+
+        // Either again adds nothing.
+        let kept = folder.join(IMPORTED).join("contacts.vcf");
+        let size = std::fs::metadata(&kept).unwrap().len();
+        take(&first);
+        take(&second);
+        assert_eq!(place.names(), ["Anna", "Bea", "Ben"]);
+        assert_eq!(std::fs::metadata(&kept).unwrap().len(), size);
+
+        // A later export brings its contacts up to date.
+        take(&card("UID:b\r\nFN:Bea Neu"));
+        assert_eq!(place.names(), ["Anna", "Bea Neu", "Ben"]);
+        assert_eq!(std::fs::read_dir(folder.join(IMPORTED)).unwrap().count(), 1);
     }
 
     #[test]

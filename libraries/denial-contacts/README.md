@@ -12,9 +12,12 @@ the folder with a CardDAV server later.
   are read too, as vdirsyncer keeps one collection per subfolder; a contact
   in two collections, by UID, is taken once.
 - `offered` lists the vCard files in the user's Downloads and Documents, and
-  `import` takes one in, to `import/` under its own name: the same file again
-  replaces it. It takes whole cards with a name, up to 32 MiB, and gives a card
-  without a UID one made from what is in it.
+  `import` takes one in, to `import/` under its own name. A file of the same
+  name again brings the contacts in it up to date, by UID, and leaves those
+  only the earlier one had: two address books can both be `contacts.vcf`. So a
+  contact deleted where the file comes from stays here, and one changed there
+  that has no UID is here twice. It takes whole cards with a name, up to
+  32 MiB, and gives a card without a UID one made from what is in it.
 - `create` makes a contact, in a file of its own. `change` changes one in the
   file its card is in and leaves every line alone that does not say the name or
   a number; REV goes. One from `import/` moves to a file of its own, which
