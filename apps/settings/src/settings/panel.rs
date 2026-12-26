@@ -116,13 +116,14 @@ impl Settings {
                     .child(self.separator(0.))
                     .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
         }
+        let shell = display.output.as_ref().filter(|_| self.shell_grows());
         let size = self
             .row(
                 "display.apps",
                 None,
                 "App size",
                 Some("Apps opened after a change".into()),
-                (false, display.output.is_none()),
+                (false, shell.is_none()),
             )
             .child(self.value(percent(self.app_size())))
             .child(self.chevron());
@@ -131,7 +132,7 @@ impl Settings {
                 .child(self.separator(0.))
                 .child(self.live(size, live, cx, |this, _, cx| this.choose_app_size(cx)));
         // What is not an app grows apart from them.
-        if let Some(output) = &display.output {
+        if let Some(output) = shell {
             let (name, scale) = (output.name.clone(), output.scale);
             let size = self
                 .row(

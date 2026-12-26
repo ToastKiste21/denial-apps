@@ -178,6 +178,18 @@ async fn can(method: &str) -> bool {
     matches!(reply.body().deserialize::<&str>(), Ok("yes" | "challenge"))
 }
 
+/// Whether a phone's shell runs with no monitor beside it.
+fn alone(phone: bool, monitor: Option<&denial::Monitor>) -> bool {
+    phone && monitor.is_none()
+}
+
+/// Whether the short press has its row. On a phone alone it wakes the dark
+/// screen too, so anything but the display would go off with every look at
+/// the phone; one that is `set` to more shows it, to be put back.
+fn press_shows(phone_alone: bool, set: Option<&str>) -> bool {
+    !phone_alone || set.is_some_and(|word| word != "dpms")
+}
+
 impl Settings {
     /// Whether this computer has a battery of its own: then its display-off
     /// and sleep come in a plugged-in and an on-battery set.
@@ -191,8 +203,14 @@ impl Settings {
     /// Whether this is a phone in the hand, with no monitor beside it. Then
     /// it locks a set time after its screen goes dark, and holding the power
     /// button opens the power menu, whatever is set for a desktop.
-    fn phone_alone(&self) -> bool {
-        denial::phone_shell() && self.monitor.is_none()
+    pub(super) fn phone_alone(&self) -> bool {
+        alone(denial::phone_shell(), self.monitor.as_ref())
+    }
+
+    /// Whether the shell has a size of its own to set: only the desktop one
+    /// does. The mobile shell always follows its screen's scale.
+    pub(super) fn shell_grows(&self) -> bool {
+        !self.phone_alone()
     }
 
     /// Whether a Power page row shows on this computer; None for rows of
@@ -207,6 +225,10 @@ impl Settings {
         Some(match key {
             "power.lockAfter" => self.phone_alone(),
             "power.lock" | "power.lockTimeout" if self.phone_alone() => false,
+            "power.press" => press_shows(
+                self.phone_alone(),
+                self.kept("power.powerButtonAction").and_then(Value::as_str),
+            ),
             "power.hold" => !self.phone_alone(),
             "power.idleSource" => self.has_battery(),
             "power.display" | "power.displayTimeout" => !on_battery_tab(),
@@ -407,5 +429,34 @@ impl Settings {
             },
             cx,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_monitor_brings_the_desktop_rows_back() {
+        let monitor = denial::Monitor {
+            name: "DP-1".into(),
+            scale: 1.0,
+            size: (1920, 1080),
+            panel_scale: 2.75,
+            rate: 60_000,
+            rates: vec![60_000],
+        };
+        assert!(alone(true, None));
+        assert!(!alone(true, Some(&monitor)));
+        assert!(!alone(false, None));
+    }
+
+    #[test]
+    fn a_phone_alone_does_not_offer_to_power_off_with_every_press() {
+        assert!(!press_shows(true, None));
+        assert!(!press_shows(true, Some("dpms")));
+        // Set at a monitor, or before: it can be undone.
+        assert!(press_shows(true, Some("powerOff")));
+        assert!(press_shows(false, None));
     }
 }

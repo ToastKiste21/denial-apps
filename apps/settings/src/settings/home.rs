@@ -232,6 +232,7 @@ impl Settings {
                 battery.is_some_and(|battery| battery.charge == Charge::Draining)
             }
             ("battery", "Plugged into") => power.is_some_and(|state| state.plugged),
+            ("display", "Shell size") => self.shell_grows(),
             ("wifi", "Private address for new networks") => self.offers_private_address(),
             // Of the network the phone is on.
             ("wifi", "Show as a QR code") => {
