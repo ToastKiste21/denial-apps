@@ -2,8 +2,11 @@
 //! user's month. The kernel counts bytes for each interface from zero after
 //! every start of the phone; the `denial-data-use` service adds them up by
 //! day in a ledger, and warns or switches mobile data off where the user's
-//! plan says so. Settings reads the ledger and writes the plan, each a file
+//! plan says so. It also switches a hotspot off that nobody uses (`hotspot`).
+//! Settings reads the ledger and writes the plan, each a file
 //! in `$XDG_STATE_HOME/denial/data-use/`: neither writes the other's.
+
+pub mod hotspot;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

@@ -1,5 +1,5 @@
 [Unit]
-Description=Denial: counts mobile data for Settings
+Description=Denial: counts mobile data for Settings, and rests an unused hotspot
 PartOf=graphical-session.target
 After=graphical-session.target
 

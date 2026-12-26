@@ -6,10 +6,12 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use denial_data_use::hotspot::Rest;
 use denial_look::words::{fill, tr};
 use denial_look_gpui::{Icon, island, say, solid};
 use gpui::{Context, Div, Focusable, SharedString, Stateful, Task, Window, div, prelude::*, px};
 
+use super::data_use::counted;
 use super::networks::refused;
 use super::parts::{ROW_GAP, ROW_PAD, TILE};
 use super::{Dialog, Layer, Settings};
@@ -20,6 +22,15 @@ use crate::wifi::Failure;
 const COUNT_EVERY: Duration = Duration::from_secs(3);
 /// Where a row's separator starts: after its icon tile.
 const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
+
+/// How long it may stay on without a guest.
+const RESTS: [(Option<u32>, &str); 5] = [
+    (Some(5), "5 minutes"),
+    (Some(10), "10 minutes"),
+    (Some(30), "30 minutes"),
+    (Some(60), "1 hour"),
+    (None, "Never"),
+];
 
 const BANDS: [(Band, &str); 2] = [(Band::Two, "2.4 GHz"), (Band::Five, "5 GHz")];
 
@@ -36,6 +47,9 @@ pub(super) struct HotspotPage {
     /// How many devices are on it, where the driver says.
     guests: Option<usize>,
     counting: Option<Task<()>>,
+    /// How long it stays on without a guest; None while the service that
+    /// switches it off does not run.
+    rest: Option<Rest>,
     /// The change on its way.
     changing: Option<Task<()>>,
 }
@@ -59,6 +73,16 @@ impl Settings {
             return;
         }
         self.links.hotspot.counting = Some(cx.spawn(async move |this, cx| {
+            let rest = cx
+                .background_spawn(async { counted().await.then(Rest::load) })
+                .await;
+            let shown = this.update(cx, |view, cx| {
+                view.links.hotspot.rest = rest;
+                cx.notify();
+            });
+            if shown.is_err() {
+                return;
+            }
             loop {
                 let Ok(interface) = this.update(cx, |view, _| {
                     let state = view.wifi.state.hotspot.as_ref()?;
@@ -136,7 +160,7 @@ impl Settings {
                 Some(Icon::Hotspot),
                 "Use the hotspot",
                 Some(said),
-                (true, true),
+                (true, page.rest.is_none()),
             )
             .child(self.toggle(on));
         let switch = if possible {
@@ -146,7 +170,8 @@ impl Settings {
         } else {
             switch.opacity(0.5)
         };
-        parts.push(island(&self.look).child(switch));
+        let rest = page.rest.map(|rest| self.rest_row(rest, live, cx));
+        parts.push(island(&self.look).child(switch).children(rest));
         parts.push(self.remark(
             "While it is on, this phone leaves its own Wi-Fi network. Guests use your mobile data.",
         ));
@@ -161,6 +186,66 @@ impl Settings {
             parts.push(self.share_island(&saved.id, &saved.ssid, false, true, live, cx));
         }
         parts
+    }
+
+    /// The row for how long the hotspot stays on without a guest.
+    fn rest_row(&self, rest: Rest, live: bool, cx: &mut Context<Self>) -> Div {
+        let picked = RESTS.iter().position(|(each, _)| *each == rest.minutes);
+        let shown: SharedString = match (picked, rest.minutes) {
+            (Some(picked), _) => RESTS[picked].1.into(),
+            (None, minutes) => fill(
+                "{count} minutes",
+                &[("count", &minutes.unwrap_or_default().to_string())],
+            )
+            .into(),
+        };
+        let row = self
+            .row(
+                "hotspot-rest",
+                None,
+                "Turn off without guests",
+                Some(tr("Once no device has been on it for this long").into()),
+                (false, true),
+            )
+            .child(self.value(shown))
+            .child(self.chevron());
+        let row = self.live(row, live, cx, move |this, _, cx| {
+            this.show(
+                Dialog::Pick {
+                    title: "Turn off without guests".into(),
+                    options: RESTS.iter().map(|(_, label)| (*label).into()).collect(),
+                    picked: picked.unwrap_or(RESTS.len()),
+                    pick: Rc::new(|this, option, _, cx| {
+                        this.set_rest(
+                            Rest {
+                                minutes: RESTS[option].0,
+                            },
+                            cx,
+                        )
+                    }),
+                },
+                cx,
+            )
+        });
+        div().child(self.separator(0.)).child(row)
+    }
+
+    /// Keeps `rest` for the service, which reads it with its next count.
+    fn set_rest(&mut self, rest: Rest, cx: &mut Context<Self>) {
+        match rest.save() {
+            Ok(()) => self.links.hotspot.rest = Some(rest),
+            Err(error) => {
+                eprintln!("settings: saving the hotspot's rest: {error}");
+                self.note(
+                    fill(
+                        "Could not change it: {why}",
+                        &[("why", &say("it did not work"))],
+                    ),
+                    cx,
+                );
+            }
+        }
+        cx.notify();
     }
 
     /// The rows guests' devices ask about: the name, the password, the band.

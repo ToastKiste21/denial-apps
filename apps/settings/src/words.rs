@@ -1525,6 +1525,13 @@ pub static CHINESE: &[(&str, &str)] = &[
         "它为访客分配地址。安装软件包 dnsmasq 后热点才能使用",
     ),
     ("Use the hotspot", "使用热点"),
+    ("Turn off without guests", "没有设备时关闭"),
+    (
+        "Once no device has been on it for this long",
+        "超过此时间没有设备连接后",
+    ),
+    ("30 minutes", "30 分钟"),
+    ("1 hour", "1 小时"),
     ("On, no device connected", "已开启，没有设备连接"),
     ("1 device connected", "已连接 1 台设备"),
     (
@@ -4917,6 +4924,13 @@ pub static GERMAN: &[(&str, &str)] = &[
         "Es gibt den Gästen ihre Adressen. Der Hotspot geht erst, wenn das Paket dnsmasq installiert ist",
     ),
     ("Use the hotspot", "Hotspot verwenden"),
+    ("Turn off without guests", "Ohne Gäste ausschalten"),
+    (
+        "Once no device has been on it for this long",
+        "Wenn so lange kein Gerät verbunden war",
+    ),
+    ("30 minutes", "30 Minuten"),
+    ("1 hour", "1 Stunde"),
     ("On, no device connected", "An, kein Gerät verbunden"),
     ("1 device connected", "1 Gerät verbunden"),
     (

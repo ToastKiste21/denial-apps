@@ -3,7 +3,10 @@
 //! mobile data off there if they asked for that. The interface and the
 //! switch are dmail's (`org.dmail.Data1` on the system bus). Without dmail
 //! it waits. It reads two files a minute while data is connected, and
-//! nothing while it is not.
+//! nothing while it is not. Beside that it looks after the hotspot
+//! (`hotspot.rs`), with or without dmail.
+
+mod hotspot;
 
 use std::collections::HashMap;
 use std::process::ExitCode;
@@ -27,6 +30,12 @@ const SAVE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 static GERMAN: &[(&str, &str)] = &[
     ("Mobile data", "Mobile Daten"),
+    ("Hotspot", "Hotspot"),
+    ("Hotspot is off", "Hotspot ist aus"),
+    (
+        "No device was on it for {count} minutes. You can change that time in Settings",
+        "{count} Minuten lang war kein Gerät verbunden. Die Zeit kannst du in den Einstellungen ändern",
+    ),
     ("Mobile data is off", "Mobile Daten sind aus"),
     (
         "About {used} used this month. You asked to be told at {at}.",
@@ -40,6 +49,12 @@ static GERMAN: &[(&str, &str)] = &[
 
 static CHINESE: &[(&str, &str)] = &[
     ("Mobile data", "移动数据"),
+    ("Hotspot", "热点"),
+    ("Hotspot is off", "热点已关闭"),
+    (
+        "No device was on it for {count} minutes. You can change that time in Settings",
+        "已有 {count} 分钟没有设备连接。你可以在设置中更改此时间",
+    ),
     ("Mobile data is off", "移动数据已关闭"),
     (
         "About {used} used this month. You asked to be told at {at}.",
@@ -139,9 +154,22 @@ async fn run(end: &Receiver<()>) -> zbus::Result<()> {
     session
         .request_name_with_flags(SERVICE, RequestNameFlags::DoNotQueue.into())
         .await?;
+    let hotspot = async {
+        loop {
+            if let Err(error) = hotspot::follow(&session).await {
+                eprintln!("denial-data-use: NetworkManager: {error}");
+            }
+            async_io::Timer::after(RETRY).await;
+        }
+    };
+    count(&session, end).or(hotspot).await
+}
+
+/// Counts mobile data until the session ends.
+async fn count(session: &Connection, end: &Receiver<()>) -> zbus::Result<()> {
     let mut meter = Meter::new();
     loop {
-        let ended = follow(&mut meter, &session, end).await;
+        let ended = follow(&mut meter, session, end).await;
         if let Some(today) = Date::today() {
             meter.ledger.take(None, today);
         }
@@ -292,7 +320,14 @@ async fn tell(
     // The language the user has now.
     words::load();
     let said = fill(said, &[("used", &written(used)), ("at", &written(at))]);
-    match notify(session, tr(title), &said).await {
+    let told = notify(
+        session,
+        tr("Mobile data"),
+        "x-denial.data-use",
+        tr(title),
+        &said,
+    );
+    match told.await {
         Ok(()) => {
             if let Due::Warn(told) = due {
                 meter.ledger.warned = Some(told);
@@ -303,10 +338,16 @@ async fn tell(
     meter.save();
 }
 
-async fn notify(session: &Connection, title: &str, said: &str) -> zbus::Result<()> {
+async fn notify(
+    session: &Connection,
+    from: &str,
+    category: &str,
+    title: &str,
+    said: &str,
+) -> zbus::Result<()> {
     let hints: HashMap<&str, Value> = HashMap::from([
         ("desktop-entry", Value::from("org.denialwm.Settings")),
-        ("category", Value::from("x-denial.data-use")),
+        ("category", Value::from(category)),
         ("urgency", Value::from(1u8)),
     ]);
     session
@@ -316,7 +357,7 @@ async fn notify(session: &Connection, title: &str, said: &str) -> zbus::Result<(
             Some("org.freedesktop.Notifications"),
             "Notify",
             &(
-                tr("Mobile data"),
+                from,
                 0u32,
                 "",
                 title,

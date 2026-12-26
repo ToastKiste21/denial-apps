@@ -6,9 +6,9 @@
 
 use std::path::Path;
 
-/// The connection's UUID, the same on every phone. The shell's tile looks
-/// for it, so it never changes.
-pub const UUID: &str = "9be0f6ac-9b3e-4512-a1ef-4696351a993e";
+/// The connection's UUID, and how its guests are counted: also what
+/// `denial-data-use` knows it by, which switches it off without guests.
+pub use denial_data_use::hotspot::{UUID, guests};
 
 /// NMActiveConnectionState values.
 const ACTIVATING: u32 = 1;
@@ -159,28 +159,6 @@ pub fn dnsmasq() -> bool {
     .any(|folder| Path::new(folder).join("dnsmasq").exists())
 }
 
-/// How many devices are on the hotspot, as the driver tells `iw`; None when
-/// either does not say. Blocks.
-pub fn guests(interface: &str) -> Option<usize> {
-    if interface.is_empty() {
-        return None;
-    }
-    let output = std::process::Command::new("iw")
-        .args(["dev", interface, "station", "dump"])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    (output.status.success()).then(|| stations(&String::from_utf8_lossy(&output.stdout)))
-}
-
-/// The stations in what `iw dev … station dump` prints.
-fn stations(dump: &str) -> usize {
-    dump.lines()
-        .filter(|line| line.starts_with("Station "))
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,13 +202,5 @@ mod tests {
         assert_eq!(suggested_name(Some(" ")), "Hotspot");
         assert_eq!(suggested_name(Some(&"ä".repeat(17))), "Hotspot");
         assert_eq!(suggested_name(None), "Hotspot");
-    }
-
-    #[test]
-    fn stations_are_counted_from_iw() {
-        let dump = "Station 02:00:00:00:00:01 (on wlan0)\n\tinactive time:\t30 ms\n\
-                    Station 02:00:00:00:00:02 (on wlan0)\n\trx bytes:\t1\n";
-        assert_eq!(stations(dump), 2);
-        assert_eq!(stations(""), 0);
     }
 }

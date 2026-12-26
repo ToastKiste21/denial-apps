@@ -56,7 +56,7 @@ impl Amount {
 }
 
 /// Whether the service has its name on the session bus.
-async fn counted() -> bool {
+pub(super) async fn counted() -> bool {
     let asked = async {
         let bus = zbus::Connection::session().await?;
         let name = SERVICE.try_into()?;

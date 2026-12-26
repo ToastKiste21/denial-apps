@@ -494,6 +494,11 @@ pub static ROWS: &[Row] = &[
     row("hotspot", "Band", "2,4 ghz, 5 ghz"),
     row(
         "hotspot",
+        "Turn off without guests",
+        "hotspot automatisch aus, hotspot timeout, auto off",
+    ),
+    row(
+        "hotspot",
         "Show as a QR code",
         "hotspot-passwort zeigen, gäste ins internet, qr-code",
     ),
