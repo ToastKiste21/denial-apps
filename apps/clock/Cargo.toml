@@ -18,3 +18,7 @@ serde_json = "1"
 zbus = "5.19"
 gpui = { path = "../../../gpui/crates/gpui" }
 gpui_platform = { path = "../../../gpui/crates/gpui_platform", features = ["wayland"] }
+
+[dev-dependencies]
+# A made-up denial-clockd to talk to, without a bus.
+zbus = { version = "5.19", features = ["p2p"] }

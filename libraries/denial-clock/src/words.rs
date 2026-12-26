@@ -86,6 +86,12 @@ pub const CHINESE: &[(&str, &str)] = &[
         "Nothing rings until it does. Clock keeps trying.",
         "在它启动之前不会响铃。时钟会继续尝试。",
     ),
+    // An alarm deleted, and what the service refused.
+    ("Alarm deleted", "闹钟已删除"),
+    ("Undo", "撤销"),
+    ("The alarm was not deleted", "闹钟未删除"),
+    ("The alarm was not saved", "闹钟未保存"),
+    ("The alarm was not brought back", "闹钟未恢复"),
     // Notifications.
     ("Alarm snoozed", "闹钟已小睡"),
     ("Missed alarm", "错过的闹钟"),
@@ -217,6 +223,21 @@ pub const GERMAN: &[(&str, &str)] = &[
     (
         "Nothing rings until it does. Clock keeps trying.",
         "So lange klingelt nichts. Die Uhr versucht es weiter.",
+    ),
+    // An alarm deleted, and what the service refused.
+    ("Alarm deleted", "Wecker gelöscht"),
+    ("Undo", "Rückgängig"),
+    (
+        "The alarm was not deleted",
+        "Der Wecker wurde nicht gelöscht",
+    ),
+    (
+        "The alarm was not saved",
+        "Der Wecker wurde nicht gespeichert",
+    ),
+    (
+        "The alarm was not brought back",
+        "Der Wecker kam nicht zurück",
     ),
     // Notifications.
     ("Alarm snoozed", "Wecker schlummert"),

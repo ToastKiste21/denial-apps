@@ -8,6 +8,7 @@ mod draw;
 mod haptics;
 mod instance;
 mod session;
+mod undo;
 
 use futures_lite::future;
 use gpui::{

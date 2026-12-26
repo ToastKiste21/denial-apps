@@ -963,7 +963,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         // It counts from now: a time that has just passed
                         // means the next day's.
                         alarm.handled_until = now_epoch_secs();
-                        alarm.snoozed_until = None;
+                        // A snooze still to come is one a deletion undone
+                        // brings back; the editor sets none.
+                        alarm.snoozed_until = alarm
+                            .snoozed_until
+                            .filter(|until| *until > alarm.handled_until);
                         close_snooze_notif(&mut daemon, &alarm.id, notifications.as_ref()).await;
                         let id = alarm.id.clone();
                         if let Some(existing) = daemon.state.alarms.iter_mut().find(|a| a.id == id)

@@ -26,7 +26,7 @@ use denial_look::{
     HOVER_FILL, INSET, Look, PRESSED_FILL, SettingsWatch, Tween, decelerate, floating, lerp_rgb,
     motion,
 };
-use denial_look_gpui::motion::{ContentEnter, Indicator, Launch, Overlay, Reveal};
+use denial_look_gpui::motion::{ContentEnter, Indicator, Launch, Notice, Overlay, Reveal};
 use denial_look_gpui::{
     Icon, backing, bar_fill, color, glass_group, island, list_state, shadow, solid,
     under_status_bar,
@@ -39,7 +39,7 @@ use gpui::{
 };
 
 use alarms::{AlarmEditor, AlarmRow};
-use parts::{Glyph, Hold, Room, render_glyph};
+use parts::{ButtonTone, Glyph, Hold, Room, render_glyph, text_button};
 use ringing::{RingingEvent, RingingView};
 use stopwatch::StopwatchView;
 use timers::{TimerEvent, TimersView};
@@ -48,6 +48,7 @@ use world::{WorldClockView, WorldEvent};
 use crate::assets::ClockIcon;
 use crate::haptics::Haptics;
 use crate::session;
+use crate::undo::{self, Deleted};
 
 actions!(
     clock,
@@ -72,6 +73,8 @@ const PILL_WIDTH: f32 = 54.0;
 const PILL_HEIGHT: f32 = 28.0;
 const PILL_TOP: f32 = 6.0;
 const FAB_CLEARANCE: f32 = 80.0;
+/// How long a deleted alarm can be brought back.
+const UNDO: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -153,6 +156,10 @@ pub struct Clock {
     editor: Overlay<AlarmEditor>,
     editor_scroll: ScrollHandle,
     pub(super) hold: Hold,
+    notice: Notice,
+    /// The alarm the notice offers to bring back.
+    deleted: Option<Deleted>,
+    notice_timer: Task<()>,
     // Dedicated fast-ticking sub-entities (AGENTS.md Rule 4).
     world: Entity<WorldClockView>,
     timers: Entity<TimersView>,
@@ -307,6 +314,9 @@ impl Clock {
             editor: Overlay::default(),
             editor_scroll: ScrollHandle::new(),
             hold: Hold::default(),
+            notice: Notice::default(),
+            deleted: None,
+            notice_timer: Task::ready(()),
             world,
             timers,
             stopwatch,
@@ -804,13 +814,71 @@ impl Clock {
         if let Some(proxy) = self.proxy.clone()
             && let Ok(json) = serde_json::to_string(alarm)
         {
-            cx.background_spawn(async move {
-                if let Err(error) = proxy.upsert_alarm(&json).await {
-                    eprintln!("clock: setting an alarm: {error}");
-                }
-            })
-            .detach();
+            self.ask(
+                async move { proxy.upsert_alarm(&json).await.map(|_| ()) },
+                "The alarm was not saved",
+                cx,
+            );
         }
+    }
+
+    /// Asks denial-clockd for something off the main thread, and shows
+    /// `refused` when it did not do it.
+    fn ask(
+        &self,
+        request: impl Future<Output = zbus::Result<()>> + Send + 'static,
+        refused: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = cx.background_spawn(request).await {
+                eprintln!("clock: {refused}: {error}");
+                let _ = this.update(cx, |view, cx| view.note(tr(refused), None, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Shows `text`, with a button to bring `deleted` back.
+    fn note(&mut self, text: &'static str, deleted: Option<Deleted>, cx: &mut Context<Self>) {
+        let stays = match deleted {
+            Some(_) => self.look.hint_for(UNDO),
+            None => self.look.notice_for(text),
+        };
+        self.deleted = deleted;
+        self.notice.show(text.into(), &self.look);
+        // Another notice ends this one's wait.
+        self.notice_timer = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(stays).await;
+            let _ = this.update(cx, |view, cx| view.close_notice(cx));
+        });
+        cx.notify();
+    }
+
+    fn close_notice(&mut self, cx: &mut Context<Self>) {
+        self.deleted = None;
+        self.notice.dismiss(&self.look);
+        cx.notify();
+    }
+
+    fn undo_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(deleted) = self.deleted.take() else {
+            return;
+        };
+        self.haptics.click();
+        if let Some(proxy) = self.proxy.clone() {
+            self.ask(
+                async move { deleted.bring_back(&proxy).await },
+                "The alarm was not brought back",
+                cx,
+            );
+        } else {
+            self.unsent.push(deleted.alarm.clone());
+            self.snapshot.alarms.push(deleted.alarm);
+            self.snapshot.alarms.sort_by_key(|a| (a.hour, a.minute));
+            self.restock_alarms();
+        }
+        self.close_notice(cx);
     }
 
     pub(super) fn delete_editing_alarm(&mut self, cx: &mut Context<Self>) {
@@ -821,27 +889,35 @@ impl Clock {
         self.haptics.click();
         self.stop_preview(cx);
         self.sync_fab(cx);
-        if let Some(id) = editing_id {
+        // As it is saved, not as the editor has it.
+        if let Some(alarm) =
+            editing_id.and_then(|id| self.snapshot.alarms.iter().find(|a| a.id == id).cloned())
+        {
+            let id = alarm.id.clone();
+            let (deleted, answered) = Deleted::new(alarm);
             if let Some(proxy) = self.proxy.clone() {
-                cx.background_spawn(async move {
-                    let _ = proxy.delete_alarm(&id).await;
-                })
-                .detach();
+                self.ask(
+                    async move { undo::delete(&proxy, &id, answered).await },
+                    "The alarm was not deleted",
+                    cx,
+                );
             } else {
                 self.unsent.retain(|a| a.id != id);
                 self.snapshot.alarms.retain(|a| a.id != id);
                 self.restock_alarms();
             }
+            self.note(tr("Alarm deleted"), Some(deleted), cx);
         }
         cx.notify();
     }
 
     pub(super) fn toggle_alarm(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
         // Without the daemon a switch would only look as if it did something.
-        if self.proxy.is_none() {
+        let Some(proxy) = self.proxy.clone() else {
             return;
-        }
+        };
         self.haptics.tick();
+        let before = self.snapshot.alarms.iter().find(|a| a.id == id).cloned();
         if let Some(a) = self.snapshot.alarms.iter_mut().find(|a| a.id == id) {
             a.enabled = enabled;
             if !enabled {
@@ -850,12 +926,25 @@ impl Clock {
             self.restock_alarms();
             cx.notify();
         }
-        if let Some(proxy) = self.proxy.clone() {
-            cx.background_spawn(async move {
-                let _ = proxy.set_alarm_enabled(&id, enabled).await;
-            })
-            .detach();
-        }
+        cx.spawn(async move |this, cx| {
+            let set = cx
+                .background_spawn(async move { proxy.set_alarm_enabled(&id, enabled).await })
+                .await;
+            if let Err(error) = set {
+                eprintln!("clock: switching an alarm: {error}");
+                let _ = this.update(cx, |view, cx| {
+                    // The switch must not say what is not so.
+                    if let Some(before) = before
+                        && let Some(a) = view.snapshot.alarms.iter_mut().find(|a| a.id == before.id)
+                    {
+                        *a = before;
+                        view.restock_alarms();
+                    }
+                    view.note(tr("The alarm was not saved"), None, cx);
+                });
+            }
+        })
+        .detach();
     }
 
     pub(super) fn snooze_alert(&mut self, id: String, cx: &mut Context<Self>) {
@@ -1096,6 +1185,67 @@ impl Clock {
                     .child(render_glyph(Glyph::Std(Icon::Plus), 24.0, on_accent)),
             )
         }
+    }
+
+    /// What was just done, above the tab bar and beside New alarm.
+    fn notice_chip(&self, now: Instant, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let text = self.notice.value()?.clone();
+        let look = &self.look;
+        let undo = self.deleted.is_some().then(|| {
+            text_button(
+                "notice-undo",
+                look,
+                tr("Undo"),
+                ButtonTone::Accent,
+                true,
+                self.wide,
+                cx,
+                |this, _, cx| this.undo_delete(cx),
+            )
+        });
+        let (left, right, bottom) = if self.wide {
+            (SIDEBAR_WIDTH + 24.0, 200.0, 24.0)
+        } else {
+            (INSET, 16.0 + 56.0 + INSET, TAB_BAR + GESTURE_INSET + 16.0)
+        };
+        Some(
+            div()
+                .id("notice-place")
+                .absolute()
+                .left(px(left))
+                .right(px(right))
+                .bottom(px(bottom))
+                .flex()
+                .child(
+                    glass_group(look)
+                        .id("notice")
+                        .occlude()
+                        .relative()
+                        .top(px(self.notice.offset(now)))
+                        .opacity(self.notice.progress(now))
+                        .max_w_full()
+                        .min_h(px(56.))
+                        .pl(px(16.))
+                        .pr(px(6.))
+                        .py(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.close_notice(cx);
+                        }))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .pr(px(4.))
+                                .text_size(px(14.))
+                                .text_color(solid(look.palette.foreground))
+                                .child(text),
+                        )
+                        .children(undo),
+                ),
+        )
     }
 
     fn mobile_tab_bar(&self, width: f32, cx: &mut Context<Self>) -> Div {
@@ -1347,6 +1497,7 @@ impl Render for Clock {
         self.tab_enter.tick(now);
         self.fab_reveal.tick(now);
         self.editor.tick(now);
+        self.notice.tick(now);
         let sliding = self
             .tab_slide
             .as_ref()
@@ -1359,7 +1510,8 @@ impl Render for Clock {
             || self.tab_enter.running(now)
             || self.launch.running(now)
             || self.fab_reveal.running(now)
-            || self.editor.running(now);
+            || self.editor.running(now)
+            || self.notice.running(now);
         denial_look_gpui::motion::drive(window, animating);
 
         let top_pad = if self.wide {
@@ -1460,6 +1612,7 @@ impl Render for Clock {
                         ),
                 )
                 .children(self.fab(now, cx))
+                .children(self.notice_chip(now, cx))
                 .children(self.alarm_editor_overlay(now, room, cx));
         }
 
@@ -1469,6 +1622,7 @@ impl Render for Clock {
             .child(self.top_group(now))
             .child(self.mobile_tab_bar(width, cx))
             .children(self.fab(now, cx))
+            .children(self.notice_chip(now, cx))
             .children(self.alarm_editor_overlay(now, room, cx))
     }
 }

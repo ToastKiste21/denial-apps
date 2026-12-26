@@ -56,13 +56,15 @@ pub(super) struct AlarmEditor {
     pub(super) gradual_volume: bool,
     pub(super) previewing: Option<AlarmTone>,
     pub(super) label_input: Entity<TextInput>,
+    /// The alarm as the editor opened, to tell whether anything was changed.
+    opened: Option<Alarm>,
 }
 
 impl AlarmEditor {
     /// A new alarm starts in the morning, near the hour most of them are for.
     pub(super) fn new_blank(look: &Look, cx: &mut Context<Clock>) -> Self {
         let label_input = cx.new(|cx| TextInput::new(tr("Alarm label"), look, 1, cx));
-        Self {
+        let mut editor = Self {
             editing_id: None,
             hour: 7,
             minute: 0,
@@ -73,7 +75,10 @@ impl AlarmEditor {
             gradual_volume: true,
             previewing: None,
             label_input,
-        }
+            opened: None,
+        };
+        editor.opened = Some(editor.to_alarm(cx));
+        editor
     }
 
     pub(super) fn from_alarm(alarm: &Alarm, look: &Look, cx: &mut Context<Clock>) -> Self {
@@ -85,7 +90,7 @@ impl AlarmEditor {
             }
             input
         });
-        Self {
+        let mut editor = Self {
             editing_id: Some(alarm.id.clone()),
             hour: alarm.hour,
             minute: alarm.minute,
@@ -96,7 +101,10 @@ impl AlarmEditor {
             gradual_volume: alarm.gradual_volume,
             previewing: None,
             label_input,
-        }
+            opened: None,
+        };
+        editor.opened = Some(editor.to_alarm(cx));
+        editor
     }
 
     pub(super) fn to_alarm(&self, cx: &Context<Clock>) -> Alarm {
@@ -117,6 +125,13 @@ impl AlarmEditor {
         };
         alarm.normalize();
         alarm
+    }
+}
+
+impl AlarmEditor {
+    /// Whether closing would lose something.
+    pub(super) fn changed(&self, cx: &Context<Clock>) -> bool {
+        self.opened.as_ref() != Some(&self.to_alarm(cx))
     }
 }
 
@@ -1099,7 +1114,11 @@ impl Clock {
                 .when(live, |el| {
                     el.on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        this.close_editor(cx);
+                        // A finger beside the sheet must not lose the changes:
+                        // Cancel and Back say so on purpose.
+                        if !this.editor.active().is_some_and(|ed| ed.changed(cx)) {
+                            this.close_editor(cx);
+                        }
                     }))
                 })
                 .child(container),
