@@ -20,7 +20,7 @@ use denial_look::mobile::GESTURE_INSET;
 use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
-    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, ListState,
+    App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, KeyDownEvent, ListState,
     ObjectFit, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
     canvas, div, img, prelude::*, px, radians, relative,
 };
@@ -610,6 +610,19 @@ impl Camera {
             }
         } else {
             self.shoot(cx);
+        }
+    }
+
+    /// The volume keys, which Denial hands to the camera in front, are the
+    /// shutter on its screen.
+    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !volume(&event.keystroke.key) {
+            return;
+        }
+        cx.stop_propagation();
+        // A key held down repeats; it takes one photo.
+        if !event.is_held && self.shown && self.screen == Screen::Camera {
+            self.release(cx);
         }
     }
 
@@ -1325,6 +1338,11 @@ impl Camera {
     }
 }
 
+/// Whether `key`, as GPUI names it, is one of the volume keys.
+fn volume(key: &str) -> bool {
+    matches!(key, "xf86audioraisevolume" | "xf86audiolowervolume")
+}
+
 /// Whether a swipe from `start` up to `now` leaves the camera.
 fn left(start: f32, now: f32) -> bool {
     start - now > LEAVE
@@ -1422,6 +1440,7 @@ impl Render for Camera {
             .key_context("Camera")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::back))
+            .on_key_down(cx.listener(Self::key))
             .bg(solid(0x000000))
             .font(self.font.clone())
             .text_color(solid(self.look.palette.foreground))
@@ -1466,6 +1485,18 @@ mod tests {
         assert!(left(900.0, 800.0));
         assert!(!left(900.0, 880.0));
         assert!(!left(900.0, 990.0));
+    }
+
+    #[test]
+    fn the_volume_keys_are_the_shutter_as_xkb_names_them() {
+        // GPUI names a key it has no name of its own for as XKB does, in
+        // small letters.
+        for name in ["XF86AudioRaiseVolume", "XF86AudioLowerVolume"] {
+            assert!(volume(&name.to_lowercase()));
+        }
+        for name in ["XF86AudioMute", "XF86Back", "Up", "space"] {
+            assert!(!volume(&name.to_lowercase()));
+        }
     }
 
     #[test]

@@ -26,6 +26,9 @@ turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
 A tap on the preview focuses there, on a camera that can focus.
 
+Either volume key is the shutter too, once per press, where Denial hands them
+to the camera in front.
+
 Where braun offers video, the pill has a third button, which turns the
 shutter red: it then starts and stops a video. The preview is darker outside
 the 16 to 9 a video shows, the pill says how long it has run, and the lenses
