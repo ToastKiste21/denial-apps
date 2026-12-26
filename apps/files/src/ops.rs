@@ -605,7 +605,7 @@ pub fn run_transfer(
     tx: async_channel::Sender<TransferProgress>,
 ) -> TransferOutcome {
     if kind == TransferKind::EmptyTrash {
-        return empty_trash(&cancel, &tx);
+        return empty_trash(trash_root(), &cancel, &tx);
     }
 
     // Estimate totals for progress reporting.
@@ -1004,11 +1004,27 @@ fn delete_from(trash: &Path, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// What `trash` says of things that no longer lie in it.
+fn orphans(trash: &Path) -> Vec<PathBuf> {
+    let read = fs::read_dir(trash.join("info"));
+    let infos = read.into_iter().flatten().flatten().map(|item| item.path());
+    infos.filter(|info| is_orphan(trash, info)).collect()
+}
+
+fn is_orphan(trash: &Path, info: &Path) -> bool {
+    info.extension().is_some_and(|ending| ending == "trashinfo")
+        && info.file_stem().is_some_and(|name| {
+            let file = fs::symlink_metadata(trash.join("files").join(name));
+            file.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        })
+}
+
 fn empty_trash(
+    trash: Option<PathBuf>,
     cancel: &AtomicBool,
     tx: &async_channel::Sender<TransferProgress>,
 ) -> TransferOutcome {
-    let Some(root) = trash_root() else {
+    let Some(root) = trash else {
         return TransferOutcome {
             ok: false,
             cancelled: false,
@@ -1016,9 +1032,10 @@ fn empty_trash(
             created: Vec::new(),
         };
     };
-    let files_dir = root.join("files");
-    let info_dir = root.join("info");
-    let entries: Vec<PathBuf> = fs::read_dir(&files_dir)
+    // Looked for before anything goes: what another app puts in Trash
+    // meanwhile has its `.trashinfo` a moment before it is there itself.
+    let orphans = orphans(&root);
+    let entries: Vec<PathBuf> = fs::read_dir(root.join("files"))
         .map(|d| d.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     let mut reporter = Reporter::new(tx, entries.len().max(1), 0);
@@ -1032,18 +1049,16 @@ fn empty_trash(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         reporter.tick(&name, true);
-        if let Err(error) = delete_path(&path, cancel) {
+        if let Err(error) = delete_from(&root, &path) {
             errors.push(format!("{name}: {error}"));
         }
         reporter.state.done_items = idx + 1;
         reporter.tick(&name, true);
     }
-    // Remove any orphaned `.trashinfo` files left behind.
-    if !cancel.load(Ordering::Relaxed)
-        && let Ok(read) = fs::read_dir(&info_dir)
-    {
-        for item in read.flatten() {
-            let _ = fs::remove_file(item.path());
+    // What could not be deleted keeps its place of origin.
+    if !cancel.load(Ordering::Relaxed) {
+        for info in orphans.iter().filter(|info| is_orphan(&root, info)) {
+            let _ = fs::remove_file(info);
         }
     }
     let cancelled = cancel.load(Ordering::Relaxed);
@@ -1064,7 +1079,7 @@ fn empty_trash(
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
@@ -1223,6 +1238,55 @@ mod tests {
         assert!(!photos.exists());
         fs::remove_dir_all(&card).unwrap();
         fs::remove_dir_all(&here).unwrap();
+    }
+
+    #[test]
+    fn what_stays_in_trash_keeps_its_origin() {
+        let trash = temp_dir("empty").join("Trash");
+        fs::create_dir_all(trash.join("files/stuck/sub")).unwrap();
+        fs::create_dir_all(trash.join("info")).unwrap();
+        fs::write(trash.join("files/stuck/sub/a"), b"a").unwrap();
+        fs::write(trash.join("files/old"), b"old").unwrap();
+        for name in ["stuck", "old", "orphan"] {
+            fs::write(
+                trash.join(format!("info/{name}.trashinfo")),
+                b"[Trash Info]",
+            )
+            .unwrap();
+        }
+        let sub = trash.join("files/stuck/sub");
+        let allow = |mode| fs::set_permissions(&sub, fs::Permissions::from_mode(mode)).unwrap();
+        allow(0o500);
+        let info = |name: &str| trash.join(format!("info/{name}.trashinfo")).exists();
+        let (tx, _rx) = async_channel::unbounded();
+        let empty = || empty_trash(Some(trash.clone()), &AtomicBool::new(false), &tx);
+        // Root may delete it all the same.
+        if fs::write(sub.join("b"), b"").is_err() {
+            assert!(!empty().ok);
+            assert!(sub.join("a").exists() && info("stuck"));
+            assert!(!info("old") && !info("orphan"));
+        }
+        allow(0o700);
+        assert!(empty().ok);
+        assert!(!trash.join("files/stuck").exists() && !info("stuck"));
+        fs::remove_dir_all(trash.parent().unwrap()).unwrap();
+    }
+
+    /// Something another app puts in Trash while it is emptied: told of
+    /// before it is there itself.
+    #[test]
+    fn what_comes_while_trash_is_emptied_keeps_its_origin() {
+        let trash = temp_dir("meanwhile").join("Trash");
+        fs::create_dir_all(trash.join("files")).unwrap();
+        fs::create_dir_all(trash.join("info")).unwrap();
+        let before = orphans(&trash);
+        let info = trash.join("info/photo.jpg.trashinfo");
+        fs::write(&info, b"[Trash Info]").unwrap();
+        assert!(is_orphan(&trash, &info));
+        assert!(before.is_empty(), "so it is not among those that go");
+        fs::write(trash.join("files/photo.jpg"), b"photo").unwrap();
+        assert!(!is_orphan(&trash, &info));
+        fs::remove_dir_all(trash.parent().unwrap()).unwrap();
     }
 
     #[test]
