@@ -138,6 +138,25 @@ fn actions(code: bool, unlocked: bool) -> Vec<&'static str> {
     actions
 }
 
+/// What a notification for new messages tells Denial beside its text. One
+/// whose text holds a one-time code is sensitive: the lock screen says only
+/// that it came.
+fn hints(manner: Manner, sensitive: bool) -> HashMap<&'static str, Value<'static>> {
+    let mut hints = HashMap::from([
+        ("desktop-entry", Value::from(messages::app::NAME)),
+        ("category", Value::from("im.received")),
+    ]);
+    match manner {
+        Manner::Aloud => {}
+        Manner::Quiet => drop(hints.insert("suppress-sound", true.into())),
+        Manner::Update => drop(hints.insert("x-denial-alert", false.into())),
+    }
+    if sensitive {
+        hints.insert("x-denial-sensitive", true.into());
+    }
+    hints
+}
+
 fn main() -> ExitCode {
     denial_look::words::register_chinese(messages::words::CHINESE);
     denial_look::words::register_german(messages::words::GERMAN, &[]);
@@ -337,7 +356,10 @@ impl Notifier {
         let name = name(peer);
         // The language too: the user may have changed it since.
         denial_look::words::load();
-        let code = detect::code(&text).filter(|_| self.copies);
+        let code = detect::code(&text);
+        // Also when there is nothing to copy it with.
+        let hints = hints(manner, code.is_some());
+        let code = code.filter(|_| self.copies);
         // A message with no text came with attachments (MMS): say what.
         let text = match newest {
             Some(m) if text.is_empty() => {
@@ -353,15 +375,6 @@ impl Notifier {
         let replaces = (self.posted.iter())
             .find(|(_, posted)| posted.peer == peer && posted.about != About::Failed)
             .map_or(0, |(&id, _)| id);
-        let mut hints = HashMap::from([
-            ("desktop-entry", Value::from(messages::app::NAME)),
-            ("category", Value::from("im.received")),
-        ]);
-        match manner {
-            Manner::Aloud => {}
-            Manner::Quiet => drop(hints.insert("suppress-sound", true.into())),
-            Manner::Update => drop(hints.insert("x-denial-alert", false.into())),
-        }
         let id = self
             .notifications
             .notify(
@@ -543,6 +556,18 @@ mod tests {
         assert!(actions(true, true).contains(&"code"));
         assert!(!actions(true, false).contains(&"code"));
         assert!(!actions(false, true).contains(&"code"));
+    }
+
+    #[test]
+    fn a_code_is_sensitive_however_it_comes() {
+        for manner in [Manner::Aloud, Manner::Quiet, Manner::Update] {
+            let code = hints(manner, true);
+            assert_eq!(code.get("x-denial-sensitive"), Some(&Value::from(true)));
+            assert!(!hints(manner, false).contains_key("x-denial-sensitive"));
+            assert_eq!(code.get("category"), Some(&Value::from("im.received")));
+        }
+        assert!(hints(Manner::Quiet, true).contains_key("suppress-sound"));
+        assert!(hints(Manner::Update, true).contains_key("x-denial-alert"));
     }
 
     #[test]

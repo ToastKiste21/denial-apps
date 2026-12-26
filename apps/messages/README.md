@@ -47,7 +47,8 @@ name when the number has one. Tapping one opens its conversation in the
 running Messages, or starts Messages on it, with Denial's activation token;
 "Mark as read" marks the conversation read in dmail. "Copy code" copies a
 one-time code with `wl-copy`; it is there only while the phone is unlocked,
-and not at all without that program. A conversation read or deleted anywhere
+and not at all without that program. A message with a code carries the hint
+`x-denial-sensitive`, for the lock screen not to show it. A conversation read or deleted anywhere
 takes its notification away. What came in before it listened, or before dmail
 was back, it tells once, without a sound. It also tells when a message was not
 sent or delivered; only the user sends it again.
