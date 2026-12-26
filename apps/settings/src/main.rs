@@ -153,14 +153,15 @@ fn main() {
             })
             .detach();
             // A plugin request Settings started goes on after its window
-            // closes: the program ends once it has.
+            // closes, and so does signing in to a new 802.1X network: the
+            // program ends once it has.
             cx.on_window_closed(|cx, _| {
-                if !plugins::working() {
+                if !working() {
                     cx.quit();
                     return;
                 }
                 cx.spawn(async |cx| {
-                    while plugins::working() {
+                    while working() {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(500))
                             .await;
@@ -172,6 +173,11 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+}
+
+/// Whether something runs that has to come to its end, window or not.
+fn working() -> bool {
+    plugins::working() || wifi::joining()
 }
 
 /// How this start was asked for.

@@ -30,6 +30,10 @@ gpui = { path = "../../../gpui/crates/gpui" }
 gpui_platform = { path = "../../../gpui/crates/gpui_platform", features = ["wayland"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
+[dev-dependencies]
+# A made-up NetworkManager in the tests, without a bus.
+zbus = { version = "5.19", features = ["p2p"] }
+
 # A workspace of its own: Denial builds Settings and the Polkit agent from
 # this repository and gpui alone, where the other apps' workspace also
 # needs Phonewave. What follows is that workspace's, kept the same as the

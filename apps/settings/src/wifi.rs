@@ -10,12 +10,61 @@ mod iwd;
 mod kernel;
 mod nm;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use async_channel::Sender;
+use async_channel::{Receiver, Sender};
 use futures_lite::{FutureExt, Stream, StreamExt};
 use zbus::fdo::DBusProxy;
 use zbus::{Connection, MatchRule, MessageStream};
+
+/// The longest `to_its_end` takes: a manager that hangs must not keep a
+/// Settings without a window for good. Joining gives up earlier by itself.
+const END_LIMIT: Duration = Duration::from_secs(60);
+
+/// How many joins run in `to_its_end`.
+static JOINING: AtomicUsize = AtomicUsize::new(0);
+
+struct Joining;
+
+impl Drop for Joining {
+    fn drop(&mut self) {
+        JOINING.fetch_sub(1, Ordering::Release);
+    }
+}
+
+/// Whether a join runs that has to come to its end: Settings stays until it
+/// has, also when its window closes.
+pub fn joining() -> bool {
+    JOINING.load(Ordering::Acquire) > 0
+}
+
+/// Runs `join` on a thread of its own, so that it ends the way it has to,
+/// with the network saved or deleted again, also when nobody waits for the
+/// answer any more.
+pub fn to_its_end(
+    join: impl Future<Output = Result<(), Failure>> + Send + 'static,
+) -> Receiver<Result<(), Failure>> {
+    to_its_end_within(END_LIMIT, join)
+}
+
+fn to_its_end_within(
+    limit: Duration,
+    join: impl Future<Output = Result<(), Failure>> + Send + 'static,
+) -> Receiver<Result<(), Failure>> {
+    let (tell, told) = async_channel::bounded(1);
+    JOINING.fetch_add(1, Ordering::Relaxed);
+    let running = Joining;
+    std::thread::spawn(move || {
+        let joined = futures_lite::future::block_on(join.or(async {
+            async_io::Timer::after(limit).await;
+            Err(Failure::Other("The network did not answer"))
+        }));
+        let _ = tell.try_send(joined);
+        drop(running);
+    });
+    told
+}
 
 /// Which program manages Wi-Fi.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -949,6 +998,41 @@ fn runs_the_hotspot() {
         block(nm.forget(&id)).unwrap();
     }
     assert_eq!(back.map(|current| current.ssid), before);
+}
+
+#[cfg(test)]
+mod to_its_end_tests {
+    use super::*;
+    use futures_lite::future::block_on;
+
+    /// Others may join meanwhile, which only makes the end come later.
+    #[test]
+    fn a_join_outlives_whoever_asked_for_it() {
+        let (answer, answered) = async_channel::bounded::<()>(1);
+        let (save, saved) = async_channel::bounded(1);
+        let told = to_its_end(async move {
+            answered.recv().await.unwrap();
+            save.send(()).await.unwrap();
+            Ok(())
+        });
+        assert!(joining(), "from the moment it is asked for");
+        // The window closes.
+        drop(told);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(joining());
+        answer.try_send(()).unwrap();
+        block_on(saved.recv()).unwrap();
+        while joining() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+
+        // A manager that never answers.
+        let told = to_its_end_within(Duration::from_millis(10), std::future::pending());
+        assert!(block_on(told.recv()).unwrap().is_err());
+        while joining() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 }
 
 #[cfg(test)]

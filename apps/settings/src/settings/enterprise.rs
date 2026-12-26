@@ -958,16 +958,24 @@ impl Settings {
         self.wifi.joining = Some(ssid.clone());
         // The keyboard goes, so the outcome shows.
         window.focus(&self.focus_handle, cx);
-        self._joining = cx.spawn_in(window, async move |this, cx| {
-            let joined = match &saved {
+        let name = ssid.clone();
+        // A new one is written to disk or deleted only once it is known how
+        // it went, which must happen without the window too.
+        let joined = wifi::to_its_end(async move {
+            match &saved {
                 Some(saved) => {
                     link.edit_enterprise(&device, saved, network.as_ref(), current, &eap, secrets)
                         .await
                 }
                 None => {
-                    link.join_enterprise(&device, network.as_ref(), &ssid, hidden, &eap, secrets)
+                    link.join_enterprise(&device, network.as_ref(), &name, hidden, &eap, secrets)
                         .await
                 }
+            }
+        });
+        self._joining = cx.spawn_in(window, async move |this, cx| {
+            let Ok(joined) = joined.recv().await else {
+                return;
             };
             let _ = this.update_in(cx, |view, window, cx| {
                 view.enterprise_done(target, ssid, joined, window, cx)

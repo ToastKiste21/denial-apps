@@ -342,7 +342,8 @@ impl Nm {
     /// Saves a new connection and joins with it; one that does not join is
     /// deleted again, so a wrong password is never kept. An 802.1X one is
     /// kept in memory until it has joined, and only then written to disk,
-    /// so a mistyped password never gets there.
+    /// so a mistyped password never gets there. Nor does it when the user
+    /// went on to another network meanwhile.
     async fn add_and_join(
         &self,
         settings: impl Serialize + zbus::zvariant::Type,
@@ -354,7 +355,7 @@ impl Nm {
         let joined_first = security == Security::Enterprise;
         let persist = if joined_first { "memory" } else { "disk" };
         let options: HashMap<&str, Value> = HashMap::from([("persist", Value::from(persist))]);
-        let (connection, _, _): (
+        let (connection, active, _): (
             OwnedObjectPath,
             OwnedObjectPath,
             HashMap<String, OwnedValue>,
@@ -368,6 +369,9 @@ impl Nm {
             .await
             .map_err(failed)?;
         let joined = match outcome(states, security).await {
+            Ok(()) if joined_first && !self.is_on(device, &active).await => {
+                Err(Failure::Other("Could not connect"))
+            }
             Ok(()) if joined_first => {
                 let saved: zbus::Result<()> = self
                     .call(connection.as_str(), CONNECTION, "Save", &())
@@ -383,6 +387,21 @@ impl Nm {
             let _ = self.forget(connection.as_str()).await;
         }
         joined
+    }
+
+    /// Whether `device` is on `active` and no other connection, as far as
+    /// NetworkManager says.
+    async fn is_on(&self, device: &Device, active: &OwnedObjectPath) -> bool {
+        let now: zbus::Result<OwnedValue> = self
+            .call(
+                &device.path,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &(DEVICE, "ActiveConnection"),
+            )
+            .await;
+        let now = now.ok().and_then(|now| OwnedObjectPath::try_from(now).ok());
+        now.is_none_or(|now| now == *active)
     }
 
     async fn activate(&self, id: &str, device: &Device, point: &str) -> zbus::Result<()> {
@@ -1405,7 +1424,143 @@ mod hotspot_tests {
 
 #[cfg(test)]
 mod enterprise_tests {
+    use std::os::unix::net::UnixStream;
+    use std::sync::{Arc, Mutex};
+
+    use futures_lite::future::{block_on, zip};
+    use zbus::object_server::SignalEmitter;
+
     use super::*;
+
+    const RADIO: &str = "/org/freedesktop/NetworkManager/Devices/1";
+    const PROFILE: &str = "/org/freedesktop/NetworkManager/Settings/1";
+
+    /// What a made-up NetworkManager was asked.
+    type Asked = Arc<Mutex<Vec<String>>>;
+
+    struct Manager(Asked);
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager")]
+    impl Manager {
+        async fn add_and_activate_connection2(
+            &self,
+            _settings: Settings,
+            _device: OwnedObjectPath,
+            _point: OwnedObjectPath,
+            options: HashMap<String, OwnedValue>,
+        ) -> (
+            OwnedObjectPath,
+            OwnedObjectPath,
+            HashMap<String, OwnedValue>,
+        ) {
+            let persist: String = get(Some(&options), "persist").unwrap();
+            self.0.lock().unwrap().push(format!("add {persist}"));
+            let active = OwnedObjectPath::try_from("/active/1").unwrap();
+            (PROFILE.try_into().unwrap(), active, HashMap::new())
+        }
+    }
+
+    struct Radio(&'static str);
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+    impl Radio {
+        #[zbus(property)]
+        fn active_connection(&self) -> OwnedObjectPath {
+            self.0.try_into().unwrap()
+        }
+
+        #[zbus(signal)]
+        async fn state_changed(
+            emitter: &SignalEmitter<'_>,
+            new: u32,
+            old: u32,
+            why: u32,
+        ) -> zbus::Result<()>;
+    }
+
+    struct Profile(Asked);
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+    impl Profile {
+        fn save(&self) {
+            self.0.lock().unwrap().push("save".into());
+        }
+
+        fn delete(&self) {
+            self.0.lock().unwrap().push("delete".into());
+        }
+    }
+
+    /// Joins a new network, closes the window at once and lets the device
+    /// come to `end` with `active` on it: what NetworkManager was asked.
+    fn asked_without_a_window(end: (u32, u32), active: &'static str) -> Vec<String> {
+        let asked = Asked::default();
+        let (server, client) = UnixStream::pair().unwrap();
+        let (server, client) = block_on(zip(
+            zbus::connection::Builder::async_io_unix_stream(server)
+                .server(zbus::Guid::generate())
+                .unwrap()
+                .p2p()
+                .serve_at(ROOT, Manager(asked.clone()))
+                .unwrap()
+                .serve_at(RADIO, Radio(active))
+                .unwrap()
+                .serve_at(PROFILE, Profile(asked.clone()))
+                .unwrap()
+                .build(),
+            zbus::connection::Builder::async_io_unix_stream(client)
+                .p2p()
+                .build(),
+        ));
+        let (server, nm) = (server.unwrap(), Nm::new(client.unwrap()));
+        let told = crate::wifi::to_its_end(async move {
+            let device = Device {
+                path: RADIO.into(),
+                address: String::new(),
+            };
+            let ssid = b"eduroam";
+            nm.join_enterprise(&device, None, ssid, false, &peap(), secrets(None, None))
+                .await
+        });
+        drop(told);
+        let wait = |count| {
+            for _ in 0..1000 {
+                if asked.lock().unwrap().len() >= count {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait(1);
+        block_on(async {
+            let emitter = SignalEmitter::new(&server, RADIO).unwrap();
+            for (new, why) in [(device_state::PREPARE, 0), end] {
+                Radio::state_changed(&emitter, new, 0, why).await.unwrap();
+            }
+        });
+        wait(2);
+        let asked = asked.lock().unwrap();
+        asked.clone()
+    }
+
+    #[test]
+    fn a_new_network_is_saved_or_deleted_without_a_window() {
+        let joined = (device_state::ACTIVATED, 0);
+        assert_eq!(
+            asked_without_a_window(joined, "/active/1"),
+            ["add memory", "save"]
+        );
+        let refused = (device_state::FAILED, reason::NO_SECRETS);
+        assert_eq!(
+            asked_without_a_window(refused, "/active/1"),
+            ["add memory", "delete"]
+        );
+        // The phone is on a network chosen after it.
+        assert_eq!(
+            asked_without_a_window(joined, "/active/2"),
+            ["add memory", "delete"]
+        );
+    }
 
     const DOMAIN: &str = "radius.example.org";
 
