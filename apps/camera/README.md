@@ -47,7 +47,8 @@ when the window is hidden. An older braun says of no camera that it has a
 lamp, and the app then offers neither this nor the exposure.
 
 Either volume key is the shutter too, once per press, where Denial hands them
-to the camera in front.
+to the camera in front. Over the gallery the window's title is `Camera photos`,
+in every language: Denial goes by it and leaves the keys to the volume there.
 
 Where braun offers video, the pill has a third button, which turns the
 shutter red: it then starts and stops a video. The preview is darker outside

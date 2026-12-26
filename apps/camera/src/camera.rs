@@ -94,6 +94,8 @@ const SPIN: Duration = Duration::from_millis(900);
 const LEAVE: f32 = 56.0;
 /// A code's card stays this long after the code was last seen.
 const CODE_FOR: Duration = Duration::from_millis(4000);
+/// The title over photos, as deniald's `front_camera` has it.
+const PHOTOS_TITLE: &str = "Camera photos";
 const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
 
 enum State {
@@ -107,6 +109,18 @@ enum Screen {
     Camera,
     Viewer,
     Grid,
+}
+
+impl Screen {
+    /// The window's title. deniald hands the volume keys to the viewfinder and
+    /// knows the photos by this title, which is why it is never translated:
+    /// over them the keys change the volume.
+    fn title(self) -> SharedString {
+        match self {
+            Screen::Camera => denial_look_gpui::say("Camera"),
+            Screen::Viewer | Screen::Grid => PHOTOS_TITLE.into(),
+        }
+    }
 }
 
 /// A video on its way.
@@ -642,7 +656,7 @@ impl Camera {
         }
     }
 
-    fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
+    fn go(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         // The camera closes with this screen, and a video would end.
         if self.filming.is_some() {
             return;
@@ -651,6 +665,7 @@ impl Camera {
             self.cancel_countdown();
         }
         self.screen = screen;
+        window.set_window_title(&screen.title());
         self.entered = Some(self.look.tween(motion::IN));
         self.sync_camera(cx);
         cx.notify();
@@ -957,7 +972,7 @@ impl Camera {
             Screen::Camera => {}
             Screen::Viewer => self.viewer_back(window, cx),
             Screen::Grid if self.picked.back() => cx.notify(),
-            Screen::Grid => self.go(Screen::Camera, cx),
+            Screen::Grid => self.go(Screen::Camera, window, cx),
         }
     }
 
@@ -1819,6 +1834,22 @@ mod tests {
         assert!(left(900.0, 800.0));
         assert!(!left(900.0, 880.0));
         assert!(!left(900.0, 990.0));
+    }
+
+    #[test]
+    fn the_title_tells_the_photos_from_the_viewfinder() {
+        for screen in [Screen::Viewer, Screen::Grid] {
+            assert_eq!(screen.title(), "Camera photos");
+        }
+        denial_look::words::in_german(
+            "camera::tests::the_title_tells_the_photos_from_the_viewfinder",
+            crate::words::GERMAN,
+            crate::words::GERMAN_ONE,
+            || {
+                assert_eq!(Screen::Camera.title(), "Kamera");
+                assert_eq!(Screen::Grid.title(), "Camera photos");
+            },
+        );
     }
 
     #[test]

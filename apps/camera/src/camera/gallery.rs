@@ -239,15 +239,15 @@ impl Camera {
             from_grid,
             ..Viewer::default()
         };
-        self.go(Screen::Viewer, cx);
+        self.go(Screen::Viewer, window, cx);
         self.keep_screens(window);
     }
 
-    pub(super) fn open_grid(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picked = Picked::default();
         // Today and Yesterday may have moved on since the photos changed.
         self.regroup();
-        self.go(Screen::Grid, cx);
+        self.go(Screen::Grid, window, cx);
     }
 
     /// Back in the viewer: the innermost thing first.
@@ -265,7 +265,7 @@ impl Camera {
 
     fn leave_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let to = if self.viewer.from_grid { Screen::Grid } else { Screen::Camera };
-        self.go(to, cx);
+        self.go(to, window, cx);
         self.keep_screens(window);
     }
 
@@ -726,7 +726,7 @@ impl Camera {
                 .justify_around()
                 .child(
                     self.bar_button("all", Icon::Photos, look.palette.foreground)
-                        .on_click(cx.listener(|this, _, _, cx| this.open_grid(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.open_grid(window, cx))),
                 )
                 .child(
                     self.bar_button("info", Icon::Info, info_ink)
