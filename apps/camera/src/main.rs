@@ -1,7 +1,9 @@
 mod camera;
 mod engine;
+mod exif;
 mod film;
 mod library;
+mod turn;
 mod words;
 
 use gpui::{

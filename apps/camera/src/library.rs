@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::RenderImage;
-use image::{Frame, RgbImage, RgbaImage};
+use image::metadata::Orientation;
+use image::{DynamicImage, Frame, ImageDecoder, ImageReader, ImageResult, RgbImage, RgbaImage};
 
 /// Side of a thumbnail, px: a third of the 12R's width.
 const THUMBNAIL: u32 = 420;
@@ -97,8 +98,8 @@ pub fn run(requests: async_channel::Receiver<Request>, loaded: async_channel::Se
             take(request);
         }
         let event = if let Some(path) = full.take() {
-            match image::open(&path) {
-                Ok(image) => Loaded::Full(path, render(&image.into_rgb8())),
+            match open(&path) {
+                Ok((rgb, held)) => Loaded::Full(path, render(&turned(rgb, held))),
                 Err(_) => Loaded::Failed(path),
             }
         } else if let Some(path) = screens.pop_front() {
@@ -120,8 +121,21 @@ pub fn run(requests: async_channel::Receiver<Request>, loaded: async_channel::Se
     }
 }
 
+/// A photo as its pixels lie, and how it is to be turned when shown.
+fn open(photo: &Path) -> ImageResult<(RgbImage, Orientation)> {
+    let mut decoder = ImageReader::open(photo)?.into_decoder()?;
+    let held = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((DynamicImage::from_decoder(decoder)?.into_rgb8(), held))
+}
+
+fn turned(rgb: RgbImage, held: Orientation) -> RgbImage {
+    let mut image = DynamicImage::ImageRgb8(rgb);
+    image.apply_orientation(held);
+    image.into_rgb8()
+}
+
 fn screen(photo: &Path) -> Option<Arc<RenderImage>> {
-    let rgb = image::open(photo).ok()?.into_rgb8();
+    let (rgb, held) = open(photo).ok()?;
     let (width, height) = rgb.dimensions();
     let scale = (SCREEN as f32 / width.max(height) as f32).min(1.0);
     let rgb = if scale < 1.0 {
@@ -133,25 +147,28 @@ fn screen(photo: &Path) -> Option<Arc<RenderImage>> {
     } else {
         rgb
     };
-    Some(render(&rgb))
+    Some(render(&turned(rgb, held)))
 }
 
-/// The middle square of `photo`, from the cache when it is as new as the
-/// photo.
 fn thumbnail(photo: &Path) -> Option<Arc<RenderImage>> {
-    let cached = thumbnail_path(photo);
+    small(photo, thumbnail_path(photo)).map(|small| render(&small))
+}
+
+/// The middle square of `photo`, upright, from the file `cached` when it is
+/// as new as the photo.
+fn small(photo: &Path, cached: Option<PathBuf>) -> Option<RgbImage> {
     let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
     if let Some(cached) = &cached
         && modified(cached) >= modified(photo)
         && let Ok(image) = image::open(cached)
     {
-        return Some(render(&image.into_rgb8()));
+        return Some(image.into_rgb8());
     }
-    let rgb = image::open(photo).ok()?.into_rgb8();
+    let (rgb, held) = open(photo).ok()?;
     let (width, height) = rgb.dimensions();
     let side = width.min(height);
     let square = image::imageops::crop_imm(&rgb, (width - side) / 2, (height - side) / 2, side, side).to_image();
-    let small = image::imageops::thumbnail(&square, THUMBNAIL, THUMBNAIL);
+    let small = turned(image::imageops::thumbnail(&square, THUMBNAIL, THUMBNAIL), held);
     if let Some(cached) = cached {
         let saved = cached
             .parent()
@@ -166,7 +183,7 @@ fn thumbnail(photo: &Path) -> Option<Arc<RenderImage>> {
             eprintln!("camera: caching the thumbnail of {}: {error}", photo.display());
         }
     }
-    Some(render(&small))
+    Some(small)
 }
 
 /// GPUI takes BGRA.
@@ -201,7 +218,14 @@ pub struct Info {
 }
 
 pub fn info(photo: &Path) -> Option<Info> {
-    let (width, height) = image::image_dimensions(photo).ok()?;
+    let mut decoder = ImageReader::open(photo).ok()?.into_decoder().ok()?;
+    let (mut width, mut height) = decoder.dimensions();
+    if matches!(
+        decoder.orientation(),
+        Ok(Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH)
+    ) {
+        (width, height) = (height, width);
+    }
     let bytes = std::fs::metadata(photo).ok()?.len();
     let exposure = photo
         .parent()
@@ -223,4 +247,44 @@ pub fn info(photo: &Path) -> Option<Info> {
         bytes,
         exposure,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgb;
+
+    #[test]
+    fn photos_are_shown_as_they_were_held() {
+        let folder = std::env::temp_dir().join(format!("camera-library-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Red at the left as the pixels lie: with the phone's left edge up,
+        // that is where up was.
+        let (red, blue) = (Rgb([220, 20, 20]), Rgb([20, 20, 220]));
+        let pixels = RgbImage::from_fn(640, 480, |x, _| if x < 320 { red } else { blue });
+        let raw = folder.join("a.jpg.partial");
+        pixels.save_with_format(&raw, image::ImageFormat::Jpeg).unwrap();
+        let photo = folder.join("IMG_20261226_090500.jpg");
+        crate::exif::keep(&raw, &photo, crate::exif::orientation(90), "2026:12:26 09:05:00").unwrap();
+
+        let is = |pixel: &Rgb<u8>, like: Rgb<u8>| pixel.0.iter().zip(like.0).all(|(a, b)| a.abs_diff(b) < 40);
+        let upright = |image: &RgbImage| {
+            let (width, height) = image.dimensions();
+            is(image.get_pixel(width / 2, height / 8), red) && is(image.get_pixel(width / 2, height * 7 / 8), blue)
+        };
+        let (rgb, held) = open(&photo).unwrap();
+        let whole = turned(rgb, held);
+        assert_eq!(whole.dimensions(), (480, 640));
+        assert!(upright(&whole));
+        let shown = screen(&photo).unwrap();
+        assert_eq!((shown.size(0).width.0, shown.size(0).height.0), (480, 640));
+        // Made, and then taken from the cache.
+        let cached = folder.join("small.jpg");
+        for _ in 0..2 {
+            assert!(upright(&small(&photo, Some(cached.clone())).unwrap()));
+        }
+        let info = info(&photo).unwrap();
+        assert_eq!((info.width, info.height), (480, 640));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

@@ -66,6 +66,12 @@ Photos are JPEGs at the sensor's full output in
 `<name>.jpg.partial`, which the app renames once braun says it is whole.
 The arc on the last photo turns while photos develop.
 
+braun's photos are upright for a phone held upright. The edge that is up comes
+from steinerd, which the app follows while the camera is open, and goes into
+the photo as its EXIF orientation, with the date and time; the pixels stay as
+braun wrote them. The place a photo was taken at is not in it. The gallery
+turns photos as their EXIF says.
+
 ## Videos
 
 Videos are H.264 at 1280x720 and as many frames a second as the camera has

@@ -39,7 +39,7 @@ impl Film {
     pub fn new(front: bool) -> Result<Self, &'static str> {
         let folder = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?).join("Videos/Camera");
         std::fs::create_dir_all(&folder).map_err(|_| "Videos/Camera cannot be made")?;
-        let path = crate::engine::dated(&folder, "VID", "mp4");
+        let path = crate::engine::dated(&folder, "VID", "mp4", &crate::engine::local_time());
         if !enough(&path) {
             return Err("not enough room for a video");
         }

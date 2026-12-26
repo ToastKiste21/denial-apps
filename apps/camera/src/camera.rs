@@ -125,6 +125,10 @@ pub struct Camera {
     shown: bool,
     /// What the camera was last told: closed (true) or open.
     closed: bool,
+    /// The phone's edge that is up, as steinerd names it, followed while the
+    /// camera is open.
+    up: String,
+    _up: Option<Task<()>>,
 
     /// The cameras braun offers.
     cameras: Vec<Info>,
@@ -236,6 +240,8 @@ impl Camera {
             entered: None,
             shown: true,
             closed: false,
+            up: String::new(),
+            _up: Some(Self::follow_up(cx)),
             cameras: Vec::new(),
             camera: None,
             facing: Facing::Back,
@@ -276,9 +282,9 @@ impl Camera {
             _settings: cx.spawn(async move |this, cx| Self::follow_settings(this, cx).await),
             // Denial suspends a window no one can see; the camera closes
             // with it.
-            _visibility: cx.observe_window_visibility(window, |this, visibility, _, _| {
+            _visibility: cx.observe_window_visibility(window, |this, visibility, _, cx| {
                 this.shown = visibility.is_visible();
-                this.sync_camera();
+                this.sync_camera(cx);
             }),
         };
         if let Some(newest) = camera.photos.first().cloned() {
@@ -312,6 +318,17 @@ impl Camera {
                 return;
             }
         }
+    }
+
+    fn follow_up(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let followed = crate::turn::follow(|up| {
+                let _ = this.update(cx, |view, _| view.up = up);
+            });
+            if let Err(error) = followed.await {
+                eprintln!("camera: which way up the phone is held: {error}");
+            }
+        })
     }
 
     /// Takes Denial's look afresh whenever its settings change.
@@ -459,15 +476,17 @@ impl Camera {
 
     /// Opens the camera on the camera screen while the window is seen, and
     /// closes it otherwise.
-    fn sync_camera(&mut self) {
+    fn sync_camera(&mut self, cx: &mut Context<Self>) {
         let closed = !self.shown || self.screen != Screen::Camera;
         if closed != self.closed && self.commands.try_send(Command::Hide(closed)).is_ok() {
             self.closed = closed;
             if closed {
                 // The timer would find no camera.
                 self.cancel_countdown();
+                self._up = None;
             } else {
                 self.state = State::Opening;
+                self._up = Some(Self::follow_up(cx));
             }
         }
     }
@@ -482,7 +501,7 @@ impl Camera {
         }
         self.screen = screen;
         self.entered = Some(self.look.tween(motion::IN));
-        self.sync_camera();
+        self.sync_camera(cx);
         cx.notify();
     }
 
@@ -544,7 +563,7 @@ impl Camera {
             }
             return;
         }
-        if self.commands.try_send(Command::Shoot).is_ok() {
+        if self.commands.try_send(Command::Shoot(self.up.clone())).is_ok() {
             self.capturing = true;
             self.developing += 1;
             self.flash = Some(self.look.tween(motion::OUT));

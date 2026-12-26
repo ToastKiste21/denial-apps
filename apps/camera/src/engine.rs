@@ -78,7 +78,8 @@ pub enum Command {
     /// The window is hidden (true) or shown again: the camera closes while
     /// no one can see it.
     Hide(bool),
-    Shoot,
+    /// Take a photo; the phone's edge that is up, as steinerd names it.
+    Shoot(String),
     /// Focus on this point of the preview, 0 to 1 across and down.
     Focus(f32, f32),
     /// Crop the middle `1 / zoom` of the frame, in the preview and the
@@ -156,6 +157,9 @@ struct Shot {
     partial: PathBuf,
     /// Its burst is in: it no longer needs the camera.
     captured: bool,
+    /// How it was held, and when: what goes into its EXIF.
+    orientation: u16,
+    taken: String,
 }
 
 /// What this thread needs of a session with braun.
@@ -404,8 +408,8 @@ impl Engine {
                 self.end_film(None);
                 self.finish = Some(Instant::now() + FINISH);
             }
-            Command::Shoot => {
-                if let Err(error) = self.shoot() {
+            Command::Shoot(up) => {
+                if let Err(error) = self.shoot(&up) {
                     let _ = self
                         .events
                         .send_blocking(Event::PhotoFailed(not_saved(&error.to_string())));
@@ -414,15 +418,19 @@ impl Engine {
         }
     }
 
+    /// A front camera is open.
+    fn front(&self) -> bool {
+        self.cameras
+            .iter()
+            .any(|camera| Some(&camera.id) == self.open.as_ref() && Facing::of(camera) == Facing::Front)
+    }
+
     /// Asks braun for a video of the open camera.
     fn film(&mut self) {
         if self.film.is_some() {
             return;
         }
-        let front = self
-            .cameras
-            .iter()
-            .any(|camera| Some(&camera.id) == self.open.as_ref() && Facing::of(camera) == Facing::Front);
+        let front = self.front();
         let film = if self.open.is_some() {
             Film::new(front)
         } else {
@@ -476,8 +484,11 @@ impl Engine {
     /// the preview showed when the shutter was pressed, with how it was
     /// exposed and rendered, beside the name of the photo: `<name>.raw`
     /// (packed RAW10 as the sensor sends it) and `<name>.txt`.
-    fn shoot(&mut self) -> std::io::Result<()> {
-        let path = self.photo_path().ok_or_else(|| std::io::Error::other(tr("no home folder")))?;
+    fn shoot(&mut self, up: &str) -> std::io::Result<()> {
+        let now = local_time();
+        // braun's photos are upright for a phone held upright.
+        let orientation = crate::exif::orientation(braun::record::rotation(0, up, self.front()));
+        let path = self.photo_path(&now).ok_or_else(|| std::io::Error::other(tr("no home folder")))?;
         let folder = path.parent().expect("a photo's folder").to_path_buf();
         std::fs::create_dir_all(&folder)?;
         let partial = path.with_extension("jpg.partial");
@@ -502,14 +513,16 @@ impl Engine {
                 path,
                 partial,
                 captured: false,
+                orientation,
+                taken: exif_time(&now),
             },
         );
         Ok(())
     }
 
     /// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.
-    fn photo_path(&self) -> Option<PathBuf> {
-        Some(dated(self.folder.as_ref()?, "IMG", "jpg"))
+    fn photo_path(&self, now: &libc::tm) -> Option<PathBuf> {
+        Some(dated(self.folder.as_ref()?, "IMG", "jpg", now))
     }
 
     fn replies(&mut self) {
@@ -589,7 +602,7 @@ impl Engine {
                     let Some(shot) = self.shots.remove(&shot) else {
                         continue;
                     };
-                    let event = match std::fs::rename(&shot.partial, &shot.path) {
+                    let event = match crate::exif::keep(&shot.partial, &shot.path, shot.orientation, &shot.taken) {
                         Ok(()) => Event::Saved(shot.path),
                         Err(error) => Event::PhotoFailed(not_saved(&error.to_string())),
                     };
@@ -654,12 +667,29 @@ fn not_filmed(error: &str) -> String {
     fill("saving the video: {error}", &[("error", &worded(error))])
 }
 
-/// A file no one has yet in `folder`: `<kind>_<date>_<time>.<extension>`.
-pub fn dated(folder: &std::path::Path, kind: &str, extension: &str) -> PathBuf {
+pub fn local_time() -> libc::tm {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     // SAFETY: localtime_r fills `tm` from `now`.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&now, &mut tm) };
+    tm
+}
+
+/// As EXIF writes a time: "2026:12:26 09:05:00".
+fn exif_time(tm: &libc::tm) -> String {
+    format!(
+        "{:04}:{:02}:{:02} {:02}:{:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
+}
+
+/// A file no one has yet in `folder`: `<kind>_<date>_<time>.<extension>`.
+pub fn dated(folder: &std::path::Path, kind: &str, extension: &str, tm: &libc::tm) -> PathBuf {
     let name = format!(
         "{kind}_{:04}{:02}{:02}_{:02}{:02}{:02}",
         tm.tm_year + 1900,
@@ -859,7 +889,7 @@ mod tests {
         /// Opens the main camera and asks for a photo.
         fn shoots(&mut self) {
             assert_eq!(self.braun.hears(), Request::Open("back-main".into()));
-            self.tell(Command::Shoot);
+            self.tell(Command::Shoot(String::new()));
             assert_eq!(self.braun.hears(), Request::Shoot(1, None));
         }
 
@@ -881,6 +911,45 @@ mod tests {
         assert_eq!(stage.braun.hears(), Request::Close);
         stage.braun.saves(1);
         assert!(stage.saved().is_file());
+        stage.ends();
+    }
+
+    #[test]
+    fn a_photo_says_how_the_phone_was_held_and_when() {
+        let mut stage = Stage::new("held");
+        assert_eq!(stage.braun.hears(), Request::Open("back-main".into()));
+        let mut shot = 0;
+        let mut take = |stage: &mut Stage, up: &str| {
+            shot += 1;
+            stage.tell(Command::Shoot(up.into()));
+            assert_eq!(stage.braun.hears(), Request::Shoot(shot, None));
+            stage.braun.says(Reply::Captured(shot));
+            stage.braun.saves(shot);
+            let path = stage.saved();
+            let mut bytes = std::fs::read(&path).unwrap();
+            // The date in the photo is the one in its name.
+            let [year, month, day, hour, minute] = crate::library::taken(&path).unwrap();
+            let date = format!("{year:04}:{month:02}:{day:02} {hour:02}:{minute:02}:");
+            assert!(bytes.windows(date.len()).any(|part| part == date.as_bytes()));
+            bytes.truncate(64);
+            let held = u16::from_le_bytes([bytes[30], bytes[31]]);
+            (held, crate::library::info(&path).map(|info| (info.width, info.height)).unwrap())
+        };
+        // Held on its side, a photo is shown the other way round.
+        assert_eq!(take(&mut stage, "normal"), (1, (32, 24)));
+        assert_eq!(take(&mut stage, "left-up"), (6, (24, 32)));
+        assert_eq!(take(&mut stage, "bottom-up"), (3, (32, 24)));
+        assert_eq!(take(&mut stage, "right-up"), (8, (24, 32)));
+        assert_eq!(take(&mut stage, "undefined"), (1, (32, 24)));
+        // The front camera sees the phone turn the other way.
+        stage.tell(Command::Open("front-main".into()));
+        assert_eq!(stage.braun.hears(), Request::Open("front-main".into()));
+        assert_eq!(take(&mut stage, "normal"), (1, (32, 24)));
+        assert_eq!(take(&mut stage, "left-up"), (8, (24, 32)));
+        assert_eq!(take(&mut stage, "bottom-up"), (3, (32, 24)));
+        assert_eq!(take(&mut stage, "right-up"), (6, (24, 32)));
+        // Nothing else is left beside the photos.
+        assert_eq!(std::fs::read_dir(&stage.folder).unwrap().count(), 9);
         stage.ends();
     }
 
