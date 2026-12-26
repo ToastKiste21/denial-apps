@@ -72,8 +72,6 @@ pub(super) const SIDEBAR_WIDTH: f32 = 264.0;
 const MAX_THUMBNAILS: usize = 260;
 /// Debounce window for filesystem inotify bursts.
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(280);
-/// Notice chip display duration.
-const NOTICE_DURATION: Duration = Duration::from_millis(motion::NOTICE);
 
 /// Mobile bottom tabs (and desktop library sections).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1079,9 +1077,11 @@ impl Gallery {
     pub(super) fn show_notice(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
-        self.notice.show(text.into(), &self.look);
+        let text: SharedString = text.into();
+        let stays = motion::notice_for(&text);
+        self.notice.show(text, &self.look);
         self._notice_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTICE_DURATION).await;
+            cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
                 if view.notice_seq == seq {
                     view.notice.dismiss(&view.look);
@@ -1521,7 +1521,16 @@ impl Render for Gallery {
                 .opacity(p)
                 .flex()
                 .justify_center()
-                .child(denial_look_gpui::chip(&look).child(text.clone()))
+                .child(
+                    denial_look_gpui::chip(&look)
+                        .id("notice")
+                        .child(text.clone())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.notice.dismiss(&this.look);
+                            cx.notify();
+                        })),
+                )
         });
 
         let key_ctx =

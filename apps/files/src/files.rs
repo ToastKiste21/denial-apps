@@ -78,7 +78,6 @@ const WIDE_MIN_WIDTH: f32 = 780.0;
 const SEARCH_SETTLE: Duration = Duration::from_millis(160);
 /// Maximum decoded thumbnails kept in RAM at once.
 const MAX_RAM_THUMBS: usize = 300;
-const NOTICE_DURATION: Duration = Duration::from_millis(motion::NOTICE);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MobileTab {
@@ -1952,9 +1951,11 @@ impl Files {
     ) {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
-        self.notice.show((text.into(), is_error), &self.look);
+        let text: SharedString = text.into();
+        let stays = motion::notice_for(&text);
+        self.notice.show((text, is_error), &self.look);
         self._notice_timer = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTICE_DURATION).await;
+            cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
                 if view.notice_seq == seq {
                     view.notice.dismiss(&view.look);
@@ -2746,7 +2747,7 @@ impl gpui::Render for Files {
             .when(!self.wide, |root| root.child(self.mobile_top_group(now, cx)))
             .children(self.action_banner(now, cx))
             .children(self.mobile_tab_bar(width, now, cx))
-            .children(self.toast(now))
+            .children(self.toast(now, cx))
             .children(self.mobile_preview_sheet(now, cx))
             .children(self.context_menu_overlay(now, cx))
             .children(self.modal_sheet_overlay(now, cx))

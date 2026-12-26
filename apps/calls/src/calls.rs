@@ -1348,18 +1348,19 @@ impl Calls {
         cx.notify();
     }
 
-    /// Shows `note` on a chip above the bottom zone for a moment.
+    /// Shows `note` on a chip above the bottom zone for as long as it takes to
+    /// read, or until it is tapped.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let note: SharedString = note.into();
+        let stays = motion::notice_for(&note);
         let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
+            cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
                 view.notice = None;
                 cx.notify();
             });
         });
-        self.notice = Some((note.into(), self.look.tween(motion::CHIP_FADE), hide));
+        self.notice = Some((note, self.look.tween(motion::CHIP_FADE), hide));
         cx.notify();
     }
 
@@ -1560,7 +1561,15 @@ impl Calls {
                     .flex()
                     .justify_center()
                     .opacity(fade.progress(now))
-                    .child(denial_look_gpui::notice_chip(&self.look, note.clone()))
+                    .child(
+                        denial_look_gpui::notice_chip(&self.look, note.clone())
+                            .id("notice")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.notice = None;
+                                cx.notify();
+                            })),
+                    )
             });
         div()
             .absolute()

@@ -318,8 +318,9 @@ impl Files {
             )
     }
 
-    /// Floating toast chip shown briefly after an action or error.
-    pub(super) fn toast(&self, now: Instant) -> Option<Div> {
+    /// Floating toast chip shown after an action or error for as long as it
+    /// takes to read, or until it is tapped.
+    pub(super) fn toast(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let (text, is_error) = self.notice.value()?;
         let p = self.notice.progress(now);
         let dy = self.notice.offset(now);
@@ -350,12 +351,18 @@ impl Files {
                 .justify_center()
                 .child(
                     chip(look)
+                        .id("notice")
                         .px(px(14.))
                         .py(px(7.))
                         .text_size(px(13.))
                         .text_color(solid(ink))
                         .child(icon(glyph, px(15.), solid(ink)))
-                        .child(text.clone()),
+                        .child(text.clone())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.notice.dismiss(&this.look);
+                            cx.notify();
+                        })),
                 ),
         )
     }

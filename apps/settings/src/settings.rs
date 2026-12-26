@@ -1852,15 +1852,16 @@ impl Settings {
         }
     }
 
-    /// Shows `note` on a chip above the gesture zone for a moment.
+    /// Shows `note` on a chip above the gesture zone for as long as it takes
+    /// to read, or until it is tapped.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
-        self.notice.show(say(note), &self.look);
+        let note = say(note);
+        let stays = motion::notice_for(&note);
+        self.notice.show(note, &self.look);
         self._notice_timer = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
+            cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
                 if view.notice_seq == seq {
                     view.notice.dismiss(&view.look);
@@ -2105,21 +2106,28 @@ impl Settings {
     /// What sits on the gesture zone, or rides on the keyboard while it is
     /// up: a dialog, and a notice chip above it.
     fn bottom_zone(&self, inset: f32, now: Instant, cx: &mut Context<Self>) -> Div {
-        let notice = self.notice.value().map(|note| {
-            let p = self.notice.progress(now);
-            let dy = self.notice.offset(now);
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(gpui::relative(1.))
-                .px(px(INSET))
-                .pb(px((INSET - dy).max(0.0)))
-                .flex()
-                .justify_center()
-                .opacity(p)
-                .child(notice_chip(&self.look, note.clone()))
-        });
+        let notice =
+            self.notice.value().map(|note| {
+                let p = self.notice.progress(now);
+                let dy = self.notice.offset(now);
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(gpui::relative(1.))
+                    .px(px(INSET))
+                    .pb(px((INSET - dy).max(0.0)))
+                    .flex()
+                    .justify_center()
+                    .opacity(p)
+                    .child(notice_chip(&self.look, note.clone()).id("notice").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.notice.dismiss(&this.look);
+                            cx.notify();
+                        }),
+                    ))
+            });
         let zone = div()
             .absolute()
             .left_0()

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ::messages::dmail::{
     BlockedRow, ConversationPartRow, ConversationRow, FoundRow, MessageRow, Messages1Proxy,
@@ -1756,15 +1756,16 @@ impl Messages {
         self.note(note, cx);
     }
 
-    /// Shows `note` on a chip above the bottom zone for a moment.
+    /// Shows `note` on a chip above the bottom zone for as long as it takes to
+    /// read, or until it is tapped.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.notice_seq = self.notice_seq.wrapping_add(1);
         let seq = self.notice_seq;
-        self.notice.show(note.into(), &self.look);
+        let note: SharedString = note.into();
+        let stays = motion::notice_for(&note);
+        self.notice.show(note, &self.look);
         self._notice_timer = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
+            cx.background_executor().timer(stays).await;
             let _ = this.update(cx, |view, cx| {
                 if view.notice_seq == seq {
                     view.notice.dismiss(&view.look);
@@ -1926,7 +1927,15 @@ impl Messages {
                 .flex()
                 .justify_center()
                 .opacity(p)
-                .child(denial_look_gpui::notice_chip(&self.look, note.clone()))
+                .child(
+                    denial_look_gpui::notice_chip(&self.look, note.clone())
+                        .id("notice")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.notice.dismiss(&this.look);
+                            cx.notify();
+                        })),
+                )
         });
         // The composer's height, measured as it is drawn, for the thread's
         // last bubble to clear it.

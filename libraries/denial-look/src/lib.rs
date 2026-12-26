@@ -196,7 +196,22 @@ pub mod motion {
     /// An unread count fades out after its conversation opens.
     pub const READ: u64 = 420;
     /// A short notice stays this long. Not scaled: it is read, not watched.
+    /// One that says a sentence stays as long as [`notice_for`] gives it.
     pub const NOTICE: u64 = 1800;
+    /// A notice to read stays `NOTICE_BASE`, and `NOTICE_LETTER` more for
+    /// each letter, up to `NOTICE_MOST`.
+    pub const NOTICE_BASE: u64 = 3000;
+    pub const NOTICE_LETTER: u64 = 60;
+    pub const NOTICE_MOST: u64 = 10_000;
+
+    /// How long a notice that says `text` stays, for a slow reader too.
+    /// Since a long one can cover a button, a tap closes it before.
+    pub fn notice_for(text: &str) -> std::time::Duration {
+        let letters = text.chars().count() as u64;
+        std::time::Duration::from_millis(
+            (NOTICE_BASE + NOTICE_LETTER * letters).clamp(NOTICE, NOTICE_MOST),
+        )
+    }
 
     /// Something small that appears, such as a password dot: it grows from
     /// `APPEAR_FROM` of its size on `ease_out_back`.
@@ -846,6 +861,19 @@ mod tests {
             assert!((window - layer).abs() < 1e-6, "apps scale {scale}");
             assert_eq!(zoom_for(Surface::Window, scale), APP_ZOOM);
         }
+    }
+
+    #[test]
+    fn a_notice_stays_as_long_as_it_takes_to_read() {
+        let stays = |text: &str| motion::notice_for(text).as_millis() as u64;
+        assert_eq!(stays(""), motion::NOTICE_BASE);
+        // Letters count, not bytes.
+        assert_eq!(stays("Gelöscht"), 3000 + 8 * 60);
+        let refused = "Mobile Daten konnten nicht eingeschaltet werden: Der Mobilfunk ist aus";
+        assert!((7000..motion::NOTICE_MOST).contains(&stays(refused)));
+        assert_eq!(stays(&"a".repeat(116)), 9960);
+        assert_eq!(stays(&"a".repeat(117)), motion::NOTICE_MOST);
+        assert_eq!(stays(&"a".repeat(5000)), motion::NOTICE_MOST);
     }
 
     /// `fill` at `alpha` over `under`.
