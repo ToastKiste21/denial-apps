@@ -21,7 +21,7 @@ use denial_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, flo
 use denial_look_gpui::{Icon, color, icon, island, notice_chip, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, ElementId, FocusHandle, Focusable, Font, FontWeight, ListState,
-    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
+    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Svg, Task, TouchDragEvent, TouchPhase, Transformation, WeakEntity, Window, actions,
     canvas, div, img, prelude::*, px, radians, relative,
 };
 
@@ -29,6 +29,7 @@ use braun::client::Info;
 
 use crate::engine::{Command, Commands, Event, Facing};
 use crate::library::{self, Loaded, Request};
+use crate::turn;
 
 use gallery::{GridRow, Viewer};
 
@@ -129,6 +130,16 @@ pub struct Camera {
     /// camera is open.
     up: String,
     _up: Option<Task<()>>,
+    /// The angle the controls stand at, and the one they turn from, degrees.
+    angle: f32,
+    angle_from: f32,
+    angle_tween: Option<Tween>,
+    /// Wider than tall: Denial has turned the whole window, and the controls
+    /// stay as they are in it.
+    wide: bool,
+    /// The last photo's thumbnail as it stands on the camera screen, and what
+    /// it was made from.
+    last: Option<(PathBuf, f32, Arc<RenderImage>)>,
 
     /// The cameras braun offers.
     cameras: Vec<Info>,
@@ -242,6 +253,11 @@ impl Camera {
             closed: false,
             up: String::new(),
             _up: Some(Self::follow_up(cx)),
+            angle: 0.0,
+            angle_from: 0.0,
+            angle_tween: None,
+            wide: false,
+            last: None,
             cameras: Vec::new(),
             camera: None,
             facing: Facing::Back,
@@ -322,13 +338,58 @@ impl Camera {
 
     fn follow_up(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let followed = crate::turn::follow(|up| {
-                let _ = this.update(cx, |view, _| view.up = up);
+            let followed = turn::follow(|up| {
+                let _ = this.update(cx, |view, cx| view.held(up, cx));
             });
             if let Err(error) = followed.await {
                 eprintln!("camera: which way up the phone is held: {error}");
             }
         })
+    }
+
+    /// The phone has this edge `up` now: the controls turn upright.
+    fn held(&mut self, up: String, cx: &mut Context<Self>) {
+        let angle = turn::nearest(self.angle, turn::upright(&up));
+        self.up = up;
+        if angle != self.angle {
+            self.angle_from = self.angle_at(Instant::now());
+            self.angle = angle;
+            self.angle_tween = Some(self.look.tween(motion::SLIDE));
+            cx.notify();
+        }
+    }
+
+    fn angle_at(&self, now: Instant) -> f32 {
+        if self.wide {
+            return 0.0;
+        }
+        let t = self.angle_tween.map_or(1.0, |tween| decelerate(tween.progress(now)));
+        self.angle_from + (self.angle - self.angle_from) * t
+    }
+
+    /// `icon` as it stands upright, `more` degrees further.
+    fn stand(&self, icon: Svg, now: Instant, more: f32) -> Svg {
+        icon.with_transformation(Transformation::rotate(radians((self.angle_at(now) + more).to_radians())))
+    }
+
+    /// Keeps `last` the newest photo's thumbnail, turned as the controls are.
+    fn stand_last(&mut self, window: &mut Window) {
+        let newest = self.photos.first();
+        let angle = if self.wide { 0.0 } else { self.angle };
+        let made = self.last.as_ref().map(|(path, angle, _)| (path, *angle));
+        if made.is_some_and(|made| Some(made) == newest.map(|path| (path, angle))) {
+            return;
+        }
+        let turned = newest.and_then(|path| {
+            let image = turn::turned(self.thumbnails.get(path)?, angle)?;
+            Some((path.clone(), angle, image))
+        });
+        // The one before stays until the new one is decoded.
+        if (turned.is_some() || newest.is_none())
+            && let Some((.., old)) = std::mem::replace(&mut self.last, turned)
+        {
+            let _ = window.drop_image(old);
+        }
     }
 
     /// Takes Denial's look afresh whenever its settings change.
@@ -719,6 +780,7 @@ impl Camera {
             || match self.screen {
                 Screen::Camera => {
                     running(&self.flash)
+                        || running(&self.angle_tween)
                         || running(&self.turn)
                         || running(&self.arrival)
                         || self.developing > 0
@@ -745,7 +807,7 @@ impl Camera {
             .active(move |control| control.bg(pressed))
     }
 
-    fn top_bar(&self, top: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn top_bar(&self, top: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
         let tint = |on: bool| solid(if on { look.accent } else { look.palette.foreground });
         let pressed = solid(look.palette.control);
@@ -765,7 +827,7 @@ impl Camera {
         };
         let timer_on = self.timer > 0;
         let timer = button("timer")
-            .child(icon(Icon::Timer, px(20.), tint(timer_on)))
+            .child(self.stand(icon(Icon::Timer, px(20.), tint(timer_on)), now, 0.0))
             .when(timer_on, |button| {
                 button
                     .text_color(tint(true))
@@ -783,14 +845,14 @@ impl Camera {
                 cx.notify();
             }));
         let grid = button("grid")
-            .child(icon(Icon::Gridlines, px(20.), tint(self.grid)))
+            .child(self.stand(icon(Icon::Gridlines, px(20.), tint(self.grid)), now, 0.0))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.grid = !this.grid;
                 cx.notify();
             }));
         let video = self.can_film().then(|| {
             button("video")
-                .child(icon(Icon::Video, px(20.), tint(self.video)))
+                .child(self.stand(icon(Icon::Video, px(20.), tint(self.video)), now, 0.0))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.cancel_countdown();
                     this.video = !this.video;
@@ -945,12 +1007,12 @@ impl Camera {
                     .child(message),
             )
         }));
-        area.child(self.lens_buttons(cx))
+        area.child(self.lens_buttons(now, cx))
     }
 
     /// The lenses on the preview, on glass over the picture: .6, 1 and 2
     /// with an ultrawide, and a flower for a macro camera.
-    fn lens_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn lens_buttons(&self, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
         let (accent, plain) = (solid(look.accent), solid(look.palette.foreground));
         let tint = |chosen: bool| if chosen { accent } else { plain };
@@ -972,7 +1034,7 @@ impl Camera {
             let chosen = self.camera.as_deref() == Some(camera.id.as_str());
             let size = px(if chosen { 20. } else { 18. });
             lens("macro".into(), chosen)
-                .child(icon(Icon::Flower, size, tint(chosen)))
+                .child(self.stand(icon(Icon::Flower, size, tint(chosen)), now, 0.0))
                 .on_click(cx.listener(|this, _, _, cx| {
                     cx.stop_propagation();
                     this.toggle_macro(cx);
@@ -1017,8 +1079,8 @@ impl Camera {
         let look = &self.look;
         let foreground = look.palette.foreground;
         let ready = matches!(self.state, State::Live) && !self.capturing;
-        let newest = self.photos.first().and_then(|path| self.thumbnails.get(path)).cloned();
-        let last = newest.map(|thumbnail| {
+        let last = self.last.as_ref().map(|(.., thumbnail)| {
+            let thumbnail = thumbnail.clone();
             let grow = self.arrival.map_or(1.0, |arrival| decelerate(arrival.progress(now)));
             let size = SIDE * (ARRIVAL_FROM + (1.0 - ARRIVAL_FROM) * grow);
             let radius = px(SIDE_RADIUS * size / SIDE);
@@ -1070,10 +1132,7 @@ impl Camera {
         let turn = self.turn.map_or(0.0, |turn| decelerate(turn.progress(now)));
         let flip = self
             .round("flip", SIDE)
-            .child(
-                icon(Icon::Flip, px(ICON), solid(foreground))
-                    .with_transformation(Transformation::rotate(radians(std::f32::consts::PI * turn))),
-            )
+            .child(self.stand(icon(Icon::Flip, px(ICON), solid(foreground)), now, 180.0 * turn))
             .on_click(cx.listener(|this, _, _, cx| this.switch(cx)));
         let (top, bottom) = room;
         let side = |child: Option<Stateful<gpui::Div>>| div().flex_1().flex().justify_center().children(child);
@@ -1138,7 +1197,7 @@ impl Camera {
         div()
             .size_full()
             .relative()
-            .child(self.top_bar(bar_top, cx))
+            .child(self.top_bar(bar_top, now, cx))
             .child(self.preview(bounds, now, cx))
             .children(self.notice(below, now))
             .child(self.controls((below, height - GESTURE_INSET), now, cx))
@@ -1263,6 +1322,11 @@ impl Render for Camera {
         let now = Instant::now();
         if self.animating(now) {
             window.request_animation_frame();
+        }
+        if self.screen == Screen::Camera {
+            let size = window.viewport_size();
+            self.wide = size.width > size.height;
+            self.stand_last(window);
         }
         let entered = self.entered.map_or(1.0, |entered| entered.progress(now));
         let screen = match self.screen {

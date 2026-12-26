@@ -32,6 +32,9 @@ the 16 to 9 a video shows, the pill says how long it has run, and the lenses
 stay put but for the 2x crop. The screen stays on. Leaving the app ends the
 video and keeps it.
 
+Denial keeps the window upright while the phone is turned. The icons and the
+last photo turn instead, so they stand upright for whoever holds it.
+
 The gallery (`src/camera/gallery.rs`, `src/library.rs`) shows the photos one
 by one: swipe between them, tap to hide the bars, double tap to zoom in
 around the tap (2.5x, from the whole photo decoded for it) and out again;
